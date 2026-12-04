@@ -1,5 +1,6 @@
 mod credentials;
 mod images;
+mod import;
 mod inputs;
 mod process;
 mod reconcile;
@@ -33,6 +34,22 @@ pub fn kube() -> Command {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
+    let (action_args, settings) = match args.iter().position(|v| v == "--env-file") {
+        Some(i) => {
+            let (path, name) = match &args[i + 1..] {
+                [path] => (path, "Local development"),
+                [path, flag, name] if flag == "--name" => (path, name.as_str()),
+                _ => anyhow::bail!("usage: dev [import] --env-file PATH [--name NAME]"),
+            };
+            (&args[..i], Some((Path::new(path), name)))
+        }
+        None => (args, None),
+    };
+    if action_args == ["import"] {
+        let (file, name) = settings.context("dev import requires --env-file PATH")?;
+        return import::run(file, name);
+    }
+    let args = action_args;
     ensure!(
         args.len() <= 1,
         "usage: cargo xtask dev [status|stop|redeploy]"
@@ -41,6 +58,10 @@ pub fn run(args: &[String]) -> Result<()> {
     ensure!(
         ["start", "status", "stop", "redeploy"].contains(&action),
         "unknown dev command: {action}"
+    );
+    ensure!(
+        settings.is_none() || action == "start",
+        "--env-file is only supported for startup and import"
     );
     let directory = state::directory()?;
     let lock = state::lock(&directory)?;
@@ -69,6 +90,9 @@ pub fn run(args: &[String]) -> Result<()> {
             }
         } else {
             print_status(&owner, true)?;
+            if let Some((file, name)) = settings {
+                import::run(file, name)?;
+            }
         }
         return Ok(());
     }
@@ -93,7 +117,7 @@ pub fn run(args: &[String]) -> Result<()> {
             process::STOP.store(true, Ordering::Relaxed);
         }
     });
-    start(&directory)
+    start(&directory, settings)
 }
 fn print_status(status: &Status, running: bool) -> Result<()> {
     let mut value = serde_json::to_value(status)?;
@@ -135,7 +159,7 @@ fn preflight() -> Result<()> {
     );
     Ok(())
 }
-fn start(directory: &Path) -> Result<()> {
+fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
     preflight()?;
     let previous = state::read(directory).unwrap_or_default();
     let checkout = env::current_dir()?;
@@ -172,7 +196,7 @@ fn start(directory: &Path) -> Result<()> {
     }
     process::run(Command::new("pnpm").args(["install", "--frozen-lockfile"]))?;
     let mut serving = serving::Serving::start(directory)?;
-    let outcome = watch(directory, &mut status, &initial);
+    let outcome = watch(directory, &mut status, &initial, settings);
     process::STOP.store(true, Ordering::Relaxed);
     serving.stop();
     // Shutdown must remain possible after cancellation has interrupted a build.
@@ -196,6 +220,7 @@ fn watch(
     directory: &Path,
     status: &mut Status,
     initial: &std::collections::BTreeMap<String, String>,
+    mut settings: Option<(&Path, &str)>,
 ) -> Result<()> {
     let mut attempted = None;
     let mut desired = initial.clone();
@@ -227,6 +252,12 @@ fn watch(
                             "{error:#}. Fix the source or run cargo xtask dev redeploy to retry."
                         ),
                     )?;
+                } else if let Some((file, name)) = settings.take()
+                    && let Err(error) = import::run(file, name)
+                {
+                    eprintln!(
+                        "Credential import incomplete: {error:#}. Retry the import with the same file and connection name."
+                    );
                 }
             }
         } else {
