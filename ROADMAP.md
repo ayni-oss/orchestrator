@@ -24,6 +24,18 @@ Orchestrator consumes those public contracts and owns agent workflow, runtime
 publication, isolation and delivery evidence. Ayni is the first supported runtime
 path; custom containers are future scope, not an alpha support claim.
 
+The first live project uses a repository with committed Ayni configuration.
+Repository selection authorizes source reads and a report of missing inputs.
+Running repository code and publishing a PR require explicit approval. On Docker
+Desktop, development and deployment acceptance share the retained environment,
+with one project workload or deployed test running at a time.
+
+After delivery, maintainers can return to project chat and request a revision
+on the same open PR. Preserve its branch, review history and human commits.
+Recheck the current head, acceptance criteria and managed quality before pushing
+the next revision. Questions request an answer; expanded scope requires a reviewed
+amendment. Incoming GitHub events remain future work.
+
 ## Starting point and gaps
 
 The backend contains durable conversations, exact plan approval, isolated attempts,

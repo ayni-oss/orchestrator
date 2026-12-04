@@ -23,6 +23,7 @@ percent-encoding = "=2.3.2"
 rustix.workspace = true
 tokio.workspace = true
 base64.workspace = true
+ed25519-dalek.workspace = true
 
 [lints]
 workspace = true

@@ -30,6 +30,21 @@ no fallback URL. The compact development indicator in the frontend shows the
 checkout, branch, backend phase and gateway state. Its `/__dev/status` endpoint
 exists only on the development gateway and is not a workflow API.
 
+## Import credentials at installation
+
+From the repository root, run `cargo xtask dev --env-file dev/.env` to install or reuse the Docker Desktop environment and import its connections. To configure an already deployed control plane, run `cargo xtask dev import --env-file dev/.env`. Both commands accept `--name "Local development"` after the file path. Use the existing display name to update that connection. Each provider has its own entry under the chosen name.
+
+Install `grpcurl` for this option. The importer opens a temporary loopback connection to the deployed control plane in the existing namespace. It reads literal one-line assignments (optionally quoted), sends credential fields on standard input and validates each connection with its provider. Keep the file in the ignored `dev/.env` location. Normal startup uses retained credentials.
+
+| Group | Variables |
+| --- | --- |
+| Read repositories | `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY_B64` (base64 of the PEM file) |
+| Project models | `OPENAI_API_KEY` |
+| Container registry | `GHCR_IMAGE_NAMESPACE` (owner or `ghcr.io/owner`), `GHCR_PULL_USERNAME`, `GHCR_PULL_TOKEN`, `GHCR_PUSH_TOKEN`. Add `GHCR_PUSH_USERNAME` when the push token belongs to a different account. |
+| Runtime signer | `AYNI_ENV_CERTIFICATE_KEY_ID`, `AYNI_ENV_CERTIFICATE_SIGNING_KEY` (64 lowercase hex characters) |
+
+Supply complete groups as needed. Failed validation can be retried with the same command. Matching imports reuse their receipts. A changed signing key creates a separate signer whose public key can be reviewed against repository policy. The import identifies the selected GitHub installation and leaves repository selection, runtime execution and PR publication to their respective approval flows. Task PR publication still uses the publisher's separately configured repository token.
+
 ## Editing and recovery
 
 Frontend components and CSS use Vite HMR. Backend, worker, collector and chart
