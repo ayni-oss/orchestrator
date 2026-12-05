@@ -13,6 +13,33 @@ mod execution;
 mod tests;
 mod validation;
 
+pub(super) async fn task_pull_config(
+    tx: &Transaction<'_>,
+    command: &ayni_orchestrator_events::task_execution::TaskCommand,
+) -> Result<String, StoreError> {
+    let op = locked(tx, &command.runtime_preparation_id).await?;
+    if op.state != "ready"
+        || !op.evidence.managed_compatible
+        || !op.evidence.content_verified
+        || op.evidence.candidate_image != command.runtime_image
+        || op.frozen.lock_digest != command.lock_digest
+        || !admission::current(tx, &op).await?
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    let member=tx.query_opt("SELECT 1 FROM workflow_workspace_repositories w JOIN workflow_repositories r ON w.repository_id=r.id
+        WHERE w.workspace_id=$1 AND r.id=$2 AND ('https://github.com/'||r.full_name||'.git')=$3",
+        &[&command.workspace_id,&op.repository_id,&command.repository]).await?;
+    if member.is_none() {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    let Credential::Registry { username, password } = execution::registry_pull(tx, &op).await?
+    else {
+        return Err(StoreError::CorruptState);
+    };
+    serde_json::to_string(&serde_json::json!({"auths":{op.frozen.registry_destination:{"username":username,"password":password}}})).map_err(|_|StoreError::CorruptState)
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Start<'a> {
     pub key: &'a str,
@@ -138,6 +165,36 @@ async fn save_receipt(
     Ok(())
 }
 impl WorkflowStore {
+    /// Resolve a current, verified runtime through the project's repository membership.
+    /// # Errors
+    /// Rejects missing or outdated selections and incomplete verification.
+    pub async fn project_task_runtime(
+        &self,
+        workspace: &str,
+        project: &str,
+        repository: &str,
+    ) -> Result<Operation, StoreError> {
+        let (mut client, driver) = crate::connect(&self.database_url).await?;
+        let tx = client.transaction().await?;
+        let row=tx.query_opt("SELECT s.operation_id FROM workflow_project_repositories p
+          JOIN workflow_workspace_repositories w ON w.workspace_id=p.workspace_id AND w.repository_id=p.repository_id
+          JOIN workflow_repositories r ON r.id=p.repository_id
+          JOIN workflow_runtime_preparation_selections s ON s.repository_id=r.id
+          WHERE p.workspace_id=$1 AND p.project_id=$2 AND ('https://github.com/'||r.full_name||'.git')=$3",
+          &[&workspace,&project,&repository]).await?.ok_or(StoreError::NotFound)?;
+        let op = locked(&tx, row.get::<_, &str>(0)).await?;
+        if op.state != "ready"
+            || !op.evidence.managed_compatible
+            || !op.evidence.content_verified
+            || !admission::current(&tx, &op).await?
+        {
+            return Err(StoreError::TaskExecutionConflict);
+        }
+        tx.commit().await?;
+        driver.abort();
+        Ok(op)
+    }
+
     /// Read retained operation evidence; this is not worker authorization.
     /// # Errors
     /// Reject absent/invalid identities or unavailable retained state.

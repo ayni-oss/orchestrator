@@ -18,7 +18,7 @@ fn signing_pull_permissions(publish: bool) -> Value {
     }
 }
 
-pub(super) struct Github {
+pub struct Github {
     client: Client,
     origin: String,
     jwt: String,
@@ -252,7 +252,7 @@ impl Github {
             .await?;
         parse_blob(&value, entry).map(Some)
     }
-    pub async fn installations(&self, page: u32) -> Result<Vec<Installation>, &'static str> {
+    pub(super) async fn installations(&self, page: u32) -> Result<Vec<Installation>, &'static str> {
         let value = self
             .request(
                 Method::GET,
@@ -404,7 +404,7 @@ impl Github {
     }
 }
 pub(super) const MAX_FILE_BYTES: usize = 512 * 1024;
-pub(super) struct FrozenSource {
+pub struct FrozenSource {
     repo: u64,
     token: String,
     entries: BTreeMap<String, TreeEntry>,

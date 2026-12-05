@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Development only: incremental Linux debug builds, no credentials or host mounts.
 FROM rust:1.94.0-bookworm AS builder
+ENV RUSTUP_TOOLCHAIN=1.94.0
 WORKDIR /workspace
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY tools ./tools
@@ -10,10 +11,11 @@ COPY dev/fixtures/task-source ./dev/fixtures/task-source
 COPY dev/fixtures/task-quality ./dev/fixtures/task-quality
 RUN rustc --edition=2024 tools/bootstrap/src/bin/image-build.rs -o /usr/local/bin/image-build
 ARG COMPONENT
-RUN --mount=type=cache,id=ayni-live-registry,target=/usr/local/cargo/registry \
+RUN --mount=type=secret,id=local-build-ca,target=/usr/local/share/ca-certificates/local-build-ca.crt \
+    --mount=type=cache,id=ayni-live-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=ayni-live-git,target=/usr/local/cargo/git \
     --mount=type=cache,id=ayni-live-target,target=/workspace/target \
-    /usr/local/bin/image-build live
+    update-ca-certificates && /usr/local/bin/image-build live
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install --no-install-recommends --yes ca-certificates git \
     && rm -rf /var/lib/apt/lists/* \

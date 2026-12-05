@@ -380,6 +380,20 @@ async fn conversation_rpc(
     }
 }
 
+async fn publication_preview(gateway: &Gateway, body: Value) -> Result<Json<Value>, ApiError> {
+    let selected: v1::GetTaskAttemptRequest = decode(body)?;
+    let preview = tokio::time::timeout(
+        Duration::from_secs(12),
+        crate::publication_review::review(
+            &mut gateway.conversations(),
+            selected,
+            &uuid::Uuid::now_v7().to_string(),
+        ),
+    )
+    .await
+    .map_err(|_| ApiError::from(Status::deadline_exceeded("publication review timed out")))??;
+    encode(preview).map(Json)
+}
 // Task controls share the same request limits and canonical authority as plans.
 async fn task_rpc(gateway: &Gateway, method: &str, body: Value) -> Result<Json<Value>, ApiError> {
     match method {
@@ -407,22 +421,7 @@ async fn task_rpc(gateway: &Gateway, method: &str, body: Value) -> Result<Json<V
             list_task_feedback,
             v1::ListTaskFeedbackRequest
         ),
-        "ReviewTaskPublication" => {
-            let selected: v1::GetTaskAttemptRequest = decode(body)?;
-            let preview = tokio::time::timeout(
-                Duration::from_secs(12),
-                crate::publication_review::review(
-                    &mut gateway.conversations(),
-                    selected,
-                    &uuid::Uuid::now_v7().to_string(),
-                ),
-            )
-            .await
-            .map_err(|_| {
-                ApiError::from(Status::deadline_exceeded("publication review timed out"))
-            })??;
-            encode(preview).map(Json)
-        }
+        "ReviewTaskPublication" => publication_preview(gateway, body).await,
         "StartTaskPublication" => forward!(
             body,
             gateway.conversations(),
@@ -452,6 +451,18 @@ async fn task_rpc(gateway: &Gateway, method: &str, body: Value) -> Result<Json<V
             gateway.conversations(),
             list_tasks,
             v1::ListTasksRequest
+        ),
+        "ReviewTaskRun" => forward!(
+            body,
+            gateway.conversations(),
+            review_task_run,
+            v1::ReviewTaskRunRequest
+        ),
+        "StartReviewedTask" => forward!(
+            body,
+            gateway.conversations(),
+            start_reviewed_task,
+            v1::StartReviewedTaskRequest
         ),
         "GetTaskAttempt" => forward!(
             body,

@@ -5,7 +5,6 @@ use ayni_orchestrator_providers::{
     coding,
     responses::{ResponseEvidence, ResponsesClient},
 };
-use serde_json::json;
 use std::{env, fs, time::Duration};
 fn failure(reason: &str) -> TaskOutcome {
     TaskOutcome {
@@ -197,19 +196,38 @@ async fn call(
 ) -> std::result::Result<ResponseEvidence, &'static str> {
     let files = task_files::selected_context(&worker.source, &c.source_commit, &c.source_paths)
         .map_err(|_| "source_context_limit")?;
-    let mut task = json!({"objective":c.objective,"scope":c.scope,"out_of_scope":c.out_of_scope,"acceptance_criteria":c.acceptance_criteria,"execution_limits":c.execution_limits,"source_commit":c.source_commit,"source_paths":c.source_paths,"attempt_id":c.attempt_id,"recovery":c.recovery.as_ref().map(|r|json!({"parent_attempt_id":r.parent_attempt_id,"action":r.action,"explanation":r.explanation,"quality_reason":r.quality_reason,"quality_evidence":r.quality_artifact,"answers":r.answers})),"files":files});
-    if !c.project_goal.is_empty() {
-        task["project_goal"] = json!(c.project_goal);
-    }
     let request = coding::prepare(
         &c.model,
         &c.instructions,
-        &task,
+        &c.coding_context(&files),
         c.max_input_tokens,
         c.max_output_tokens,
         u64::from(c.max_tokens),
     )
     .map_err(|_| "source_context_limit")?;
+    if !c.provider_credential_revision.is_empty() {
+        ledger
+            .sending(&request.bytes)
+            .map_err(|_| "provider_uncertain")?;
+        let response = worker
+            .http
+            .post(format!("{}/provider", worker.url))
+            .bearer_auth(&worker.token)
+            .header("x-task-pod-uid", &worker.uid)
+            .header("x-task-request-digest", digest(&request.bytes))
+            .timeout(Duration::from_secs(u64::from(c.max_seconds)))
+            .json(&files)
+            .send()
+            .await
+            .map_err(|_| "provider_uncertain")?
+            .error_for_status()
+            .map_err(|_| "provider_uncertain")?;
+        let evidence: ResponseEvidence = response.json().await.map_err(|_| "provider_uncertain")?;
+        ledger
+            .retain_response(&evidence)
+            .map_err(|_| "provider_uncertain")?;
+        return Ok(evidence);
+    }
     let key = fs::read_to_string(
         env::var(if c.provider == "anthropic" {
             "ORCHESTRATOR_ANTHROPIC_KEY_PATH"

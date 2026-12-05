@@ -95,7 +95,22 @@ pub async fn poll(http: &Client, c: &Configuration) -> Result {
             );
             capture
         });
-        let action = Box::pin(execute(http, c, run).instrument(span.clone()));
+        let mut active = c.clone();
+        if active.github_token.is_empty() {
+            let response = http
+                .post(format!(
+                    "{}/v1/publication-worker/{}/{}/github",
+                    c.authority, run.command.publication_id, run.generation
+                ))
+                .bearer_auth(&c.authority_token)
+                .header("x-publication-pod-uid", &c.pod_uid)
+                .send()
+                .await
+                .map_err(|_| "publication access unavailable")?;
+            active.github_token = String::from_utf8(github::bytes(response, 4096).await?)
+                .map_err(|_| "publication access invalid")?;
+        }
+        let action = Box::pin(execute(http, &active, run).instrument(span.clone()));
         let result = if let Some(capture) = capture {
             let root = format!(
                 "{}:{}:{}",
@@ -189,6 +204,13 @@ async fn execute(http: &Client, c: &Configuration, mut run: PublicationRun) -> R
     if !remote_branch(http, c, &run, &prepared).await? {
         return Ok(());
     }
+    if run.command.revision_target.is_some() {
+        let permit = worker(http, c, &run, &PublicationWorkerRequest::BeginCreate).await?;
+        if !permit.authorized {
+            return Err("publication verification fenced".into());
+        }
+        return recover(http, c, &run).await;
+    }
     let existing = match github::reconcile(http, c, &run.command, &prepared.commit).await {
         Ok(existing) => existing,
         Err(error) => {
@@ -245,7 +267,12 @@ async fn remote_branch(
     if existing.as_deref() == Some(&prepared.commit) {
         return Ok(true);
     }
-    if existing.is_some() {
+    let expected = run
+        .command
+        .revision_target
+        .as_ref()
+        .map(|_| run.command.source_commit.as_str());
+    if existing.as_deref() != expected {
         report(
             http,
             c,
@@ -269,6 +296,32 @@ async fn remote_branch(
         report(http, c, run, failure(run, "blocked", "publication_expired")).await?;
         return Ok(false);
     }
+    if let Some(head) = expected {
+        match github::reconcile(http, c, &run.command, head).await {
+            Ok(Some(_)) => (),
+            Ok(None) => {
+                report(
+                    http,
+                    c,
+                    run,
+                    failure(run, "blocked", "publication_identity_conflict"),
+                )
+                .await?;
+                return Ok(false);
+            }
+            Err(error) if identity_conflict(&error.to_string()) => {
+                report(
+                    http,
+                    c,
+                    run,
+                    failure(run, "blocked", "publication_identity_conflict"),
+                )
+                .await?;
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        }
+    }
     // Refresh application ownership immediately before the create-only Git write.
     let permit = worker(
         http,
@@ -284,7 +337,13 @@ async fn remote_branch(
         return Err("publication push fenced".into());
     }
     // A lost push response is reconciled by its exact immutable remote ref.
-    let _result = git::push(prepared, c, &run.command.branch).await;
+    let _result = git::push(
+        prepared,
+        c,
+        &run.command.branch,
+        expected.unwrap_or_default(),
+    )
+    .await;
     if git::head(prepared, c, &run.command.branch)
         .await?
         .as_deref()
@@ -316,6 +375,10 @@ async fn recover(http: &Client, configuration: &Configuration, run: &Publication
         .await
         .ok()
         .flatten()
-        .unwrap_or_else(|| failure(run, "uncertain", "publication_create_uncertain"));
+        .unwrap_or_else(|| {
+            run.outcome
+                .clone()
+                .unwrap_or_else(|| failure(run, "uncertain", "publication_create_uncertain"))
+        });
     report(http, configuration, run, outcome).await
 }

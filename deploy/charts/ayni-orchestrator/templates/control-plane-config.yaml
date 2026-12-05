@@ -42,6 +42,7 @@ metadata:
     {{- include "ayni-orchestrator.commonLabels" . | nindent 4 }}
     app.kubernetes.io/name: ayni-orchestrator-control-plane
 data:
+  ORCHESTRATOR_SERIAL_TASK_EXECUTION: {{ ((.Values.runtimePreparation | default dict).localDevelopment | default false) | quote }}
   ORCHESTRATOR_DEPLOYMENT: {{ .Release.Namespace | quote }}
   ORCHESTRATOR_DEBUG: {{ .Values.debug.enabled | quote }}
   ORCHESTRATOR_DEBUG_RETENTION_SECONDS: {{ .Values.debug.retentionSeconds | int64 | quote }}
@@ -79,5 +80,8 @@ data:
   ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH: /var/run/secrets/ayni/publication-authority/token
   ORCHESTRATOR_PUBLICATION_WORKSPACE_ID: {{ .Values.publication.workspaceId | quote }}
   ORCHESTRATOR_PUBLICATION_REPOSITORY: {{ .Values.publication.repository | quote }}
+  {{- with .Values.publication.catalogRepositoryId }}
+  ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY: {{ . | quote }}
+  {{- end }}
 {{- end }}
 {{- end }}

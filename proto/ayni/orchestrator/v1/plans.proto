@@ -269,6 +269,26 @@ message PrepareTaskExecutionRequest {
 message PrepareTaskExecutionResponse {
   TaskExecutionPreparation preparation = 1;
 }
+// A read-only preview binds the approved task to the project's selected repository and verified image.
+message ReviewTaskRunRequest {
+  string workspace_id = 1;
+  string project_id = 2;
+  string conversation_id = 3;
+  string task_id = 4;
+}
+message StartReviewedTaskResponse {
+  TaskExecutionPreparation preparation = 1;
+}
+message ReviewTaskRunResponse {
+  string repository_id = 1;
+  string preparation_id = 2;
+  TaskExecutionInputs inputs = 3;
+}
+message StartReviewedTaskRequest {
+  GetTaskRequest task = 1;
+  ReviewTaskRunResponse review = 2;
+  string idempotency_key = 3;
+}
 message GetTaskExecutionRequest {
   string workspace_id = 1;
   string project_id = 2;
@@ -339,6 +359,13 @@ message TaskAttempt {
   uint32 max_seconds = 20;
   uint32 max_tokens = 21;
   TaskExecutionTiming timing = 22;
+  // Existing publication selected by the approved plan's source branch.
+  TaskRevisionTarget revision_target = 23;
+}
+message TaskRevisionTarget {
+  string publication_id = 1;
+  string base_branch = 2;
+  uint64 pr_number = 3;
 }
 message GetTaskAttemptResponse {
   TaskAttempt attempt = 1;

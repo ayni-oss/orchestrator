@@ -387,6 +387,10 @@
         "authoritySecretName": {
           "type": "string"
         },
+        "catalogRepositoryId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+        },
         "githubSecretName": {
           "type": "string"
         },
@@ -419,11 +423,12 @@
               },
               "authoritySecretName": {
                 "minLength": 1
-              },
-              "githubSecretName": {
-                "minLength": 1
               }
-            }
+            },
+            "anyOf": [
+              {"required": ["catalogRepositoryId"]},
+              {"properties": {"githubSecretName": {"minLength": 1}}}
+            ]
           }
         }
       ]
@@ -543,6 +548,19 @@
               "type": "integer",
               "minimum": 1
             }
+          }
+        },
+        "localBuildCA": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["certificate", "subjectHash"],
+          "properties": {
+            "certificate": {
+              "type": "string",
+              "maxLength": 16384,
+              "pattern": "^-----BEGIN CERTIFICATE-----[\\r\\n]+[A-Za-z0-9+/=\\r\\n]+-----END CERTIFICATE-----[\\r\\n]*$"
+            },
+            "subjectHash": {"type": "string", "pattern": "^[a-f0-9]{8}$"}
           }
         },
         "localDevelopment": {

@@ -124,6 +124,10 @@ users need not approve each ordinary tool call or repair round.
 
 ### C: Autonomous task to reviewable PR
 
+The local single-repository path includes explicit file scope, approval before
+coding and publication, and a reviewed follow-up on the original open PR.
+The broader autonomous repair and multi-task delivery milestones remain open.
+
 Replace the one-shot file-proposal limitation with a bounded engineering loop.
 Give agents source research, file operations, command execution, test authoring,
 build/test results and iterative repair. Apply reviewed scope and resource limits

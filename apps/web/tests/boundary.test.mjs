@@ -14,7 +14,10 @@ test('gateway destination and RPC allowlist cannot be chosen by the browser',()=
  assert.throws(()=>gatewayOrigin('3000@evil.test'));
  assert.throws(()=>gatewayOrigin('80'));
  assert.equal(methods.has('SaveGithubConnection'),true);
- assert.equal(methods.has('StartTaskPublication'),false);
+ assert.equal(methods.has('StartTaskPublication'),true);
+ assert.equal(methods.has('StartReviewedTask'),true);
+ assert.equal(methods.has('StartTaskExecution'),false);
+ assert.equal(methods.has('PrepareTaskExecution'),false);
 });
 test('adapter-node URL normalization uses the exact loopback transport without trusting forwarded headers',()=>{
  const url = new URL('https://127.0.0.1:5174/api/CreateWorkspace');

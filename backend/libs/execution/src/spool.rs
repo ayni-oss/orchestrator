@@ -17,17 +17,28 @@ impl Spool {
     /// # Errors
     /// The parent must be trusted, private storage; reject an unusable journal.
     pub fn open(path: &Path, maximum: u64) -> io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+            // SQLite copies the database mode to WAL/SHM. Set it before the first transaction
+            // so the group-scoped replay worker can acknowledge a journal created by another UID.
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .mode(0o660)
+                .open(path)?;
+            if file.metadata()?.permissions().mode() & 0o777 != 0o660 {
+                file.set_permissions(std::fs::Permissions::from_mode(0o660))?;
+            }
+        }
         let db = Connection::open(path).map_err(io::Error::other)?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS state(source TEXT PRIMARY KEY, next INTEGER NOT NULL, ack INTEGER NOT NULL, lost INTEGER NOT NULL, metadata TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS records(source TEXT NOT NULL, seq INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(source,seq));
             CREATE TABLE IF NOT EXISTS checkpoints(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             UPDATE state SET metadata=json_remove(metadata,'$.data');").map_err(io::Error::other)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
-        }
         Ok(Self {
             db: Mutex::new(db),
             maximum,

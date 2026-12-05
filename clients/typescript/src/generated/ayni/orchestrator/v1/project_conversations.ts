@@ -56,8 +56,12 @@ import {
   PrepareTaskExecutionResponse,
   RecordTaskRecoveryRequest,
   RecordTaskRecoveryResponse,
+  ReviewTaskRunRequest,
+  ReviewTaskRunResponse,
   RevisePlanRequest,
   RevisePlanResponse,
+  StartReviewedTaskRequest,
+  StartReviewedTaskResponse,
   StartTaskExecutionRequest,
   StartTaskExecutionResponse,
   StartTaskPublicationRequest,
@@ -5332,6 +5336,27 @@ export const ProjectConversationServiceService = {
       Buffer.from(PrepareTaskExecutionResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): PrepareTaskExecutionResponse => PrepareTaskExecutionResponse.decode(value),
   },
+  reviewTaskRun: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/ReviewTaskRun" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ReviewTaskRunRequest): Buffer => Buffer.from(ReviewTaskRunRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ReviewTaskRunRequest => ReviewTaskRunRequest.decode(value),
+    responseSerialize: (value: ReviewTaskRunResponse): Buffer =>
+      Buffer.from(ReviewTaskRunResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ReviewTaskRunResponse => ReviewTaskRunResponse.decode(value),
+  },
+  startReviewedTask: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/StartReviewedTask" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: StartReviewedTaskRequest): Buffer =>
+      Buffer.from(StartReviewedTaskRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): StartReviewedTaskRequest => StartReviewedTaskRequest.decode(value),
+    responseSerialize: (value: StartReviewedTaskResponse): Buffer =>
+      Buffer.from(StartReviewedTaskResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): StartReviewedTaskResponse => StartReviewedTaskResponse.decode(value),
+  },
   getTaskExecution: {
     path: "/ayni.orchestrator.v1.ProjectConversationService/GetTaskExecution" as const,
     requestStream: false as const,
@@ -5632,6 +5657,8 @@ export interface ProjectConversationServiceServer extends UntypedServiceImplemen
   cancelTaskExecution: handleUnaryCall<CancelTaskExecutionRequest, CancelTaskExecutionResponse>;
   getTaskAttempt: handleUnaryCall<GetTaskAttemptRequest, GetTaskAttemptResponse>;
   prepareTaskExecution: handleUnaryCall<PrepareTaskExecutionRequest, PrepareTaskExecutionResponse>;
+  reviewTaskRun: handleUnaryCall<ReviewTaskRunRequest, ReviewTaskRunResponse>;
+  startReviewedTask: handleUnaryCall<StartReviewedTaskRequest, StartReviewedTaskResponse>;
   getTaskExecution: handleUnaryCall<GetTaskExecutionRequest, GetTaskExecutionResponse>;
   approvePlan: handleUnaryCall<ApprovePlanRequest, ApprovePlanResponse>;
   getPlanApproval: handleUnaryCall<GetPlanApprovalRequest, GetPlanApprovalResponse>;
@@ -5784,6 +5811,36 @@ export interface ProjectConversationServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: PrepareTaskExecutionResponse) => void,
+  ): ClientUnaryCall;
+  reviewTaskRun(
+    request: ReviewTaskRunRequest,
+    callback: (error: ServiceError | null, response: ReviewTaskRunResponse) => void,
+  ): ClientUnaryCall;
+  reviewTaskRun(
+    request: ReviewTaskRunRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ReviewTaskRunResponse) => void,
+  ): ClientUnaryCall;
+  reviewTaskRun(
+    request: ReviewTaskRunRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ReviewTaskRunResponse) => void,
+  ): ClientUnaryCall;
+  startReviewedTask(
+    request: StartReviewedTaskRequest,
+    callback: (error: ServiceError | null, response: StartReviewedTaskResponse) => void,
+  ): ClientUnaryCall;
+  startReviewedTask(
+    request: StartReviewedTaskRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: StartReviewedTaskResponse) => void,
+  ): ClientUnaryCall;
+  startReviewedTask(
+    request: StartReviewedTaskRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: StartReviewedTaskResponse) => void,
   ): ClientUnaryCall;
   getTaskExecution(
     request: GetTaskExecutionRequest,

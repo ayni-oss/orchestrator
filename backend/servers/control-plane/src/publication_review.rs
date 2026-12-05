@@ -16,6 +16,8 @@ pub struct Frozen {
     pub source_commit: String,
     pub branch: String,
     pub base_branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_pr_number: Option<u64>,
     pub author_name: String,
     pub author_email: String,
     pub commit_message: String,
@@ -76,7 +78,12 @@ pub async fn review(
         repository: task_publication::github_repository(&task.repository).ok_or_else(|| {
             tonic::Status::failed_precondition("unsupported publication repository")
         })?,
-        base_branch: task_publication::base_branch(&task.source_ref)
+        existing_pr_number: attempt.revision_target.as_ref().map(|r| r.pr_number),
+        base_branch: attempt
+            .revision_target
+            .as_ref()
+            .map(|r| r.base_branch.clone())
+            .or_else(|| task_publication::base_branch(&task.source_ref))
             .ok_or_else(|| tonic::Status::failed_precondition("unsupported publication base"))?,
         author_name: "Ayni Orchestrator".into(),
         author_email: "orchestrator@ayni.build".into(),
@@ -86,7 +93,13 @@ pub async fn review(
         ),
         source_ref: task.source_ref,
         source_commit: attempt.source_commit,
-        branch: format!("task/{}", selected.attempt_id),
+        branch: format!(
+            "task/{}",
+            attempt
+                .revision_target
+                .as_ref()
+                .map_or(selected.attempt_id.as_str(), |r| r.publication_id.as_str())
+        ),
         request: v1::StartTaskPublicationRequest {
             workspace_id: selected.workspace_id,
             project_id: selected.project_id,
@@ -130,6 +143,7 @@ mod tests {
             source_commit: "a".repeat(40),
             branch: "task/attempt".into(),
             base_branch: "alpha".into(),
+            existing_pr_number: None,
             author_name: "Ayni Orchestrator".into(),
             author_email: "orchestrator@ayni.build".into(),
             commit_message: "reviewed commit".into(),

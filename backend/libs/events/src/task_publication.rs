@@ -2,7 +2,16 @@
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct RevisionTarget {
+    pub publication_id: String,
+    pub pr_number: u64,
+    pub base_branch: String,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PublicationCommand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_target: Option<RevisionTarget>,
     pub publication_id: String,
     pub attempt_id: String,
     pub task_id: String,
@@ -62,6 +71,10 @@ impl PublicationOutcome {
                 && oid(expected_commit)
                 && self.commit_sha == expected_commit
                 && self.pr_number > 0
+                && command.revision_target.as_ref().is_none_or(|target| {
+                    self.pr_number == target.pr_number
+                        && matches!(self.pr_state.as_str(), "open" | "draft")
+                })
                 && self.pr_url == format!("{repository}/pull/{}", self.pr_number)
         } else {
             !self.safe_reason.is_empty()

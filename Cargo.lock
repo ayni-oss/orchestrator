@@ -304,6 +304,7 @@ dependencies = [
  "ayni-orchestrator-events",
  "ayni-orchestrator-execution",
  "ayni-orchestrator-observability",
+ "ayni-orchestrator-providers",
  "ayni-orchestrator-workflow-postgres",
  "base64 0.22.1",
  "ed25519-dalek",

@@ -148,6 +148,8 @@ mod tests {
                         "GetTask",
                         "PrepareTaskExecution",
                         "GetTaskExecution",
+                        "ReviewTaskRun",
+                        "StartReviewedTask",
                         "StartTaskPublication",
                         "CancelTaskPublication",
                         "StartTaskExecution",

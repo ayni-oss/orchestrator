@@ -1,4 +1,5 @@
 //! Scoped worker capabilities are distinct from the trusted supervisor bearer.
+mod provider;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, State},
@@ -39,7 +40,15 @@ pub fn router(store: WorkflowStore) -> Result<Router, io::Error> {
     }
     Ok(Router::new()
         .route("/v1/task-supervisor", post(supervisor))
+        .route(
+            "/v1/task-supervisor/{attempt}/{generation}/pull-config",
+            post(pull_config),
+        )
         .route("/v1/task-worker/{attempt}/{generation}", post(worker))
+        .route(
+            "/v1/task-worker/{attempt}/{generation}/provider",
+            post(provider::dispatch),
+        )
         .layer(DefaultBodyLimit::max(
             ayni_orchestrator_events::task_execution::MAX_TASK_WORKER_REQUEST_BYTES,
         ))
@@ -72,24 +81,32 @@ async fn supervisor(
         .map(Json)
         .map_err(|_| StatusCode::CONFLICT)
 }
+fn worker_uid<'a>(
+    s: &Authority,
+    attempt: &str,
+    generation: u64,
+    headers: &'a HeaderMap,
+) -> Result<&'a str, StatusCode> {
+    uuid::Uuid::parse_str(attempt).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if generation == 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    authorized(
+        headers,
+        &worker_token(s.token.as_bytes(), attempt, generation),
+    )?;
+    headers
+        .get("x-task-pod-uid")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)
+}
 async fn worker(
     State(s): State<Authority>,
     Path((attempt, generation)): Path<(String, u64)>,
     headers: HeaderMap,
     Json(request): Json<WorkerRequest>,
 ) -> Result<Json<WorkerResponse>, StatusCode> {
-    uuid::Uuid::parse_str(&attempt).map_err(|_| StatusCode::BAD_REQUEST)?;
-    if generation == 0 {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    authorized(
-        &headers,
-        &worker_token(s.token.as_bytes(), &attempt, generation),
-    )?;
-    let uid = headers
-        .get("x-task-pod-uid")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let uid = worker_uid(&s, &attempt, generation, &headers)?;
     let stage = match &request {
         WorkerRequest::QualityReport { .. } => "task.quality.accept",
         WorkerRequest::Report { .. } => "task.coding.accept",
@@ -134,6 +151,24 @@ async fn worker(
     finish(&span, result.is_ok());
     result.map(Json).map_err(|_| StatusCode::CONFLICT)
 }
+async fn pull_config(
+    State(s): State<Authority>,
+    Path((attempt, generation)): Path<(String, u64)>,
+    headers: HeaderMap,
+) -> Result<([(axum::http::HeaderName, &'static str); 1], String), StatusCode> {
+    authorized(&headers, &s.token)?;
+    let uid = headers
+        .get("x-task-pod-uid")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let config = s
+        .store
+        .task_image_pull_config(&attempt, generation, uid)
+        .await
+        .map_err(|_| StatusCode::CONFLICT)?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], config))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

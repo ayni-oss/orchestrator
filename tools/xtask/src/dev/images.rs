@@ -59,12 +59,31 @@ pub fn capacity() -> Result<()> {
     Ok(())
 }
 
+fn local_build_ca(docker: &mut Command) -> Result<()> {
+    let ca = std::env::current_dir()?.join("dev/.env.gateway-ca.pem");
+    if ca.is_file() {
+        let cert = fs::read_to_string(&ca)?;
+        ensure!(
+            cert.trim_start().starts_with("-----BEGIN CERTIFICATE-----")
+                && !cert.contains("PRIVATE KEY"),
+            "expected a public build CA certificate"
+        );
+        docker.args([
+            "--secret",
+            &format!("id=local-build-ca,src={}", ca.display()),
+        ]);
+    }
+    Ok(())
+}
+
 pub fn build(component: &str, identity: &str, source: &Path) -> Result<String> {
     capacity()?;
     let repository = format!("local/ayni-live-{component}");
     let temporary = format!("{repository}:build-{}", uuid::Uuid::new_v4());
-    process::run(Command::new("docker").current_dir(source).args([
-        "build",
+    let mut docker = Command::new("docker");
+    docker.current_dir(source).arg("build");
+    local_build_ca(&mut docker)?;
+    process::run(docker.args([
         "--file",
         "dev/live.Dockerfile",
         "--build-arg",
@@ -265,15 +284,14 @@ fn build_runtime(identity: &str, source: &Path) -> Result<serde_json::Value> {
         &context.path().join("umoci.linux.arm64"),
         "5cfd17f2e7a4bcf9ed67ea1b955ca893d200349b9ce6a3d3707dba415f458a1f",
     )?;
-    process::run(Command::new("docker").current_dir(source).args([
-        "buildx",
-        "build",
+    let mut docker = Command::new("docker");
+    docker.current_dir(source).args(["buildx", "build"]);
+    local_build_ca(&mut docker)?;
+    process::run(docker.args([
         "--platform",
         "linux/arm64",
         "--file",
         "deploy/images/runtime-preparation/Dockerfile.binaries",
-        "--build-arg",
-        "KEEP_TARGET_CACHE=true",
         "--target",
         "binaries",
         "--output",

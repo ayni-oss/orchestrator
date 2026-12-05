@@ -1,7 +1,7 @@
 //! Bounded file changes, with no shell tools and no symlink traversal.
+pub use ayni_orchestrator_events::task_execution::TaskFile as FileChange;
 use ayni_orchestrator_events::task_execution::{MAX_PATCH, TaskCommand, digest};
 use rustix::fs::{Mode, OFlags, mkdirat, open, openat, renameat};
-use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::{self, Read as _, Write as _},
@@ -9,12 +9,6 @@ use std::{
     path::{Component, Path},
     process::{Command, Stdio},
 };
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FileChange {
-    pub path: String,
-    pub content: String,
-}
 /// Operate on a bounded task-owned source snapshot.
 /// # Errors
 /// Rejects invalid paths, unavailable objects, symlinks or exceeded bounds.

@@ -93,6 +93,8 @@
       "CancelTaskExecution",
       "GetTaskAttempt",
       "PrepareTaskExecution",
+      "ReviewTaskRun",
+      "StartReviewedTask",
       "GetTaskExecution",
       "ApprovePlan",
       "GetPlanApproval",

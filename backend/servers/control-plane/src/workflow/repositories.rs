@@ -1,5 +1,5 @@
 //! Local-operator source discovery, durable catalog admission and project association.
-mod github;
+pub(super) mod github;
 mod inspection;
 use super::{RequestContext, WorkflowGrpc, v1};
 use ayni_orchestrator_workflow_postgres::{
@@ -23,12 +23,12 @@ pub async fn installation_read_token(
         .await
 }
 
-pub(super) struct SigningPullAccess {
+pub struct SigningPullAccess {
     pub token: Option<zeroize::Zeroizing<String>>,
     pub can_publish: bool,
 }
 
-pub(super) async fn signing_pull_access(
+pub async fn signing_pull_access(
     source: &repositories::SourceCredential,
     repository: &repositories::Repository,
     publish: bool,

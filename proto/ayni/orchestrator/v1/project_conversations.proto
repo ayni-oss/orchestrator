@@ -16,6 +16,8 @@ service ProjectConversationService {
   rpc CancelTaskExecution(CancelTaskExecutionRequest) returns (CancelTaskExecutionResponse);
   rpc GetTaskAttempt(GetTaskAttemptRequest) returns (GetTaskAttemptResponse);
   rpc PrepareTaskExecution(PrepareTaskExecutionRequest) returns (PrepareTaskExecutionResponse);
+  rpc ReviewTaskRun(ReviewTaskRunRequest) returns (ReviewTaskRunResponse);
+  rpc StartReviewedTask(StartReviewedTaskRequest) returns (StartReviewedTaskResponse);
   rpc GetTaskExecution(GetTaskExecutionRequest) returns (GetTaskExecutionResponse);
   rpc ApprovePlan(ApprovePlanRequest) returns (ApprovePlanResponse);
   rpc GetPlanApproval(GetPlanApprovalRequest) returns (GetPlanApprovalResponse);

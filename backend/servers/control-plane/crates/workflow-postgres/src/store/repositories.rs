@@ -169,6 +169,36 @@ async fn retain_repository(
 }
 
 impl WorkflowStore {
+    /// Identify the selected catalog entry in the publication's workspace.
+    /// # Errors
+    /// Fails closed if membership or the reviewed GitHub URL differs.
+    pub async fn publication_repository(
+        &self,
+        workspace: &str,
+        id: &str,
+        url: &str,
+    ) -> Result<(Repository, u64), StoreError> {
+        validate_id(id, "repository_id")?;
+        let (client, driver) = crate::connect(&self.database_url).await?;
+        let row = client
+            .query_opt(
+                "SELECT r.*, c.revision AS source_revision FROM workflow_repositories r
+             JOIN workflow_workspace_repositories a ON a.repository_id=r.id
+             JOIN workflow_connections c ON c.id=r.connection_id
+             WHERE r.id=$1 AND a.workspace_id=$2 AND c.enabled AND c.capability='source_control'
+             AND c.provider='github' AND c.status='ready'",
+                &[&id, &workspace],
+            )
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        let repo = repository(&row)?;
+        if format!("https://github.com/{}.git", repo.full_name) != url {
+            return Err(StoreError::TaskExecutionConflict);
+        }
+        let revision = unsigned(&row, "source_revision")?;
+        driver.abort();
+        Ok((repo, revision))
+    }
     /// Load only the exact enabled active source credential under its connection lock.
     /// # Errors
     /// Reject invalid IDs, disabled/unvalidated sources, stale revisions and database errors.

@@ -45,6 +45,15 @@ Install `grpcurl` for this option. The importer opens a temporary loopback conne
 
 Supply complete groups as needed. Failed validation can be retried with the same command. Matching imports reuse their receipts. A changed signing key creates a separate signer whose public key can be reviewed against repository policy. The import identifies the selected GitHub installation and leaves repository selection, runtime execution and PR publication to their respective approval flows. Task PR publication still uses the publisher's separately configured repository token.
 
+## Local build certificate
+
+For a TLS-inspecting network, pass the approved public PEM to Helm using
+`--set-file ayni-orchestrator.runtimePreparation.localBuildCA.certificate=/path/to/gateway.pem`.
+Set `ayni-orchestrator.runtimePreparation.localBuildCA.subjectHash` with `--set-string` to
+the eight-character result of `openssl x509 -in /path/to/gateway.pem -noout -subject_hash`.
+The local builder trusts the CA for registry downloads and mounts it read-only during build steps.
+Helm retains these settings for upgrades that reuse release values.
+
 ## Editing and recovery
 
 Frontend components and CSS use Vite HMR. Backend, worker, collector and chart
@@ -143,3 +152,16 @@ The retired `ayni-orchestrator-capture`, `-capture-sessions` and
 for deletion. The old 5176 and orphan test frontends were stopped. Normal dev
 startup never repeats that discovery or deletion. Keep the live namespace and
 its retained storage; do not create a second stack to work around a failure.
+
+For local Orchestrator component builds behind an inspecting proxy, place the
+approved public CA certificate in the ignored file `dev/.env.gateway-ca.pem`.
+The development builder supplies it for Cargo downloads through a temporary
+BuildKit mount. The outer application images use their normal root store.
+The gateway build drops its temporary Cargo target after installing the binary.
+
+To enable sandbox task publication with the installed GitHub App, set
+`publication.enabled`, `publication.workspaceId`, `publication.repository`
+(canonical GitHub HTTPS clone URL), and `publication.catalogRepositoryId` on
+the existing release. Enable `providers.openai.enabled` for model egress.
+The publisher requests an installation token for its configured repository
+after publication approval. Project and task containers never receive it.

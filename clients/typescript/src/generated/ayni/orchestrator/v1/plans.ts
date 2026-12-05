@@ -313,6 +313,30 @@ export interface PrepareTaskExecutionResponse {
   preparation?: TaskExecutionPreparation | undefined;
 }
 
+/** A read-only preview binds the approved task to the project's selected repository and verified image. */
+export interface ReviewTaskRunRequest {
+  workspaceId: string;
+  projectId: string;
+  conversationId: string;
+  taskId: string;
+}
+
+export interface StartReviewedTaskResponse {
+  preparation?: TaskExecutionPreparation | undefined;
+}
+
+export interface ReviewTaskRunResponse {
+  repositoryId: string;
+  preparationId: string;
+  inputs?: TaskExecutionInputs | undefined;
+}
+
+export interface StartReviewedTaskRequest {
+  task?: GetTaskRequest | undefined;
+  review?: ReviewTaskRunResponse | undefined;
+  idempotencyKey: string;
+}
+
 export interface GetTaskExecutionRequest {
   workspaceId: string;
   projectId: string;
@@ -389,7 +413,17 @@ export interface TaskAttempt {
   savedInputPatch: string;
   maxSeconds: number;
   maxTokens: number;
-  timing?: TaskExecutionTiming | undefined;
+  timing?:
+    | TaskExecutionTiming
+    | undefined;
+  /** Existing publication selected by the approved plan's source branch. */
+  revisionTarget?: TaskRevisionTarget | undefined;
+}
+
+export interface TaskRevisionTarget {
+  publicationId: string;
+  baseBranch: string;
+  prNumber: string;
 }
 
 export interface GetTaskAttemptResponse {
@@ -5867,6 +5901,430 @@ export const PrepareTaskExecutionResponse: MessageFns<PrepareTaskExecutionRespon
   },
 };
 
+function createBaseReviewTaskRunRequest(): ReviewTaskRunRequest {
+  return { workspaceId: "", projectId: "", conversationId: "", taskId: "" };
+}
+
+export const ReviewTaskRunRequest: MessageFns<ReviewTaskRunRequest> = {
+  encode(message: ReviewTaskRunRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.workspaceId !== "") {
+      writer.uint32(10).string(message.workspaceId);
+    }
+    if (message.projectId !== "") {
+      writer.uint32(18).string(message.projectId);
+    }
+    if (message.conversationId !== "") {
+      writer.uint32(26).string(message.conversationId);
+    }
+    if (message.taskId !== "") {
+      writer.uint32(34).string(message.taskId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReviewTaskRunRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseReviewTaskRunRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.workspaceId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.projectId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.conversationId = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.taskId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ReviewTaskRunRequest {
+    return {
+      workspaceId: isSet(object.workspaceId)
+        ? globalThis.String(object.workspaceId)
+        : isSet(object.workspace_id)
+        ? globalThis.String(object.workspace_id)
+        : "",
+      projectId: isSet(object.projectId)
+        ? globalThis.String(object.projectId)
+        : isSet(object.project_id)
+        ? globalThis.String(object.project_id)
+        : "",
+      conversationId: isSet(object.conversationId)
+        ? globalThis.String(object.conversationId)
+        : isSet(object.conversation_id)
+        ? globalThis.String(object.conversation_id)
+        : "",
+      taskId: isSet(object.taskId)
+        ? globalThis.String(object.taskId)
+        : isSet(object.task_id)
+        ? globalThis.String(object.task_id)
+        : "",
+    };
+  },
+
+  toJSON(message: ReviewTaskRunRequest): unknown {
+    const obj: any = {};
+    if (message.workspaceId !== "") {
+      obj.workspaceId = message.workspaceId;
+    }
+    if (message.projectId !== "") {
+      obj.projectId = message.projectId;
+    }
+    if (message.conversationId !== "") {
+      obj.conversationId = message.conversationId;
+    }
+    if (message.taskId !== "") {
+      obj.taskId = message.taskId;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ReviewTaskRunRequest>): ReviewTaskRunRequest {
+    return ReviewTaskRunRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ReviewTaskRunRequest>): ReviewTaskRunRequest {
+    const message = createBaseReviewTaskRunRequest();
+    message.workspaceId = object.workspaceId ?? "";
+    message.projectId = object.projectId ?? "";
+    message.conversationId = object.conversationId ?? "";
+    message.taskId = object.taskId ?? "";
+    return message;
+  },
+};
+
+function createBaseStartReviewedTaskResponse(): StartReviewedTaskResponse {
+  return { preparation: undefined };
+}
+
+export const StartReviewedTaskResponse: MessageFns<StartReviewedTaskResponse> = {
+  encode(message: StartReviewedTaskResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.preparation !== undefined) {
+      TaskExecutionPreparation.encode(message.preparation, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): StartReviewedTaskResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseStartReviewedTaskResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.preparation = TaskExecutionPreparation.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): StartReviewedTaskResponse {
+    return {
+      preparation: isSet(object.preparation) ? TaskExecutionPreparation.fromJSON(object.preparation) : undefined,
+    };
+  },
+
+  toJSON(message: StartReviewedTaskResponse): unknown {
+    const obj: any = {};
+    if (message.preparation !== undefined) {
+      obj.preparation = TaskExecutionPreparation.toJSON(message.preparation);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<StartReviewedTaskResponse>): StartReviewedTaskResponse {
+    return StartReviewedTaskResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<StartReviewedTaskResponse>): StartReviewedTaskResponse {
+    const message = createBaseStartReviewedTaskResponse();
+    message.preparation = (object.preparation !== undefined && object.preparation !== null)
+      ? TaskExecutionPreparation.fromPartial(object.preparation)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseReviewTaskRunResponse(): ReviewTaskRunResponse {
+  return { repositoryId: "", preparationId: "", inputs: undefined };
+}
+
+export const ReviewTaskRunResponse: MessageFns<ReviewTaskRunResponse> = {
+  encode(message: ReviewTaskRunResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.repositoryId !== "") {
+      writer.uint32(10).string(message.repositoryId);
+    }
+    if (message.preparationId !== "") {
+      writer.uint32(18).string(message.preparationId);
+    }
+    if (message.inputs !== undefined) {
+      TaskExecutionInputs.encode(message.inputs, writer.uint32(26).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReviewTaskRunResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseReviewTaskRunResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.repositoryId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.preparationId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.inputs = TaskExecutionInputs.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ReviewTaskRunResponse {
+    return {
+      repositoryId: isSet(object.repositoryId)
+        ? globalThis.String(object.repositoryId)
+        : isSet(object.repository_id)
+        ? globalThis.String(object.repository_id)
+        : "",
+      preparationId: isSet(object.preparationId)
+        ? globalThis.String(object.preparationId)
+        : isSet(object.preparation_id)
+        ? globalThis.String(object.preparation_id)
+        : "",
+      inputs: isSet(object.inputs) ? TaskExecutionInputs.fromJSON(object.inputs) : undefined,
+    };
+  },
+
+  toJSON(message: ReviewTaskRunResponse): unknown {
+    const obj: any = {};
+    if (message.repositoryId !== "") {
+      obj.repositoryId = message.repositoryId;
+    }
+    if (message.preparationId !== "") {
+      obj.preparationId = message.preparationId;
+    }
+    if (message.inputs !== undefined) {
+      obj.inputs = TaskExecutionInputs.toJSON(message.inputs);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ReviewTaskRunResponse>): ReviewTaskRunResponse {
+    return ReviewTaskRunResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ReviewTaskRunResponse>): ReviewTaskRunResponse {
+    const message = createBaseReviewTaskRunResponse();
+    message.repositoryId = object.repositoryId ?? "";
+    message.preparationId = object.preparationId ?? "";
+    message.inputs = (object.inputs !== undefined && object.inputs !== null)
+      ? TaskExecutionInputs.fromPartial(object.inputs)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseStartReviewedTaskRequest(): StartReviewedTaskRequest {
+  return { task: undefined, review: undefined, idempotencyKey: "" };
+}
+
+export const StartReviewedTaskRequest: MessageFns<StartReviewedTaskRequest> = {
+  encode(message: StartReviewedTaskRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.task !== undefined) {
+      GetTaskRequest.encode(message.task, writer.uint32(10).fork()).join();
+    }
+    if (message.review !== undefined) {
+      ReviewTaskRunResponse.encode(message.review, writer.uint32(18).fork()).join();
+    }
+    if (message.idempotencyKey !== "") {
+      writer.uint32(26).string(message.idempotencyKey);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): StartReviewedTaskRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseStartReviewedTaskRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.task = GetTaskRequest.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.review = ReviewTaskRunResponse.decode(reader, reader.uint32());
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.idempotencyKey = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): StartReviewedTaskRequest {
+    return {
+      task: isSet(object.task) ? GetTaskRequest.fromJSON(object.task) : undefined,
+      review: isSet(object.review) ? ReviewTaskRunResponse.fromJSON(object.review) : undefined,
+      idempotencyKey: isSet(object.idempotencyKey)
+        ? globalThis.String(object.idempotencyKey)
+        : isSet(object.idempotency_key)
+        ? globalThis.String(object.idempotency_key)
+        : "",
+    };
+  },
+
+  toJSON(message: StartReviewedTaskRequest): unknown {
+    const obj: any = {};
+    if (message.task !== undefined) {
+      obj.task = GetTaskRequest.toJSON(message.task);
+    }
+    if (message.review !== undefined) {
+      obj.review = ReviewTaskRunResponse.toJSON(message.review);
+    }
+    if (message.idempotencyKey !== "") {
+      obj.idempotencyKey = message.idempotencyKey;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<StartReviewedTaskRequest>): StartReviewedTaskRequest {
+    return StartReviewedTaskRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<StartReviewedTaskRequest>): StartReviewedTaskRequest {
+    const message = createBaseStartReviewedTaskRequest();
+    message.task = (object.task !== undefined && object.task !== null)
+      ? GetTaskRequest.fromPartial(object.task)
+      : undefined;
+    message.review = (object.review !== undefined && object.review !== null)
+      ? ReviewTaskRunResponse.fromPartial(object.review)
+      : undefined;
+    message.idempotencyKey = object.idempotencyKey ?? "";
+    return message;
+  },
+};
+
 function createBaseGetTaskExecutionRequest(): GetTaskExecutionRequest {
   return { workspaceId: "", projectId: "", conversationId: "", taskId: "" };
 }
@@ -6893,6 +7351,7 @@ function createBaseTaskAttempt(): TaskAttempt {
     maxSeconds: 0,
     maxTokens: 0,
     timing: undefined,
+    revisionTarget: undefined,
   };
 }
 
@@ -6963,6 +7422,9 @@ export const TaskAttempt: MessageFns<TaskAttempt> = {
     }
     if (message.timing !== undefined) {
       TaskExecutionTiming.encode(message.timing, writer.uint32(178).fork()).join();
+    }
+    if (message.revisionTarget !== undefined) {
+      TaskRevisionTarget.encode(message.revisionTarget, writer.uint32(186).fork()).join();
     }
     return writer;
   },
@@ -7156,6 +7618,14 @@ export const TaskAttempt: MessageFns<TaskAttempt> = {
             message.timing = TaskExecutionTiming.decode(reader, reader.uint32());
             continue;
           }
+          case 23: {
+            if (tag !== 186) {
+              break;
+            }
+
+            message.revisionTarget = TaskRevisionTarget.decode(reader, reader.uint32());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -7256,6 +7726,11 @@ export const TaskAttempt: MessageFns<TaskAttempt> = {
         ? globalThis.Number(object.max_tokens)
         : 0,
       timing: isSet(object.timing) ? TaskExecutionTiming.fromJSON(object.timing) : undefined,
+      revisionTarget: isSet(object.revisionTarget)
+        ? TaskRevisionTarget.fromJSON(object.revisionTarget)
+        : isSet(object.revision_target)
+        ? TaskRevisionTarget.fromJSON(object.revision_target)
+        : undefined,
     };
   },
 
@@ -7327,6 +7802,9 @@ export const TaskAttempt: MessageFns<TaskAttempt> = {
     if (message.timing !== undefined) {
       obj.timing = TaskExecutionTiming.toJSON(message.timing);
     }
+    if (message.revisionTarget !== undefined) {
+      obj.revisionTarget = TaskRevisionTarget.toJSON(message.revisionTarget);
+    }
     return obj;
   },
 
@@ -7363,6 +7841,122 @@ export const TaskAttempt: MessageFns<TaskAttempt> = {
     message.timing = (object.timing !== undefined && object.timing !== null)
       ? TaskExecutionTiming.fromPartial(object.timing)
       : undefined;
+    message.revisionTarget = (object.revisionTarget !== undefined && object.revisionTarget !== null)
+      ? TaskRevisionTarget.fromPartial(object.revisionTarget)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseTaskRevisionTarget(): TaskRevisionTarget {
+  return { publicationId: "", baseBranch: "", prNumber: "0" };
+}
+
+export const TaskRevisionTarget: MessageFns<TaskRevisionTarget> = {
+  encode(message: TaskRevisionTarget, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.publicationId !== "") {
+      writer.uint32(10).string(message.publicationId);
+    }
+    if (message.baseBranch !== "") {
+      writer.uint32(18).string(message.baseBranch);
+    }
+    if (message.prNumber !== "0") {
+      writer.uint32(24).uint64(message.prNumber);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): TaskRevisionTarget {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseTaskRevisionTarget();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.publicationId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.baseBranch = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.prNumber = reader.uint64().toString();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): TaskRevisionTarget {
+    return {
+      publicationId: isSet(object.publicationId)
+        ? globalThis.String(object.publicationId)
+        : isSet(object.publication_id)
+        ? globalThis.String(object.publication_id)
+        : "",
+      baseBranch: isSet(object.baseBranch)
+        ? globalThis.String(object.baseBranch)
+        : isSet(object.base_branch)
+        ? globalThis.String(object.base_branch)
+        : "",
+      prNumber: isSet(object.prNumber)
+        ? globalThis.String(object.prNumber)
+        : isSet(object.pr_number)
+        ? globalThis.String(object.pr_number)
+        : "0",
+    };
+  },
+
+  toJSON(message: TaskRevisionTarget): unknown {
+    const obj: any = {};
+    if (message.publicationId !== "") {
+      obj.publicationId = message.publicationId;
+    }
+    if (message.baseBranch !== "") {
+      obj.baseBranch = message.baseBranch;
+    }
+    if (message.prNumber !== "0") {
+      obj.prNumber = message.prNumber;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<TaskRevisionTarget>): TaskRevisionTarget {
+    return TaskRevisionTarget.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<TaskRevisionTarget>): TaskRevisionTarget {
+    const message = createBaseTaskRevisionTarget();
+    message.publicationId = object.publicationId ?? "";
+    message.baseBranch = object.baseBranch ?? "";
+    message.prNumber = object.prNumber ?? "0";
     return message;
   },
 };
