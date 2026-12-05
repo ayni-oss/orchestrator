@@ -39,7 +39,7 @@ fn live() -> Result<()> {
     let mut cargo = Command::new("cargo");
     cargo
         .env("CARGO_PROFILE_DEV_DEBUG", "0")
-        .env("CARGO_INCREMENTAL", "1")
+        .env("CARGO_INCREMENTAL", "0")
         .args([
             "build",
             "--locked",

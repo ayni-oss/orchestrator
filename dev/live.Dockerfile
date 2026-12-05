@@ -11,14 +11,11 @@ COPY dev/fixtures/task-source ./dev/fixtures/task-source
 COPY dev/fixtures/task-quality ./dev/fixtures/task-quality
 RUN rustc --edition=2024 tools/bootstrap/src/bin/image-build.rs -o /usr/local/bin/image-build
 ARG COMPONENT
-RUN --mount=type=secret,id=local-build-ca \
+RUN --mount=type=secret,id=local-build-ca,target=/usr/local/share/ca-certificates/local-build-ca.crt \
     --mount=type=cache,id=ayni-live-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=ayni-live-git,target=/usr/local/cargo/git \
     --mount=type=cache,id=ayni-live-target,target=/workspace/target \
-    if [ -f /run/secrets/local-build-ca ]; then \
-      cat /etc/ssl/certs/ca-certificates.crt /run/secrets/local-build-ca > /tmp/ayni-ca-bundle && \
-      export SSL_CERT_FILE=/tmp/ayni-ca-bundle CARGO_HTTP_CAINFO=/tmp/ayni-ca-bundle; \
-    fi && /usr/local/bin/image-build live && rm -f /tmp/ayni-ca-bundle
+    update-ca-certificates && /usr/local/bin/image-build live
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install --no-install-recommends --yes ca-certificates git \
     && rm -rf /var/lib/apt/lists/* \
