@@ -24,6 +24,7 @@ struct Authority {
     token: Arc<str>,
     workspace: Arc<str>,
     repository: Arc<str>,
+    catalog_id: Option<String>,
 }
 /// Install publication only when a separate configured credential and binding exist.
 /// # Errors
@@ -47,7 +48,16 @@ pub fn router(store: WorkflowStore) -> Result<Router, io::Error> {
         .ok()
         .and_then(|s| github_repository(&s))
         .ok_or_else(|| io::Error::other("publication repository invalid"))?;
+    let catalog_id = std::env::var("ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY").ok();
+    if let Some(id) = &catalog_id {
+        uuid::Uuid::parse_str(id)
+            .map_err(|_| io::Error::other("invalid publication catalog ID"))?;
+    }
     Ok(Router::new()
+        .route(
+            "/v1/publication-worker/{publication}/{generation}/github",
+            post(github_access),
+        )
         .route("/v1/publication-supervisor", post(poll))
         .route(
             "/v1/publication-worker/{publication}/{generation}",
@@ -56,6 +66,7 @@ pub fn router(store: WorkflowStore) -> Result<Router, io::Error> {
         .layer(DefaultBodyLimit::max(32 * 1024))
         .with_state(Authority {
             store,
+            catalog_id,
             token: Arc::from(token),
             workspace: Arc::from(workspace),
             repository: Arc::from(repository),
@@ -131,6 +142,55 @@ async fn worker(
     finish(&span, result.is_ok());
     result.map(Json).map_err(|_| StatusCode::CONFLICT)
 }
+async fn github_access(
+    State(s): State<Authority>,
+    Path((id, generation)): Path<(String, u64)>,
+    headers: HeaderMap,
+) -> Result<([(axum::http::HeaderName, &'static str); 1], String), StatusCode> {
+    authorized(&headers, &s.token)?;
+    let catalog = s.catalog_id.as_deref().ok_or(StatusCode::FORBIDDEN)?;
+    let uid = headers
+        .get("x-publication-pod-uid")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let access = s
+        .store
+        .publication_worker(
+            (&s.workspace, &s.repository),
+            &id,
+            generation,
+            uid,
+            &PublicationWorkerRequest::Input,
+        )
+        .await
+        .map_err(|_| StatusCode::CONFLICT)?;
+    if !access.authorized || access.command.is_none() {
+        return Err(StatusCode::CONFLICT);
+    }
+    let (repo, revision) = s
+        .store
+        .publication_repository(&s.workspace, catalog, &s.repository)
+        .await
+        .map_err(|_| StatusCode::FORBIDDEN)?;
+    let credential = s
+        .store
+        .repository_source(&repo.connection_id, revision)
+        .await
+        .map_err(|_| StatusCode::FORBIDDEN)?;
+    let publish = access
+        .run
+        .as_ref()
+        .is_some_and(|run| matches!(run.state.as_str(), "claimed" | "prepared"));
+    let access = crate::workflow::signing_pull_access(&credential, &repo, publish)
+        .await
+        .map_err(|_| StatusCode::FORBIDDEN)?;
+    let token = access.token.ok_or(StatusCode::FORBIDDEN)?;
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        token.to_string(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

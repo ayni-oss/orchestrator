@@ -1,8 +1,8 @@
 import { error } from '@sveltejs/kit';
 import type { Project } from '$lib/workspace-types';
-import type { PageServerLoad } from './$types';
+import type { LayoutServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ fetch, params, parent, url }) => {
+export const load: LayoutServerLoad = async ({ fetch, params, parent, url }) => {
   const { workspace, projects, nextProject } = await parent();
   if (!workspace) error(404, 'This workspace was not found.');
   const project = projects.find(item => item.id === params.id);

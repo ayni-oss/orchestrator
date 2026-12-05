@@ -27,6 +27,7 @@ jsonwebtoken.workspace = true
 async-nats.workspace = true
 async-stream.workspace = true
 axum.workspace = true
+ayni-orchestrator-providers = { path = "../../libs/providers" }
 ayni-orchestrator-events = { path = "../../libs/events" }
 futures-util.workspace = true
 ayni-orchestrator-api = { path = "crates/grpc-contract" }

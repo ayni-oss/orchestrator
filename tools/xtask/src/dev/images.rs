@@ -63,8 +63,22 @@ pub fn build(component: &str, identity: &str, source: &Path) -> Result<String> {
     capacity()?;
     let repository = format!("local/ayni-live-{component}");
     let temporary = format!("{repository}:build-{}", uuid::Uuid::new_v4());
-    process::run(Command::new("docker").current_dir(source).args([
-        "build",
+    let mut docker = Command::new("docker");
+    docker.current_dir(source).arg("build");
+    let ca = std::env::current_dir()?.join("dev/.env.gateway-ca.pem");
+    if ca.is_file() {
+        let cert = fs::read_to_string(&ca)?;
+        ensure!(
+            cert.trim_start().starts_with("-----BEGIN CERTIFICATE-----")
+                && !cert.contains("PRIVATE KEY"),
+            "expected a public build CA certificate"
+        );
+        docker.args([
+            "--secret",
+            &format!("id=local-build-ca,src={}", ca.display()),
+        ]);
+    }
+    process::run(docker.args([
         "--file",
         "dev/live.Dockerfile",
         "--build-arg",

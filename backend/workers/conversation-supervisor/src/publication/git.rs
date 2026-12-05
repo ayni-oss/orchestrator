@@ -262,10 +262,10 @@ async fn restore_publication_ancestry(prepared: &Prepared, c: &Configuration) ->
     }
     Ok(())
 }
-pub async fn push(prepared: &Prepared, c: &Configuration, branch: &str) -> Result {
+pub async fn push(prepared: &Prepared, c: &Configuration, branch: &str, expected: &str) -> Result {
     restore_publication_ancestry(prepared, c).await?;
     let reference = format!("refs/heads/{branch}");
-    let lease = format!("--force-with-lease={reference}:");
+    let lease = format!("--force-with-lease={reference}:{expected}");
     let target = format!("{}:{reference}", prepared.commit);
     let mut command = remote(&prepared.root, c);
     command.args([
@@ -408,7 +408,7 @@ mod tests {
         let pack = snapshot(source_root.path(), &first).await?;
         publication.source_pack_digest = digest(&pack);
         let known = prepare(&configuration, &publication, &pack).await?;
-        push(&known, &configuration, "task/known").await?;
+        push(&known, &configuration, "task/known", "").await?;
         assert_eq!(
             head(&known, &configuration, "task/known").await?,
             Some(known.commit.clone())
@@ -444,7 +444,7 @@ mod tests {
         let pack = snapshot(source_root.path(), &integrated).await?;
         publication.source_pack_digest = digest(&pack);
         let merged = prepare(&configuration, &publication, &pack).await?;
-        push(&merged, &configuration, "task/integrated").await?;
+        push(&merged, &configuration, "task/integrated", "").await?;
         assert_eq!(
             head(&merged, &configuration, "task/integrated").await?,
             Some(merged.commit.clone())
@@ -477,7 +477,7 @@ mod tests {
         publication.source_pack_digest = digest(&pack);
         let blocked = prepare(&configuration, &publication, &pack).await?;
         assert!(
-            push(&blocked, &configuration, "task/blocked")
+            push(&blocked, &configuration, "task/blocked", "")
                 .await
                 .is_err()
         );
@@ -558,17 +558,17 @@ mod tests {
         configuration.remote = format!("git://127.0.0.1:{port}/repo.git");
         command.patch_digest = digest(command.patch.as_bytes());
         let first = prepare(&configuration, &command, &pack).await?;
-        push(&first, &configuration, "task/owned").await?;
+        push(&first, &configuration, "task/owned", "").await?;
         assert_eq!(
             head(&first, &configuration, "task/owned").await?.as_deref(),
             Some(first.commit.as_str())
         );
-        push(&first, &configuration, "task/owned").await?;
+        push(&first, &configuration, "task/owned", "").await?;
         command.patch = command.patch.replace("+accepted", "+different");
         command.patch_digest = digest(command.patch.as_bytes());
         let different = prepare(&configuration, &command, &pack).await?;
         assert!(
-            push(&different, &configuration, "task/owned")
+            push(&different, &configuration, "task/owned", "")
                 .await
                 .is_err()
         );

@@ -1,3 +1,4 @@
+mod pull;
 use super::{Result, Supervisor};
 use ayni_orchestrator_events::task_execution::{SupervisorRequest, TaskRun, digest, worker_token};
 use ayni_orchestrator_observability::workload;
@@ -48,12 +49,19 @@ pub async fn reconcile(s: &Supervisor, client: Client, run: &TaskRun) -> Result 
             .await?;
             return Ok(());
         }
-        if matches!(
+        let finished = matches!(
             pod.status.as_ref().and_then(|s| s.phase.as_deref()),
             Some("Succeeded" | "Failed")
-        ) {
+        );
+        if !run.command.runtime_preparation_id.is_empty() && !finished {
+            pull::ensure(s, client.clone(), run, &pod, &name).await?;
+        }
+        if finished {
             retain_lifecycle(s, run, "finished", Some(&pod)).await?;
             let _ = recover_capture(s, client.clone(), run, &name, Some(&pod)).await;
+            if !run.command.runtime_preparation_id.is_empty() {
+                delete(&api, &name, &pod).await?;
+            }
             s.call(&SupervisorRequest::Stopped {
                 attempt_id: run.command.attempt_id.clone(),
                 generation: run.command.generation,
@@ -244,7 +252,7 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
     let runtime_resources =
         json!({"requests":{"cpu":"100m","memory":"128Mi"},"limits":{"cpu":"4","memory":"8Gi"}});
     let fixture = command.provider == "scripted" && s.fixture;
-    let coding_image = if fixture {
+    let coding_image = if fixture || !command.provider_credential_revision.is_empty() {
         &s.image
     } else {
         &command.runtime_image
@@ -263,7 +271,7 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
         {"name":"runtime-temporary","emptyDir":{"sizeLimit":"16Gi"}},
         {"name":"capability","secret":{"secretName":name}}
     ]);
-    if (command.provider == "openai" && s.openai)
+    if (command.provider == "openai" && s.openai && command.provider_credential_revision.is_empty())
         || (command.provider == "anthropic" && s.anthropic)
     {
         let secret = format!(
@@ -299,6 +307,9 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
         "containers":[{"name":"collector","image":s.image,"imagePullPolicy":"IfNotPresent","command":["/opt/ayni-task/worker","quality-collect"],"env":env,"securityContext":security,"volumeMounts":[work,tools_ro,capability,frozen_ro,private_ro,coding_temp],"resources":small}],
         "volumes":volumes
     }});
+    if !command.runtime_preparation_id.is_empty() {
+        pod["spec"]["imagePullSecrets"] = json!([{"name":format!("{name}-pull")}]);
+    }
     if let Ok(endpoint) = std::env::var("ORCHESTRATOR_TELEMETRY_ENDPOINT") {
         pod["spec"]["volumes"].as_array_mut().ok_or("task volumes")?.push(json!({"name":"telemetry","persistentVolumeClaim":{"claimName":format!("{name}-telemetry")}}));
         for group in ["initContainers", "containers"] {
@@ -549,6 +560,29 @@ pub async fn retire_replays(s: &Supervisor, client: Client) -> Result {
 mod tests {
     use super::*;
     use ayni_orchestrator_events::task_execution::TaskCommand;
+    fn assert_bound_provider_mounts(supervisor: &Supervisor, run: &TaskRun) -> Result {
+        let mut bound = run.clone();
+        bound.command.runtime_preparation_id = "verified".into();
+        bound.command.provider_credential_revision = "active".into();
+        let bound = pod_spec(supervisor, &bound, "task-bound")?
+            .spec
+            .ok_or("bound pod spec")?;
+        assert_eq!(
+            bound
+                .image_pull_secrets
+                .as_ref()
+                .and_then(|s| s.first())
+                .map(|s| s.name.as_str()),
+            Some("task-bound-pull")
+        );
+        assert!(bound.volumes.iter().flatten().all(|v| {
+            v.name != "provider"
+                && v.secret
+                    .as_ref()
+                    .is_none_or(|s| s.secret_name.as_deref() != Some("task-bound-pull"))
+        }));
+        Ok(())
+    }
     #[test]
     fn project_runtime_has_no_credentials_and_final_source_is_read_only() -> Result {
         let supervisor = Supervisor {
@@ -578,6 +612,7 @@ mod tests {
             outcome: None,
             quality: None,
         };
+        assert_bound_provider_mounts(&supervisor, &run)?;
         let pod = pod_spec(&supervisor, &run, "task-fixture")?;
         let spec = pod.spec.ok_or("pod spec")?;
         let runtime_scratch = spec

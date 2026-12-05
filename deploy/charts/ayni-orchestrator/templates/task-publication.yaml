@@ -8,6 +8,9 @@
 {{- fail "publication capabilities must differ from database and broker Secrets" }}
 {{- end }}
 {{- end }}
+{{- if and $publication.catalogRepositoryId (or $publication.fixtureEnabled $publication.githubSecretName) }}
+{{- fail "catalog publication requires exactly one GitHub credential source" }}
+{{- end }}
 {{- if $publication.fixtureEnabled }}
 {{- if or (ne $publication.fixtureApiUrl (printf "http://publication-fixture.%s.svc:8080" .Release.Namespace)) (ne $publication.fixtureGitUrl (printf "git://publication-fixture.%s.svc:9418/fixture/repo.git" .Release.Namespace)) (ne $publication.repository "https://github.com/fixture/repo.git") }}
 {{- fail "publication fixture requires its scoped local endpoints and fixture repository" }}
@@ -63,8 +66,13 @@ spec:
               value: http://control-plane.{{ .Release.Namespace }}.svc:{{ .Values.controlPlane.httpPort }}
             - name: ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH
               value: /var/run/publication-authority/token
+            {{- if $publication.catalogRepositoryId }}
+            - name: ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY
+              value: {{ $publication.catalogRepositoryId | quote }}
+            {{- else }}
             - name: ORCHESTRATOR_PUBLICATION_GITHUB_TOKEN_PATH
               value: /var/run/publication-github/token
+            {{- end }}
             - name: ORCHESTRATOR_PUBLICATION_WORKSPACE_ID
               value: {{ required "publication.workspaceId is required" $publication.workspaceId | quote }}
             - name: ORCHESTRATOR_PUBLICATION_REPOSITORY
@@ -90,7 +98,9 @@ spec:
             - { name: telemetry, mountPath: /telemetry }
             - { name: scratch, mountPath: /tmp }
             - { name: authority, mountPath: /var/run/publication-authority, readOnly: true }
+            {{- if not $publication.catalogRepositoryId }}
             - { name: github, mountPath: /var/run/publication-github, readOnly: true }
+            {{- end }}
       volumes:
         - name: telemetry
           persistentVolumeClaim: { claimName: task-publisher-telemetry }
@@ -100,10 +110,12 @@ spec:
           secret:
             secretName: {{ required "publication.authoritySecretName is required" $publication.authoritySecretName | quote }}
             items: [{ key: token, path: token }]
+        {{- if not $publication.catalogRepositoryId }}
         - name: github
           secret:
             secretName: {{ required "publication.githubSecretName is required" $publication.githubSecretName | quote }}
             items: [{ key: token, path: token }]
+        {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

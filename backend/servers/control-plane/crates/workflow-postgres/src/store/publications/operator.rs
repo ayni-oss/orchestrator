@@ -41,15 +41,38 @@ impl WorkflowStore {
             return Ok(result);
         }
         let command = build_command(&tx, s, task, attempt, patch, quality).await?;
-        if tx
+        if let Some(record) = tx
             .query_opt(
-                "SELECT 1 FROM workflow_task_publications WHERE attempt_id=$1",
+                &format!("{SELECT} WHERE attempt_id=$1 FOR UPDATE"),
                 &[&attempt],
             )
             .await?
-            .is_some()
         {
-            return Err(StoreError::TaskExecutionConflict);
+            let previous = row(&record)?;
+            if previous.command.revision_target.is_none()
+                || previous.state != "blocked"
+                || previous.commit_sha.is_empty()
+                || previous
+                    .outcome
+                    .as_ref()
+                    .is_none_or(|o| o.safe_reason != "publication_identity_conflict")
+            {
+                return Err(StoreError::TaskExecutionConflict);
+            }
+            // Only observe the original immutable commit and PR again. A consumed state cannot push.
+            tx.execute("UPDATE workflow_task_publications SET state='uncertain',generation=generation+1,lease_until=clock_timestamp() WHERE attempt_id=$1",&[&attempt]).await?;
+            let result = retain(
+                &tx,
+                &previous.command,
+                "StartTaskPublication",
+                key,
+                &hash,
+                "publication_recheck_requested",
+            )
+            .await?;
+            tx.commit().await?;
+            driver.abort();
+            return Ok(result);
         }
         let count: i64 = tx
             .query_one(
@@ -219,8 +242,18 @@ async fn build_command(
         conversation_id: s.conversation.into(),
         generation: 1,
         repository,
-        base_branch,
-        branch: format!("task/{attempt}"),
+        base_branch: coding
+            .revision_target
+            .as_ref()
+            .map_or(base_branch, |r| r.base_branch.clone()),
+        branch: format!(
+            "task/{}",
+            coding
+                .revision_target
+                .as_ref()
+                .map_or(attempt, |r| r.publication_id.as_str())
+        ),
+        revision_target: coding.revision_target,
         source_commit: coding.source_commit,
         source_pack_digest: coding.source_pack_digest,
         lock_digest: coding.lock_digest,

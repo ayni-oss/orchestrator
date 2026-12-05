@@ -460,27 +460,10 @@ impl WorkflowStore {
         {
             return Err(StoreError::ConfigurationRevisionConflict);
         }
-        let registry = tx
-            .query_one(
-                "SELECT settings FROM workflow_connections WHERE id=$1",
-                &[&op.frozen.registry_connection_id],
-            )
-            .await?;
-        let settings: connections::ProviderSettings =
-            serde_json::from_str(registry.get("settings")).map_err(|_| StoreError::CorruptState)?;
-        let row=tx.query_one("SELECT value FROM workflow_connection_credentials WHERE connection_id=$1 AND revision_id=$2",&[&op.frozen.registry_connection_id,&op.frozen.registry_credential_revision]).await?;
-        let tokens: Vec<String> =
-            serde_json::from_str(row.get("value")).map_err(|_| StoreError::CorruptState)?;
-        let password = tokens.get(1).ok_or(StoreError::CorruptState)?.clone();
-        if tokens.len() != 2 {
-            return Err(StoreError::CorruptState);
-        }
+        let result = registry_pull(&tx, &op).await?;
         tx.commit().await?;
         driver.abort();
-        Ok(Credential::Registry {
-            username: settings.pull_username,
-            password,
-        })
+        Ok(result)
     }
     /// Deliver a single stage's frozen source or GHCR capability; never signing material.
     /// # Errors
@@ -646,4 +629,29 @@ fn validate_unbound_attempt(a: &StageAttempt, b: &Binding) -> Result<(), StoreEr
         return Err(StoreError::ConfigurationRevisionConflict);
     }
     Ok(())
+}
+
+pub(in crate::store) async fn registry_pull(
+    tx: &Transaction<'_>,
+    op: &Operation,
+) -> Result<Credential, StoreError> {
+    let registry = tx
+        .query_one(
+            "SELECT settings FROM workflow_connections WHERE id=$1",
+            &[&op.frozen.registry_connection_id],
+        )
+        .await?;
+    let settings: connections::ProviderSettings =
+        serde_json::from_str(registry.get("settings")).map_err(|_| StoreError::CorruptState)?;
+    let row=tx.query_one("SELECT value FROM workflow_connection_credentials WHERE connection_id=$1 AND revision_id=$2",&[&op.frozen.registry_connection_id,&op.frozen.registry_credential_revision]).await?;
+    let tokens: Vec<String> =
+        serde_json::from_str(row.get("value")).map_err(|_| StoreError::CorruptState)?;
+    let password = tokens.get(1).ok_or(StoreError::CorruptState)?.clone();
+    if tokens.len() != 2 {
+        return Err(StoreError::CorruptState);
+    }
+    Ok(Credential::Registry {
+        username: settings.pull_username,
+        password,
+    })
 }

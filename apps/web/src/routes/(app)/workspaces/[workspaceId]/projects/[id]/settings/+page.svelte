@@ -12,6 +12,7 @@
 <PageContent>
   {#if data.workspace && data.project}
     {#key data.project.id}
+      <a href={`/workspaces/${data.workspace.id}/projects/${data.project.id}/requests`} class="underline">Open project requests</a>
       <InformationCard title="Project configuration">
         <RenameHierarchyDialog inline kind="project" id={data.project.id} workspaceId={data.workspace.id} name={data.project.displayName} resourceVersion={data.project.resourceVersion} />
         <ProjectGoalSettings project={data.project} />

@@ -15,6 +15,8 @@ pub const MAX_TASK_WORKER_REQUEST_BYTES: usize =
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskCommand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_target: Option<crate::task_publication::RevisionTarget>,
     pub attempt_id: String,
     pub task_id: String,
     pub workspace_id: String,
@@ -25,6 +27,10 @@ pub struct TaskCommand {
     pub content_digest: String,
     pub approval_id: String,
     pub configuration_revision_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_credential_revision: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub runtime_preparation_id: String,
     pub generation: u64,
     pub repository: String,
     pub source_commit: String,
@@ -49,6 +55,26 @@ pub struct TaskCommand {
     pub max_output_tokens: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery: Option<TaskRecoveryCommand>,
+}
+/// Bounded UTF-8 repository file supplied to the coding model.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskFile {
+    pub path: String,
+    pub content: String,
+}
+
+impl TaskCommand {
+    /// Build the same provider input in the worker ledger and trusted dispatcher.
+    #[must_use]
+    pub fn coding_context(&self, files: &[TaskFile]) -> serde_json::Value {
+        use serde_json::json;
+        let mut task = json!({"objective":self.objective,"scope":self.scope,"out_of_scope":self.out_of_scope,"acceptance_criteria":self.acceptance_criteria,"execution_limits":self.execution_limits,"source_commit":self.source_commit,"source_paths":self.source_paths,"attempt_id":self.attempt_id,"recovery":self.recovery.as_ref().map(|r|json!({"parent_attempt_id":r.parent_attempt_id,"action":r.action,"explanation":r.explanation,"quality_reason":r.quality_reason,"quality_evidence":r.quality_artifact,"answers":r.answers})),"files":files});
+        if !self.project_goal.is_empty() {
+            task["project_goal"] = json!(self.project_goal);
+        }
+        task
+    }
 }
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

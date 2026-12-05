@@ -21,6 +21,8 @@ pub fn apply(
             Command::new("cargo")
                 .current_dir(frozen.path())
                 .env("CARGO_TARGET_DIR", &gateway_target)
+                .env("CARGO_PROFILE_DEV_DEBUG", "0")
+                .env("CARGO_INCREMENTAL", "0")
                 .args([
                     "build",
                     "--locked",
@@ -65,6 +67,7 @@ pub fn apply(
             "target/debug/workflow-gateway.next",
             "target/debug/workflow-gateway",
         )?;
+        fs::remove_dir_all(&gateway_target)?;
     }
     if !forced && &status.active == desired && backend_ready()? {
         return status.phase(directory, "ready", "Backend ready; frontend HMR enabled");

@@ -8,6 +8,72 @@ use ayni_orchestrator_events::{
     task_quality::{MAX_QUALITY_OUTCOME_BYTES, QualityOutcome, snapshot_digest},
 };
 impl WorkflowStore {
+    /// Deliver kubelet pull access to the trusted supervisor for one claimed task.
+    /// # Errors
+    /// Requires a live generation, Pod UID, workspace membership and verified image.
+    pub async fn task_image_pull_config(
+        &self,
+        attempt: &str,
+        generation: u64,
+        uid: &str,
+    ) -> Result<String, StoreError> {
+        let (mut client, driver) = crate::connect(&self.database_url).await?;
+        let tx = client.transaction().await?;
+        let run = by_id(&tx, attempt).await?;
+        if run.generation != generation
+            || uid.is_empty()
+            || uid != run.pod_uid
+            || !matches!(run.state.as_str(), "claimed" | "reporting")
+        {
+            return Err(StoreError::TaskExecutionConflict);
+        }
+        within_deadline(&tx, attempt).await?;
+        let config =
+            crate::store::runtime_preparations::task_pull_config(&tx, &run.command).await?;
+        tx.commit().await?;
+        driver.abort();
+        Ok(config)
+    }
+    /// Resolve a bound provider connection inside the control plane before dispatch.
+    /// # Errors
+    /// Rejects unowned, expired, disabled and previously sent requests.
+    pub async fn task_provider_inputs(
+        &self,
+        attempt: &str,
+        generation: u64,
+        uid: &str,
+    ) -> Result<
+        (
+            ayni_orchestrator_events::task_execution::TaskCommand,
+            String,
+        ),
+        StoreError,
+    > {
+        let (mut client, driver) = crate::connect(&self.database_url).await?;
+        let tx = client.transaction().await?;
+        let run = by_id(&tx, attempt).await?;
+        require_current(&run, generation)?;
+        within_deadline(&tx, attempt).await?;
+        let c = run.command;
+        if uid.is_empty()
+            || uid != run.pod_uid
+            || run.provider_state != "not_started"
+            || c.provider != "openai"
+            || c.provider_credential_revision.is_empty()
+        {
+            return Err(StoreError::TaskExecutionConflict);
+        }
+        let row = tx.query_opt(
+            "SELECT k.value FROM workflow_agent_configurations a
+             JOIN workflow_connections p ON p.id=a.connection_id AND p.enabled AND p.provider='openai' AND p.capability='llm'
+             JOIN workflow_connection_credentials k ON k.connection_id=p.id
+             WHERE a.workspace_id=$1 AND a.revision_id=$2 AND k.revision_id=$3",
+            &[&c.workspace_id, &c.configuration_revision_id, &c.provider_credential_revision],
+        ).await?.ok_or(StoreError::TaskExecutionConflict)?;
+        tx.commit().await?;
+        driver.abort();
+        Ok((c, row.get(0)))
+    }
     /// Poll or reconcile one task using the trusted supervisor identity.
     /// # Errors
     /// Rejects stale workload identity, wrong generation or corrupt retained commands.
@@ -143,10 +209,15 @@ async fn poll(tx: &Transaction<'_>) -> Result<Option<TaskRun>, StoreError> {
     let active: i64 = tx.query_one(
         "SELECT count(*) FROM workflow_task_runs WHERE state IN ('claimed','reporting','cancelling')", &[],
     ).await?.get(0);
-    // Four is an explicit initial capacity bound, shared by all replicas. Each
+    // The local Docker Desktop environment runs a single coding task at a time. Each
     // task has its own retained source and Pod/worktree; no repository checkout
     // or provider request identity is shared between these slots.
-    if active < 4
+    let capacity = if std::env::var("ORCHESTRATOR_SERIAL_TASK_EXECUTION").as_deref() == Ok("true") {
+        1
+    } else {
+        4
+    };
+    if active < capacity
         && let Some(row) = tx.query_opt(
             &format!("{SELECT_RUN} WHERE state='queued' ORDER BY created_at,attempt_id LIMIT 1 FOR UPDATE"), &[],
         ).await? {

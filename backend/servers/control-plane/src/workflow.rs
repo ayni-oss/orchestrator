@@ -8,8 +8,9 @@ mod publications;
 mod recovery;
 mod repositories;
 mod runtime_preparation;
-pub(crate) use repositories::installation_read_token;
 pub(crate) use repositories::runtime_source_inputs;
+pub(crate) use repositories::{installation_read_token, signing_pull_access};
+mod task_review;
 mod tasks;
 mod timeline;
 use projections::{
@@ -219,6 +220,18 @@ impl v1::project_conversation_service_server::ProjectConversationService for Wor
         request: Request<v1::GetTaskAttemptRequest>,
     ) -> Result<Response<v1::GetTaskAttemptResponse>, Status> {
         tasks::get(&self.store, request).await
+    }
+    async fn review_task_run(
+        &self,
+        request: Request<v1::ReviewTaskRunRequest>,
+    ) -> Result<Response<v1::ReviewTaskRunResponse>, Status> {
+        task_review::review(&self.store, request).await
+    }
+    async fn start_reviewed_task(
+        &self,
+        request: Request<v1::StartReviewedTaskRequest>,
+    ) -> Result<Response<v1::StartReviewedTaskResponse>, Status> {
+        task_review::start(&self.store, request).await
     }
     async fn prepare_task_execution(
         &self,

@@ -169,10 +169,36 @@ async fn build_command(
     attempt: &str,
     pack: &[u8],
 ) -> Result<TaskCommand, StoreError> {
-    let row=tx.query_opt("SELECT a.inputs,a.configuration_revision_id,t.plan_id,t.version_id,t.content_digest,t.approval_id,t.specification,c.instructions,c.provider,c.model,c.max_input_tokens,c.max_output_tokens,p.goal FROM workflow_task_attempts a JOIN workflow_tasks t ON t.id=a.task_id JOIN workflow_agent_configurations c ON c.workspace_id=a.workspace_id AND c.revision_id=a.configuration_revision_id JOIN workflow_projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.conversation_id=$3 AND a.task_id=$4 AND a.id=$5",&[&scope.workspace,&scope.project,&scope.conversation,&task,&attempt]).await?.ok_or(StoreError::NotFound)?;
+    let row=tx.query_opt("SELECT a.inputs,a.configuration_revision_id,t.plan_id,t.version_id,t.content_digest,t.approval_id,t.specification,c.instructions,c.provider,c.model,c.max_input_tokens,c.max_output_tokens,p.goal,c.connection_id,pc.active_credential_revision FROM workflow_task_attempts a JOIN workflow_tasks t ON t.id=a.task_id JOIN workflow_agent_configurations c ON c.workspace_id=a.workspace_id AND c.revision_id=a.configuration_revision_id LEFT JOIN workflow_connections pc ON pc.id=c.connection_id AND pc.enabled AND pc.status='ready' AND pc.provider='openai' AND pc.capability='llm' JOIN workflow_projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.conversation_id=$3 AND a.task_id=$4 AND a.id=$5",&[&scope.workspace,&scope.project,&scope.conversation,&task,&attempt]).await?.ok_or(StoreError::NotFound)?;
     let i: ExecutionInputs = decode(&row.get::<_, Vec<u8>>(0))?;
     let t: PlanTaskSpecification = decode(&row.get::<_, Vec<u8>>(6))?;
+    let connection: String = row.get(13);
+    let provider_credential_revision = if connection.is_empty() {
+        String::new()
+    } else {
+        row.get::<_, Option<String>>(14)
+            .filter(|r| !r.is_empty())
+            .ok_or(StoreError::InvalidInput("provider_connection"))?
+    };
+    let runtime_preparation_id = tx.query_opt(
+        "SELECT p.id FROM workflow_runtime_preparation_selections s
+         JOIN workflow_runtime_preparations p ON p.id=s.operation_id AND p.repository_id=s.repository_id
+         JOIN workflow_repositories r ON r.id=p.repository_id
+         JOIN workflow_workspace_repositories w ON w.repository_id=r.id AND w.workspace_id=$1
+         WHERE p.state='ready' AND ('https://github.com/' || r.full_name || '.git')=$2
+         AND p.evidence::jsonb->>'candidate_image'=$3 AND p.frozen::jsonb->>'lock_digest'=$4",
+        &[&scope.workspace,&i.repository,&i.runtime_image,&i.lock_digest],
+    ).await?.map(|row|row.get(0)).unwrap_or_default();
     Ok(TaskCommand {
+        revision_target: crate::store::publications::revision_target(
+            tx,
+            scope,
+            &i.repository,
+            &i.source_ref,
+        )
+        .await?,
+        runtime_preparation_id,
+        provider_credential_revision,
         attempt_id: attempt.to_owned(),
         task_id: task.to_owned(),
         workspace_id: scope.workspace.to_owned(),

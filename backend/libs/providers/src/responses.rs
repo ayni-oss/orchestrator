@@ -480,12 +480,10 @@ fn response_content(
                         .and_then(Value::as_str)
                         .filter(|value| {
                             value.len()
-                                <= if output.get("name").and_then(Value::as_str)
-                                    == Some("propose_plan")
-                                {
-                                    40960
-                                } else {
-                                    4096
+                                <= match output.get("name").and_then(Value::as_str) {
+                                    Some("propose_plan") => 40960,
+                                    Some("propose_file_changes") => 64 * 1024,
+                                    _ => 4096,
                                 }
                         })
                         .ok_or("provider_tool_rejected")?
@@ -500,8 +498,11 @@ fn response_content(
         }
     }
     // Reasoning models require these items on continuation. This execution
-    // profile deliberately does not retain them, so fail before running tools.
-    if reasoning && !tool_calls.is_empty() {
+    // profile discards them. A single terminal proposal needs no continuation.
+    let terminal_proposal = matches!(tool_calls.as_slice(), [call] if matches!(
+        call.name.as_str(), "propose_plan" | "propose_file_changes" | "request_task_recovery"
+    ));
+    if reasoning && !tool_calls.is_empty() && !terminal_proposal {
         return Err("provider_tool_rejected");
     }
     if content.is_empty() && tool_calls.is_empty() {
@@ -559,6 +560,26 @@ mod tests {
             .is_err()
         );
     }
+    #[test]
+    fn reasoning_allows_a_terminal_proposal_but_never_an_unreplayable_tool_round() {
+        for name in [
+            "propose_file_changes",
+            "propose_plan",
+            "request_task_recovery",
+            "read_project_status",
+        ] {
+            let response = json!({"id":"resp","model":"model","status":"completed","output":[
+                {"type":"reasoning","summary":[{"text":"private"}]},
+                {"type":"function_call","call_id":"call_1","name":name,"arguments":"{}"}]});
+            let parsed = parse_response(&serde_json::to_vec(&response).unwrap()).unwrap();
+            assert!(parsed.content.is_empty());
+            assert_eq!(
+                parsed.failure_reason.is_empty(),
+                name != "read_project_status"
+            );
+        }
+    }
+
     #[test]
     fn missing_usage_stays_unknown_and_reasoning_is_not_output() {
         let response = parse_response(br#"{"id":"resp_test","model":"model","status":"completed","output":[{"type":"reasoning","summary":[{"text":"private"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}]}"#).unwrap();

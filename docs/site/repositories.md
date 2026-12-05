@@ -172,3 +172,20 @@ registry package** link. It shows an immutable image reference after publication
 is confirmed by retained evidence. An intended digest or uncertain push does not
 establish publication. Verification and cleanup must still finish before **Runtime
 ready** appears.
+
+## Request a change
+
+Open **Project settings → Open project requests**. Choose an attached repository,
+describe the result you want, and list the files the worker may read and edit.
+Create the plan and review its branch and file scope before approving it.
+
+Select the approved task and choose **Review coding run**. Check the commit,
+verified image and limits. **Approve and run code** starts the worker. Refresh
+its status to see the patch and managed checks. After the checks pass, choose
+**Review publication** and approve the draft PR.
+
+To refine an open PR, select its task and choose **Continue on this PR**.
+Describe the revision and review the plan, coding run and publication again.
+Orchestrator checks that the original PR is open and its head still matches
+your reviewed commit before pushing the revision. A changed head requires a
+fresh review. You decide when to merge in GitHub.

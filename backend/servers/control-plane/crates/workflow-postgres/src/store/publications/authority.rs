@@ -236,6 +236,20 @@ async fn report(
     {
         return Err(StoreError::TaskExecutionConflict);
     }
+    let rechecking = run.state == "uncertain"
+        && run.command.revision_target.is_some()
+        && run.outcome.as_ref().is_some_and(|o| {
+            o.state == "blocked" && o.safe_reason == "publication_identity_conflict"
+        });
+    if rechecking && run.outcome.as_ref() == Some(outcome) {
+        tx.execute(
+            "UPDATE workflow_task_publications SET state='blocked' WHERE publication_id=$1",
+            &[&run.command.publication_id],
+        )
+        .await?;
+        update(tx, &run.command, "publication_result_retained").await?;
+        return Ok(());
+    }
     if outcome.state == "blocked" && matches!(run.state.as_str(), "creating" | "uncertain") {
         return Err(StoreError::TaskExecutionConflict);
     }
@@ -243,7 +257,7 @@ async fn report(
         if retained == outcome {
             return Ok(());
         }
-        if retained.state != "uncertain" || outcome.state != "draft" {
+        if (retained.state != "uncertain" && !rechecking) || outcome.state != "draft" {
             return Err(StoreError::TaskExecutionConflict);
         }
     }

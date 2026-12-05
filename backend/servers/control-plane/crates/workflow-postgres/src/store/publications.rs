@@ -54,6 +54,40 @@ async fn by_id(tx: &Transaction<'_>, id: &str) -> Result<PublicationRun, StoreEr
         .await?
         .ok_or(StoreError::NotFound)?)
 }
+pub(super) async fn revision_target(
+    tx: &Transaction<'_>,
+    scope: PlanScope<'_>,
+    repository: &str,
+    source_ref: &str,
+) -> Result<Option<ayni_orchestrator_events::task_publication::RevisionTarget>, StoreError> {
+    let Some(id) = source_ref.strip_prefix("refs/heads/task/") else {
+        return Ok(None);
+    };
+    let run = by_id(tx, id).await?;
+    if run.command.workspace_id != scope.workspace
+        || run.command.project_id != scope.project
+        || run.command.repository != repository
+        || run.command.branch != format!("task/{id}")
+        || run.command.revision_target.is_some()
+        || run.state != "draft"
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    let outcome = run
+        .outcome
+        .filter(|outcome| {
+            outcome.validate(&run.command, &run.commit_sha)
+                && matches!(outcome.pr_state.as_str(), "draft" | "open")
+        })
+        .ok_or(StoreError::TaskExecutionConflict)?;
+    Ok(Some(
+        ayni_orchestrator_events::task_publication::RevisionTarget {
+            publication_id: id.into(),
+            pr_number: outcome.pr_number,
+            base_branch: run.command.base_branch,
+        },
+    ))
+}
 fn scope(command: &PublicationCommand) -> PlanScope<'_> {
     PlanScope {
         workspace: &command.workspace_id,

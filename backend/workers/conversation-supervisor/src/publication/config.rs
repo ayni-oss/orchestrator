@@ -2,6 +2,7 @@ use super::Result;
 use ayni_orchestrator_events::task_publication::PublicationCommand;
 use std::{env, fs, path::PathBuf};
 
+#[derive(Clone)]
 pub struct Configuration {
     pub authority: String,
     pub authority_token: String,
@@ -89,7 +90,13 @@ impl Configuration {
         Ok(Self {
             authority,
             authority_token: token("ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH")?,
-            github_token: token("ORCHESTRATOR_PUBLICATION_GITHUB_TOKEN_PATH")?,
+            github_token: if env::var_os("ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY").is_some()
+                && !fixture
+            {
+                String::new()
+            } else {
+                token("ORCHESTRATOR_PUBLICATION_GITHUB_TOKEN_PATH")?
+            },
             workspace_id: workspace,
             repository,
             owner,
@@ -111,7 +118,19 @@ impl Configuration {
             || command.commit_timestamp <= 0
             || command.author_name != "Ayni Orchestrator"
             || command.author_email != "orchestrator@ayni.build"
-            || command.branch != format!("task/{}", command.attempt_id)
+            || command.branch
+                != format!(
+                    "task/{}",
+                    command
+                        .revision_target
+                        .as_ref()
+                        .map_or(command.attempt_id.as_str(), |r| r.publication_id.as_str())
+                )
+            || command.revision_target.as_ref().is_some_and(|r| {
+                uuid::Uuid::parse_str(&r.publication_id).is_err()
+                    || r.pr_number == 0
+                    || r.base_branch != command.base_branch
+            })
             || !branch(&command.base_branch)
         {
             return Err("publication command invalid".into());

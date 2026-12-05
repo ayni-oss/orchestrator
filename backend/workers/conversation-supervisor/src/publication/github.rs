@@ -80,8 +80,18 @@ fn accepted(pull: &Pull, c: &PublicationCommand, commit: &str) -> Result<Publica
         .strip_prefix("https://github.com/")
         .and_then(|v| v.strip_suffix(".git"))
         .ok_or("publication repository invalid")?;
-    let marker = format!("<!-- ayni-publication:{} -->", c.publication_id);
-    if pull.number == 0
+    let marker = format!(
+        "<!-- ayni-publication:{} -->",
+        c.revision_target
+            .as_ref()
+            .map_or(c.publication_id.as_str(), |r| r.publication_id.as_str())
+    );
+    if c.revision_target.as_ref().is_some_and(|r| {
+        r.pr_number != pull.number
+            || pull.state != "open"
+            || pull.merged
+            || pull.merged_at.is_some()
+    }) || pull.number == 0
         || pull.head.name != c.branch
         || pull.base.name != c.base_branch
         || pull.head.sha != commit
@@ -156,6 +166,9 @@ pub async fn create(
     command: &PublicationCommand,
     commit: &str,
 ) -> Result<PublicationOutcome> {
+    if command.revision_target.is_some() {
+        return Err("existing publication required".into());
+    }
     let response = request(http, configuration, reqwest::Method::POST, &endpoint(configuration))
         .json(&json!({"title":command.title,"body":command.body,"head":command.branch,"base":command.base_branch,"draft":true,"maintainer_can_modify":false}))
         .send().await.map_err(|_| "publication create response uncertain")?;
@@ -218,6 +231,29 @@ mod tests {
             accepted(&pull, &command, &"a".repeat(40))?.pr_state,
             "merged"
         );
+        Ok(())
+    }
+    #[test]
+    fn revision_requires_the_original_open_pull_marker_number_and_exact_head() -> Result {
+        let mut command = command();
+        command.revision_target =
+            Some(ayni_orchestrator_events::task_publication::RevisionTarget {
+                publication_id: command.publication_id.clone(),
+                pr_number: 1,
+                base_branch: "main".into(),
+            });
+        command.publication_id = "revision".into();
+        let mut pull = pull();
+        let head = pull.head.sha.clone();
+        let outcome = accepted(&pull, &command, &head)?;
+        assert!(outcome.validate(&command, &head));
+        assert!(accepted(&pull, &command, &"c".repeat(40)).is_err());
+        pull.state = "closed".into();
+        assert!(accepted(&pull, &command, &head).is_err());
+        pull.state = "open".into();
+        pull.number = 2;
+        pull.html_url = "https://github.com/fixture/repo/pull/2".into();
+        assert!(accepted(&pull, &command, &head).is_err());
         Ok(())
     }
     #[test]

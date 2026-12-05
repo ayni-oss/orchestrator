@@ -18,12 +18,20 @@ metadata:
     # The builder needs unmasked proc and setuid helpers inside a user namespace.
     pod-security.kubernetes.io/enforce: privileged
 ---
+{{- $ca := .Values.runtimePreparation.localBuildCA | default dict }}
+{{- if and $ca (not .Values.runtimePreparation.localDevelopment) }}
+{{- fail "localBuildCA requires the local development profile" }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: runtime-preparation-engine
   namespace: {{ $runtime }}
 data:
+  {{- with $ca }}
+  approved-registry-ca.crt: |
+    {{- .certificate | trim | nindent 4 }}
+  {{- end }}
   storage.conf: |
     [storage]
     driver = "vfs"
@@ -31,7 +39,15 @@ data:
     runroot = "/scratch/run"
   containers.conf: |
     [containers]
+    {{- with $ca }}
+    volumes = ["/runtime-config/approved-registry-ca.crt:/etc/ssl/certs/{{ .subjectHash }}.0:ro"]
+    {{- end }}
     cgroups = "disabled"
+    {{- with $ca }}
+
+    [engine]
+    env = ["SSL_CERT_DIR=/runtime-config:/etc/ssl/certs:/etc/pki/tls/certs"]
+    {{- end }}
 ---
 apiVersion: v1
 kind: ServiceAccount
