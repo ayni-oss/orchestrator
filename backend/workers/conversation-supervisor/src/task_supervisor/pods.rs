@@ -38,39 +38,7 @@ pub async fn reconcile(s: &Supervisor, client: Client, run: &TaskRun) -> Result 
         return Ok(());
     }
     if let Some(pod) = pod {
-        verify(&pod, run)?;
-        let uid = pod.metadata.uid.clone().ok_or("task pod UID missing")?;
-        if run.pod_uid.is_empty() {
-            s.call(&SupervisorRequest::Observe {
-                attempt_id: run.command.attempt_id.clone(),
-                generation: run.generation,
-                pod_uid: uid,
-            })
-            .await?;
-            return Ok(());
-        }
-        let finished = matches!(
-            pod.status.as_ref().and_then(|s| s.phase.as_deref()),
-            Some("Succeeded" | "Failed")
-        );
-        if !run.command.runtime_preparation_id.is_empty() && !finished {
-            pull::ensure(s, client.clone(), run, &pod, &name).await?;
-        }
-        if finished {
-            retain_lifecycle(s, run, "finished", Some(&pod)).await?;
-            let _ = recover_capture(s, client.clone(), run, &name, Some(&pod)).await;
-            if !run.command.runtime_preparation_id.is_empty() {
-                delete(&api, &name, &pod).await?;
-            }
-            s.call(&SupervisorRequest::Stopped {
-                attempt_id: run.command.attempt_id.clone(),
-                generation: run.command.generation,
-                pod_uid: run.pod_uid.clone(),
-            })
-            .await?;
-            // The PVC remains available for inspection; no accepted changes are discarded.
-        }
-        return Ok(());
+        return observe_pod(s, client, run, &api, &name, &pod).await;
     }
     if !run.pod_uid.is_empty() {
         retain_lifecycle(s, run, "pod_lost", None).await?;
@@ -98,6 +66,48 @@ pub async fn reconcile(s: &Supervisor, client: Client, run: &TaskRun) -> Result 
         }
         Err(kube::Error::Api(e)) if e.code == 409 => {}
         Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+async fn observe_pod(
+    s: &Supervisor,
+    client: Client,
+    run: &TaskRun,
+    api: &Api<Pod>,
+    name: &str,
+    pod: &Pod,
+) -> Result {
+    verify(pod, run)?;
+    let uid = pod.metadata.uid.clone().ok_or("task pod UID missing")?;
+    if run.pod_uid.is_empty() {
+        s.call(&SupervisorRequest::Observe {
+            attempt_id: run.command.attempt_id.clone(),
+            generation: run.generation,
+            pod_uid: uid,
+        })
+        .await?;
+        return Ok(());
+    }
+    let finished = matches!(
+        pod.status.as_ref().and_then(|s| s.phase.as_deref()),
+        Some("Succeeded" | "Failed")
+    );
+    if !run.command.runtime_preparation_id.is_empty() && !finished {
+        pull::ensure(s, client.clone(), run, pod, name).await?;
+    }
+    if finished {
+        retain_lifecycle(s, run, "finished", Some(pod)).await?;
+        let _ = recover_capture(s, client.clone(), run, name, Some(pod)).await;
+        if !run.command.runtime_preparation_id.is_empty() {
+            delete(api, name, pod).await?;
+        }
+        s.call(&SupervisorRequest::Stopped {
+            attempt_id: run.command.attempt_id.clone(),
+            generation: run.command.generation,
+            pod_uid: run.pod_uid.clone(),
+        })
+        .await?;
+        // The PVC remains available for inspection; no accepted changes are discarded.
     }
     Ok(())
 }
