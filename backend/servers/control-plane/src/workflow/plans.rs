@@ -212,6 +212,35 @@ pub(super) fn approved(v: model::ApprovedPlan) -> v1::ApprovePlanResponse {
     }
 }
 
+pub(super) fn execution_inputs(
+    inputs: Option<v1::TaskExecutionInputs>,
+    context: &RequestContext,
+) -> Result<ayni_orchestrator_workflow_postgres::execution::ExecutionInputs, Status> {
+    let i = inputs.ok_or_else(|| context.store(&StoreError::InvalidInput("execution_inputs")))?;
+    Ok(
+        ayni_orchestrator_workflow_postgres::execution::ExecutionInputs {
+            repository: i.repository,
+            source_ref: i.source_ref,
+            source_commit: i.source_commit,
+            lock_digest: i.lock_digest,
+            runtime_image: i.runtime_image,
+            max_seconds: i.max_seconds,
+            max_tokens: i.max_tokens,
+            upstream_selections: i
+                .upstream_selections
+                .into_iter()
+                .map(
+                    |s| ayni_orchestrator_workflow_postgres::execution::UpstreamSelection {
+                        task_id: s.task_id,
+                        attempt_id: s.attempt_id,
+                        commit_sha: s.commit_sha,
+                    },
+                )
+                .collect(),
+        },
+    )
+}
+
 pub(super) fn preparation(
     v: ayni_orchestrator_workflow_postgres::execution::TaskExecutionPreparation,
 ) -> v1::TaskExecutionPreparation {

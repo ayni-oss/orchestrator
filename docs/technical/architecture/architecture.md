@@ -80,6 +80,11 @@ to retain sending intent, results, nullable usage and uncertain outcomes.
 
 ## Canonical private-v1 surface
 
+Loopback gRPC reflection lists the services mounted on the workflow listener.
+Each listed service has a named gRPC health entry. `DebugLogsService` exposes
+diagnostic capabilities there. Workers send records to `ExecutionTelemetryService`
+on the separately configured, authenticated telemetry listener.
+
 `ConnectionService` provides trusted local integration commands, safe projections, retained receipts and candidate validation; see [integration connections](integration-connections.md).
 
 `ProjectService` supports `CreateWorkspace`, `CreateProject`, `ListWorkspaces`, and `ListProjects`. `ProjectConversationService` supports `CreateConversation`, `SendMessage`, `GetConversationSnapshot`, and `ListConversationHistory`. `ListConversations` provides scoped bounded discovery. `WatchConversation` streams an atomic snapshot boundary or replays accepted updates strictly after a scoped cursor.

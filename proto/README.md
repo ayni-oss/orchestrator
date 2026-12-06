@@ -2,38 +2,34 @@
 
 The canonical package is `ayni.orchestrator.v1`. M1 records the intentional breaking baseline `workflow-m1-private-v1` in `BASELINE`.
 
-## Canonical production surface
+## Control-plane listeners
 
-The trusted-loopback control-plane listener registers only:
+The trusted workflow listener binds to pod loopback, by default at
+`127.0.0.1:50051`. Clients can discover its registered services through gRPC
+reflection and query their serving status through gRPC health checks.
 
-- `ProjectService.CreateWorkspace`;
-- `ProjectService.CreateProject`;
-- `ProjectService.ListWorkspaces` and `ProjectService.ListProjects` (bounded local discovery);
-- `ProjectService.GetAgentConfiguration`, `UpdateAgentConfiguration`, `GetTurnInputs` and `GetTurnContextInputs` (immutable shared configuration and scoped frozen inputs);
-- `ProjectConversationService.CreateConversation`;
-- `ProjectConversationService.SendMessage`;
-- `ProjectConversationService.GetConversationSnapshot`;
-- `ProjectConversationService.ListConversationHistory`;
-- `ProjectConversationService.WatchConversation`, with atomic snapshots and durable replay;
-- `ProjectConversationService.ListConversations` (bounded project-scoped discovery);
-- `ProjectConversationService.ListConversationSessions` and `ReplaceConversationSession` (scoped generations and idle replacement).
+| Workflow service | Responsibility | RPC definitions |
+| --- | --- | --- |
+| `ProjectService` | Workspaces, projects, goals, agent configuration and frozen turn inputs | [projects.proto](ayni/orchestrator/v1/projects.proto) |
+| `ProjectConversationService` | Conversation history and watches, sessions, plan approval, task execution, recovery and PR publication | [project_conversations.proto](ayni/orchestrator/v1/project_conversations.proto) |
+| `ConnectionService` | Integration configuration, validation and operation receipts | [connections.proto](ayni/orchestrator/v1/connections.proto) |
+| `RepositoryService` | GitHub discovery, catalog and project membership, branch resolution and exact-commit static inspection | [repositories.proto](ayni/orchestrator/v1/repositories.proto) |
+| `RuntimePreparationService` | Signer configuration, preparation approval, verification status, cancellation, retries and receipts | [runtime_preparation.proto](ayni/orchestrator/v1/runtime_preparation.proto) |
+| `DebugLogsService` | Debug capabilities, retained log sources, reads and watches | [telemetry.proto](ayni/orchestrator/v1/telemetry.proto) |
 
-`workflow.proto` defines server-issued command receipts, scheduling/dispatch/execution/presentation states, messages, turns, activities, bounded terminal summaries, snapshots, history records, updates, and watch frames. Removed workflow RPCs have no compatibility adapter.
+`ExecutionTelemetryService.ExchangeTelemetry` runs on a separate authenticated
+worker listener. The local contributor gateway forwards an allowlist of workflow
+RPCs using Rust ProtoJSON and SSE. [Telemetry definitions](ayni/orchestrator/v1/telemetry.proto)
 
-`RepositoryService` provides GitHub discovery, catalog connection, workspace availability and project
-associations, plus read-only `ResolveRepositoryDefaultCommit` and explicit `InspectRepository`, `GetRepositoryInspection` and
-`ListRepositoryInspections` for frozen static Ayni findings. A completed inspection
-never establishes runtime readiness or authorizes preparation or execution.
-Inspection and runtime preparation history accept a `limit` and an `after_id`
-cursor. Follow `next_after_id` to continue in descending ID order. The console
-requests 10 records at a time. `ListRuntimePreparations` also accepts an optional
-`exclude_id` so the current preparation can be shown separately.
+`ReviewTaskRun` previews the scoped repository, source commit, verified runtime
+and limits. `StartReviewedTask` accepts the reviewed inputs and an idempotency
+key. Publication requires a separate approval after execution and quality
+checks. [Task messages](ayni/orchestrator/v1/plans.proto)
 
-`RuntimePreparationService` currently manages public signer references and exact
-configuration receipts. Saving a reference performs no Secret access or runtime
-operation. Runtime execution methods remain pending.
-
-The listener binds to pod loopback. Canonical sources and generated bindings do not imply a public endpoint, custom-client contract, published browser API, or published SDK. The local contributor gateway adapts an allowlist of canonical RPCs through Rust ProtoJSON and SSE.
+Inspection and runtime preparation history use `limit` and `after_id`. Pass
+`next_after_id` into the next request to continue in descending ID order.
+`ListRuntimePreparations` also accepts `exclude_id` to omit the current
+preparation from the history page.
 
 ## Generation and compatibility
 

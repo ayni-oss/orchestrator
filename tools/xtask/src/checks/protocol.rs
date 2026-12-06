@@ -1,6 +1,32 @@
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
+use serde::Deserialize;
 use std::{collections::BTreeMap, fs};
+
+#[derive(Deserialize)]
+struct DescriptorSet {
+    file: Vec<File>,
+}
+
+#[derive(Deserialize)]
+struct File {
+    name: String,
+    package: String,
+    #[serde(default)]
+    service: Vec<Service>,
+}
+
+#[derive(Deserialize)]
+struct Service {
+    name: String,
+    #[serde(default)]
+    method: Vec<Method>,
+}
+
+#[derive(Deserialize)]
+struct Method {
+    name: String,
+}
 
 pub fn check() -> Result<()> {
     crate::command::run("buf", &["format", "--diff", "--exit-code", "proto"])?;
@@ -9,65 +35,13 @@ pub fn check() -> Result<()> {
         fs::read_to_string("proto/BASELINE")?.trim() == "workflow-m1-private-v1",
         "unexpected protocol baseline"
     );
-    let package = Regex::new(r"(?m)^\s*package\s+([\w.]+)\s*;")?;
-    let version = Regex::new(r"^v[0-9]+$")?;
-    let service = Regex::new(r"(?s)service\s+(\w+)\s*\{(.*?)\n\}")?;
-    let rpc = Regex::new(r"\brpc\s+(\w+)\s*\(")?;
-    let expected: BTreeMap<String, BTreeMap<String, Vec<String>>> =
-        serde_json::from_str(include_str!("../../contracts/api-services.json"))?;
+    check_descriptor_set()?;
     let legacy = Regex::new(
         "GetWorkspace|UpdateWorkspace|ArchiveWorkspace|WatchProjects|ListProjectSummaries|GetProject|UpdateProject|ArchiveProject|UpdateProjectConversationSettings|CancelProjectAgentRun|GetProjectConversationContext|ListProjectConversationHistory|WatchProjectConversation|CreateProjectConversation|ListProjectConversations|GetProjectConversation|SendProjectMessage|DecideProjectPlan|DecideProjectProposal",
     )?;
     for path in crate::command::files()? {
         if !std::path::Path::new(&path).is_file() {
             continue;
-        }
-        if path.starts_with("proto/ayni/")
-            && std::path::Path::new(&path)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("proto"))
-        {
-            let source = fs::read_to_string(&path)?;
-            let packages: Vec<_> = package
-                .captures_iter(&source)
-                .map(|c| c[1].to_owned())
-                .collect();
-            ensure!(
-                packages.len() == 1 && packages[0].starts_with("ayni."),
-                "unexpected package in {path}"
-            );
-            ensure!(
-                packages[0]
-                    .split('.')
-                    .filter(|part| version.is_match(part))
-                    .eq(["v1"]),
-                "owned interface must remain v1: {path}"
-            );
-            ensure!(
-                path.split('/')
-                    .filter(|part| version.is_match(part))
-                    .eq(["v1"]),
-                "parallel interface version: {path}"
-            );
-            if let Some(name) = path.strip_prefix("proto/ayni/orchestrator/v1/")
-                && let Some(expected) = expected.get(name)
-            {
-                let actual: BTreeMap<_, _> = service
-                    .captures_iter(&source)
-                    .map(|c| {
-                        (
-                            c[1].to_owned(),
-                            rpc.captures_iter(&c[2])
-                                .map(|r| r[1].to_owned())
-                                .collect::<Vec<_>>(),
-                        )
-                    })
-                    .collect();
-                ensure!(
-                    &actual == expected,
-                    "unexpected canonical RPC surface in {path}"
-                );
-            }
         }
         if ["backend/", "clients/", "apps/", "dev/"]
             .iter()
@@ -79,6 +53,76 @@ pub fn check() -> Result<()> {
         }
     }
     listener_checks()
+}
+
+fn check_descriptor_set() -> Result<()> {
+    let output = crate::command::output(
+        "buf",
+        &[
+            "build",
+            "proto",
+            "--as-file-descriptor-set",
+            "--exclude-imports",
+            "--exclude-source-info",
+            "--output",
+            "-#format=json",
+        ],
+    )?;
+    let descriptors: DescriptorSet = serde_json::from_str(&output)?;
+    let version = Regex::new(r"^v[0-9]+$")?;
+    let mut expected: BTreeMap<String, BTreeMap<String, Vec<String>>> =
+        serde_json::from_str(include_str!("../../contracts/api-services.json"))?;
+    for file in descriptors.file {
+        let path = file.name;
+        ensure!(
+            file.package.starts_with("ayni."),
+            "unexpected package in {path}"
+        );
+        ensure!(
+            file.package
+                .split('.')
+                .filter(|part| version.is_match(part))
+                .eq(["v1"]),
+            "owned interface must remain v1: {path}"
+        );
+        ensure!(
+            path.split('/')
+                .filter(|part| version.is_match(part))
+                .eq(["v1"]),
+            "parallel interface version: {path}"
+        );
+        if file.service.is_empty() {
+            continue;
+        }
+        let allowed = path
+            .strip_prefix("ayni/orchestrator/v1/")
+            .and_then(|name| expected.remove(name))
+            .with_context(|| format!("unlisted gRPC service definition in {path}"))?;
+        let actual: BTreeMap<_, _> = file
+            .service
+            .into_iter()
+            .map(|service| {
+                (
+                    service.name,
+                    service
+                        .method
+                        .into_iter()
+                        .map(|method| method.name)
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        ensure!(
+            actual == allowed,
+            "unexpected canonical RPC surface in {path}"
+        );
+    }
+    ensure!(
+        expected.is_empty(),
+        "missing canonical service definitions for {:?}",
+        expected.keys()
+    );
+    Ok(())
 }
 
 fn listener_checks() -> Result<()> {
@@ -104,7 +148,7 @@ fn listener_checks() -> Result<()> {
             && configuration.contains("\"127.0.0.1:50051\""),
         "trusted API default is not loopback"
     );
-    let workflow = fs::read_to_string("backend/servers/control-plane/src/workflow.rs")?;
+    let workflow = fs::read_to_string("backend/servers/control-plane/src/workflow/server.rs")?;
     ensure!(
         workflow.contains("if !address.ip().is_loopback()")
             && workflow.contains("DebugLogsServiceServer::new"),

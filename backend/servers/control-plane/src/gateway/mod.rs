@@ -456,13 +456,15 @@ async fn task_rpc(gateway: &Gateway, method: &str, body: Value) -> Result<Json<V
             body,
             gateway.conversations(),
             review_task_run,
-            v1::ReviewTaskRunRequest
+            v1::ReviewTaskRunRequest,
+            40
         ),
         "StartReviewedTask" => forward!(
             body,
             gateway.conversations(),
             start_reviewed_task,
-            v1::StartReviewedTaskRequest
+            v1::StartReviewedTaskRequest,
+            60
         ),
         "GetTaskAttempt" => forward!(
             body,
