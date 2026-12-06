@@ -67,13 +67,13 @@ establish autonomous coding, live forge publication or production readiness.
 
 ## Local development and documentation
 
-With Docker Desktop Kubernetes running, use `make dev` to build and deploy the
-backend and serve the web app at http://127.0.0.1:5174. See the
-[local quickstart](dev/LIVE.md#start) for prerequisites and a browser smoke test,
+For the local installation prerequisites, startup commands and readiness checks,
+see [Installation](docs/site/installation.md). The web application listens on
+http://127.0.0.1:5174. See the [local quickstart](dev/LIVE.md) for controller commands,
 and the [local development guide](docs/technical/operations/local-development.md)
 for immutable deployments, runtime qualification and retained-state operations.
 
-- [Contributor preview](docs/site/index.md) explains current local product availability.
+- [Orchestrator handbook](docs/site/index.md) covers configuration, repository and project onboarding, and reviewed PR delivery.
 - [Alpha workflow](docs/site/alpha.md) explains the intended workspace, project, task and PR experience.
 - [Technical documentation](docs/technical/README.md) indexes current contracts and planned extensions.
 - [Repository preparation](docs/technical/architecture/repository-preparation.md) defines source/runtime gates and Ayni boundaries.

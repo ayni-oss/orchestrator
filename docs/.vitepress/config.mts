@@ -25,7 +25,29 @@ export default withMermaid(defineConfig({
       { text: 'Source', link: 'https://github.com/ayni-oss/orchestrator' },
       { text: 'Ayni CLI', link: 'https://cli.ayni.build' },
     ],
-    sidebar: [{ text: 'Ayni Orchestrator', items: [{ text: 'Overview', link: '/' }, { text: 'Workflow diagrams', link: '/workflows' }, { text: 'Connect a repository', link: '/repositories' }, { text: 'Alpha workflow (planned)', link: '/alpha' }] }],
+    sidebar: [
+      {
+        text: 'Getting started',
+        items: [
+          { text: 'Overview', link: '/' },
+          { text: 'Installation', link: '/installation' },
+          { text: 'How Orchestrator works', link: '/workflows' },
+        ],
+      },
+      {
+        text: 'Operator guide',
+        items: [
+          { text: 'Configuration', link: '/configuration' },
+          { text: 'Repository onboarding', link: '/repositories' },
+          { text: 'Workspaces and projects', link: '/projects' },
+          { text: 'Change requests and PRs', link: '/delivery' },
+        ],
+      },
+      {
+        text: 'Roadmap',
+        items: [{ text: 'Planned alpha workflow', link: '/alpha' }],
+      },
+    ],
     socialLinks: [{ icon: 'github', link: 'https://github.com/ayni-oss/orchestrator' }],
     editLink: { pattern: 'https://github.com/ayni-oss/orchestrator/edit/alpha/docs/site/:path' },
     search: { provider: 'local' },

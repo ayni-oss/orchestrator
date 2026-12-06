@@ -1,10 +1,9 @@
 # Documentation
 
-Start with the [contributor preview](site/index.md) for current local availability
-and [the alpha workflow](site/alpha.md) for the intended product experience.
-[Connect a repository](site/repositories.md) describes the available setup journey.
-The [workflow diagrams](site/workflows.md) trace repository and project onboarding,
-reviewed coding runs, draft PR creation and revisions to the same PR.
+The [Orchestrator handbook](site/index.md) covers [installation](site/installation.md),
+[configuration](site/configuration.md) and [how the system works](site/workflows.md).
+The [repository](site/repositories.md), [project](site/projects.md) and
+[delivery](site/delivery.md) guides explain each workflow with its flowchart.
 
 The [roadmap](../ROADMAP.md) owns alpha delivery order and acceptance. The
 [alpha product contract](technical/architecture/alpha-product.md) defines workspace
