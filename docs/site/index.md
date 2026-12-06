@@ -6,17 +6,20 @@ hero:
   tagline: A local contributor preview for project setup, repository inspection and controlled agent workflows.
   actions:
     - theme: brand
-      text: View source
-      link: https://github.com/ayni-oss/orchestrator
+      text: Explore workflow diagrams
+      link: /workflows
     - theme: alt
-      text: Read the roadmap
-      link: https://github.com/ayni-oss/orchestrator/blob/alpha/ROADMAP.md
+      text: Projects and pull requests
+      link: /delivery
 features:
   - title: Project setup
+    link: /projects
     details: Create workspaces and projects, configure integrations, connect repositories and inspect committed Ayni inputs.
   - title: Controlled preparation
-    details: Inspect runtime stages, evidence and recovery. Runtime preparation requires an explicitly qualified deployment profile.
+    link: /repositories
+    details: Follow a runtime from source inspection through image verification and cleanup.
   - title: Separate outcomes
+    link: /delivery
     details: Keep coding completion, managed quality and authorized draft publication visible as distinct results.
 ---
 
@@ -24,13 +27,13 @@ features:
 
 Orchestrator coordinates software work through reviewed plans, bounded agent
 execution and retained evidence. The local UI supports configuration, projects,
-shared repository connections and exact-commit Ayni inspection.
+shared repository connections and exact-commit Ayni inspection. Start with
+[Installation](installation.md) and the [configuration reference](configuration.md).
 
-Runtime preparation includes Kubernetes build, separate certification,
-publication and independent verification. It requires a qualified deployment
-profile and configured registry/signer. The Docker Desktop profile remains
-disabled after its network-policy enforcement check failed; qualification on
-another profile does not enable it.
+Runtime preparation requires an enabled deployment profile, registry and
+trusted signer. A local development profile reports **Development runtime
+ready** after verification and cleanup. Production use requires a qualified
+profile. See [Prepare a runtime](repositories.md#prepare-a-runtime).
 
 Projects can request a scoped change to a workspace repository, review the
 coding run and publish a draft PR. A follow-up request can update that same PR.

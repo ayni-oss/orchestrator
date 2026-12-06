@@ -1,9 +1,8 @@
 # The alpha workflow
 
-This page describes the planned alpha experience. Current local setup and runtime
-features are described in [the contributor preview](index.md) and
-[Connect a repository](repositories.md). The complete workflow below is not yet
-available in the interface.
+This page describes the planned alpha experience, including project chat and
+multi-task delivery. For the current single-repository workflow, see the
+[architecture overview](workflows.md) and the [change request and PR guide](delivery.md).
 
 ## Choose the scope of work
 
