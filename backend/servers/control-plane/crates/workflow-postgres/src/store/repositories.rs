@@ -541,7 +541,7 @@ impl WorkflowStore {
     }
 }
 
-async fn lock_workspace_repository(
+pub(super) async fn lock_workspace_repository(
     tx: &Transaction<'_>,
     workspace: &str,
     repo: &str,

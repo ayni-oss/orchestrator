@@ -1,10 +1,11 @@
 //! Scoped preparation receipts and frozen attempts. No broker or worker side effects.
 use super::{StoreError, WorkflowStore, observation, support};
 use crate::{
-    execution::{ExecutionInputs, TaskExecutionPreparation, validate_inputs},
+    execution::{ExecutionInputs, ReviewedRuntime, TaskExecutionPreparation, validate_inputs},
     plans::PlanScope,
 };
 use tokio_postgres::GenericClient;
+mod reviewed;
 
 impl WorkflowStore {
     /// Retain a blocked preparation or one immutable prepared attempt under operator authority.
@@ -18,27 +19,37 @@ impl WorkflowStore {
         task: &str,
         inputs: &ExecutionInputs,
     ) -> Result<TaskExecutionPreparation, StoreError> {
-        support::validate_scope(scope.workspace, scope.project, scope.conversation)?;
-        support::validate_key(key)?;
-        support::validate_id(task, "task_id")?;
-        validate_inputs(inputs)?;
-        let bytes = serde_json::to_vec(inputs).map_err(|_| StoreError::CorruptState)?;
-        let digest = support::request_digest(
-            "PrepareTaskExecution",
-            &[
-                scope.workspace.as_bytes(),
-                scope.project.as_bytes(),
-                scope.conversation.as_bytes(),
-                task.as_bytes(),
-                &bytes,
-            ],
-        );
+        self.prepare(scope, key, task, inputs, None).await
+    }
+
+    /// Retain the exact catalog runtime identity accepted in the task review.
+    ///
+    /// # Errors
+    /// Rejects invalid scope, conflicting retries and attempts to prepare a task twice.
+    pub async fn prepare_reviewed_task_execution(
+        &self,
+        scope: PlanScope<'_>,
+        key: &str,
+        task: &str,
+        inputs: &ExecutionInputs,
+        runtime: &ReviewedRuntime,
+    ) -> Result<TaskExecutionPreparation, StoreError> {
+        self.prepare(scope, key, task, inputs, Some(runtime)).await
+    }
+
+    async fn prepare(
+        &self,
+        scope: PlanScope<'_>,
+        key: &str,
+        task: &str,
+        inputs: &ExecutionInputs,
+        runtime: Option<&ReviewedRuntime>,
+    ) -> Result<TaskExecutionPreparation, StoreError> {
+        let (bytes, digest) = reviewed::request(scope, key, task, inputs, runtime)?;
         let (mut client, driver) = crate::connect(&self.database_url).await?;
         let tx = client.transaction().await?;
         let owner = tx.query_opt("SELECT revision FROM workflow_conversations WHERE workspace_id=$1 AND project_id=$2 AND id=$3 FOR UPDATE", &[&scope.workspace,&scope.project,&scope.conversation]).await?.ok_or(StoreError::NotFound)?;
-        if let Some(row) = tx.query_opt("SELECT request_digest,result FROM workflow_task_preparations WHERE conversation_id=$1 AND idempotency_key=$2", &[&scope.conversation,&key]).await? {
-            support::ensure_digest(&row.get::<_,Vec<u8>>(0), &digest)?;
-            let result = decode(&row.get::<_,Vec<u8>>(1))?;
+        if let Some(result) = reviewed::retained(&tx, scope, key, &digest, runtime).await? {
             tx.commit().await?;
             driver.abort();
             return Ok(result);
@@ -68,7 +79,8 @@ impl WorkflowStore {
             .get::<_, i64>(0)
             .checked_add(1)
             .ok_or(StoreError::CorruptState)?;
-        let result = preparation_result(&tx, scope, task, inputs, &row, revision).await?;
+        let mut result = preparation_result(&tx, scope, task, inputs, &row, revision).await?;
+        result.reviewed_runtime = runtime.cloned();
         let command = &result.command_id;
         let attempt = &result.attempt_id;
         let configuration = &result.configuration_revision_id;
@@ -203,6 +215,7 @@ async fn preparation_result(
         task_id: task.to_owned(),
         attempt_id: attempt,
         inputs: inputs.clone(),
+        reviewed_runtime: None,
         blockers,
         configuration_revision_id: configuration,
         conversation_revision: support::unsigned(revision)?,

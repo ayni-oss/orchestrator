@@ -2,10 +2,18 @@
 //! Queue, ownership and report receipts are `PostgreSQL` authority, not Pod existence.
 mod authority;
 mod operator;
-use super::{StoreError, WorkflowStore, observation, support};
+use super::{StoreError, WorkflowStore, observation, publications, support, task_timing};
 use crate::plans::PlanScope;
 use ayni_orchestrator_events::task_execution::{TaskCommand, TaskRun};
-use tokio_postgres::{GenericClient, Row, Transaction};
+use ayni_orchestrator_events::task_publication::PublicationRun;
+use tokio_postgres::{GenericClient, IsolationLevel, Row, Transaction};
+
+#[derive(Debug)]
+pub struct TaskAttemptSnapshot {
+    pub run: TaskRun,
+    pub publication: Option<PublicationRun>,
+    pub timing: task_timing::TaskTiming,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunReceipt {
@@ -102,6 +110,16 @@ pub(super) async fn update(
         support::cursor(scope.conversation, row.get(0)),
     ))
 }
+pub(super) fn validate_attempt_scope(
+    scope: PlanScope<'_>,
+    task: &str,
+    attempt: &str,
+) -> Result<(), StoreError> {
+    support::validate_scope(scope.workspace, scope.project, scope.conversation)?;
+    support::validate_id(task, "task_id")?;
+    support::validate_id(attempt, "attempt_id")
+}
+
 impl WorkflowStore {
     /// Read one attempt under its immutable task origin.
     /// # Errors
@@ -112,12 +130,40 @@ impl WorkflowStore {
         task: &str,
         attempt: &str,
     ) -> Result<TaskRun, StoreError> {
-        support::validate_scope(scope.workspace, scope.project, scope.conversation)?;
-        support::validate_id(task, "task_id")?;
-        support::validate_id(attempt, "attempt_id")?;
+        validate_attempt_scope(scope, task, attempt)?;
         let (client, driver) = crate::connect(&self.database_url).await?;
         let result = read(&client, scope, task, attempt).await;
         driver.abort();
         result
+    }
+
+    /// Read the run, publication and timing at one committed database snapshot.
+    ///
+    /// # Errors
+    /// Rejects invalid scope, missing attempts, and unavailable or corrupt retained state.
+    pub async fn get_task_attempt(
+        &self,
+        scope: PlanScope<'_>,
+        task: &str,
+        attempt: &str,
+    ) -> Result<TaskAttemptSnapshot, StoreError> {
+        validate_attempt_scope(scope, task, attempt)?;
+        let (mut client, driver) = crate::connect(&self.database_url).await?;
+        let tx = client
+            .build_transaction()
+            .isolation_level(IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .await?;
+        let run = read(&tx, scope, task, attempt).await?;
+        let publication = publications::read(&tx, scope, task, attempt).await?;
+        let timing = task_timing::read(&tx, scope, task, attempt, run.command.max_seconds).await?;
+        tx.commit().await?;
+        driver.abort();
+        Ok(TaskAttemptSnapshot {
+            run,
+            publication,
+            timing,
+        })
     }
 }

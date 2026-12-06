@@ -164,6 +164,34 @@ async fn save_receipt(
     tx.execute("INSERT INTO workflow_runtime_preparation_receipts(idempotency_key,command_id,operation_id,kind,request_digest,result) VALUES($1,$2,$3,$4,$5,$6)",&[&key,&new_id(),&op.id,&kind,&request_digest,&json(op)?]).await?;
     Ok(())
 }
+pub(super) async fn project_runtime(
+    tx: &Transaction<'_>,
+    workspace: &str,
+    project: &str,
+    repository: &str,
+) -> Result<Operation, StoreError> {
+    let row = tx
+        .query_opt(
+            "SELECT s.operation_id FROM workflow_project_repositories p
+             JOIN workflow_workspace_repositories w ON w.workspace_id=p.workspace_id AND w.repository_id=p.repository_id
+             JOIN workflow_repositories r ON r.id=p.repository_id
+             JOIN workflow_runtime_preparation_selections s ON s.repository_id=r.id
+             WHERE p.workspace_id=$1 AND p.project_id=$2 AND ('https://github.com/'||r.full_name||'.git')=$3",
+            &[&workspace, &project, &repository],
+        )
+        .await?
+        .ok_or(StoreError::NotFound)?;
+    let op = locked(tx, row.get::<_, &str>(0)).await?;
+    if op.state != "ready"
+        || !op.evidence.managed_compatible
+        || !op.evidence.content_verified
+        || !admission::current(tx, &op).await?
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    Ok(op)
+}
+
 impl WorkflowStore {
     /// Resolve a current, verified runtime through the project's repository membership.
     /// # Errors
@@ -176,20 +204,7 @@ impl WorkflowStore {
     ) -> Result<Operation, StoreError> {
         let (mut client, driver) = crate::connect(&self.database_url).await?;
         let tx = client.transaction().await?;
-        let row=tx.query_opt("SELECT s.operation_id FROM workflow_project_repositories p
-          JOIN workflow_workspace_repositories w ON w.workspace_id=p.workspace_id AND w.repository_id=p.repository_id
-          JOIN workflow_repositories r ON r.id=p.repository_id
-          JOIN workflow_runtime_preparation_selections s ON s.repository_id=r.id
-          WHERE p.workspace_id=$1 AND p.project_id=$2 AND ('https://github.com/'||r.full_name||'.git')=$3",
-          &[&workspace,&project,&repository]).await?.ok_or(StoreError::NotFound)?;
-        let op = locked(&tx, row.get::<_, &str>(0)).await?;
-        if op.state != "ready"
-            || !op.evidence.managed_compatible
-            || !op.evidence.content_verified
-            || !admission::current(&tx, &op).await?
-        {
-            return Err(StoreError::TaskExecutionConflict);
-        }
+        let op = project_runtime(&tx, workspace, project, repository).await?;
         tx.commit().await?;
         driver.abort();
         Ok(op)

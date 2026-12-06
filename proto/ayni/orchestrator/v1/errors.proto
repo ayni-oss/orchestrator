@@ -33,6 +33,10 @@ enum ErrorReason {
   ERROR_REASON_PLAN_UNRESOLVED_SCOPE = 38;
   ERROR_REASON_TASK_ALREADY_PREPARED = 39;
   ERROR_REASON_TASK_EXECUTION_CONFLICT = 40;
+  // A new execution approval requires a fresh preview.
+  ERROR_REASON_TASK_REVIEW_CHANGED = 41;
+  // The source provider could not complete a read. Retry with the same command key.
+  ERROR_REASON_REPOSITORY_SOURCE_UNAVAILABLE = 42;
 }
 
 // ErrorDetail is packed into the standard rich gRPC status details list.

@@ -8,14 +8,13 @@ pub async fn prove(
     preparation: &ayni_orchestrator_workflow_postgres::execution::TaskExecutionPreparation,
     max_seconds: u32,
 ) -> Result {
-    let timing = store
-        .get_task_timing(
-            scope,
-            &preparation.task_id,
-            &preparation.attempt_id,
-            max_seconds,
-        )
+    let snapshot = store
+        .get_task_attempt(scope, &preparation.task_id, &preparation.attempt_id)
         .await?;
+    assert_eq!(snapshot.run.command.attempt_id, preparation.attempt_id);
+    assert!(snapshot.run.quality.is_some());
+    assert!(snapshot.publication.is_none());
+    let timing = snapshot.timing;
     let boundaries = [
         timing.queue_accepted_at,
         timing.claim_accepted_at,
@@ -38,12 +37,7 @@ pub async fn prove(
     assert!(timing.publication_result_accepted_at.is_none());
     assert!(matches!(
         store
-            .get_task_timing(
-                wrong,
-                &preparation.task_id,
-                &preparation.attempt_id,
-                max_seconds
-            )
+            .get_task_attempt(wrong, &preparation.task_id, &preparation.attempt_id)
             .await,
         Err(StoreError::NotFound)
     ));

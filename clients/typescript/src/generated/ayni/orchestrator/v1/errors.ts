@@ -26,6 +26,10 @@ export enum ErrorReason {
   ERROR_REASON_PLAN_UNRESOLVED_SCOPE = 38,
   ERROR_REASON_TASK_ALREADY_PREPARED = 39,
   ERROR_REASON_TASK_EXECUTION_CONFLICT = 40,
+  /** ERROR_REASON_TASK_REVIEW_CHANGED - A new execution approval requires a fresh preview. */
+  ERROR_REASON_TASK_REVIEW_CHANGED = 41,
+  /** ERROR_REASON_REPOSITORY_SOURCE_UNAVAILABLE - The source provider could not complete a read. Retry with the same command key. */
+  ERROR_REASON_REPOSITORY_SOURCE_UNAVAILABLE = 42,
   UNRECOGNIZED = -1,
 }
 
@@ -82,6 +86,12 @@ export function errorReasonFromJSON(object: any): ErrorReason {
     case 40:
     case "ERROR_REASON_TASK_EXECUTION_CONFLICT":
       return ErrorReason.ERROR_REASON_TASK_EXECUTION_CONFLICT;
+    case 41:
+    case "ERROR_REASON_TASK_REVIEW_CHANGED":
+      return ErrorReason.ERROR_REASON_TASK_REVIEW_CHANGED;
+    case 42:
+    case "ERROR_REASON_REPOSITORY_SOURCE_UNAVAILABLE":
+      return ErrorReason.ERROR_REASON_REPOSITORY_SOURCE_UNAVAILABLE;
     case -1:
     case "UNRECOGNIZED":
     default:
@@ -125,6 +135,10 @@ export function errorReasonToJSON(object: ErrorReason): string {
       return "ERROR_REASON_TASK_ALREADY_PREPARED";
     case ErrorReason.ERROR_REASON_TASK_EXECUTION_CONFLICT:
       return "ERROR_REASON_TASK_EXECUTION_CONFLICT";
+    case ErrorReason.ERROR_REASON_TASK_REVIEW_CHANGED:
+      return "ERROR_REASON_TASK_REVIEW_CHANGED";
+    case ErrorReason.ERROR_REASON_REPOSITORY_SOURCE_UNAVAILABLE:
+      return "ERROR_REASON_REPOSITORY_SOURCE_UNAVAILABLE";
     case ErrorReason.UNRECOGNIZED:
     default:
       return "UNRECOGNIZED";

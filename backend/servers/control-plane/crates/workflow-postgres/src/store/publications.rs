@@ -1,11 +1,11 @@
 //! Once-only publication admission and fenced external action authority.
 mod authority;
 mod operator;
-use super::{StoreError, WorkflowStore, observation, support};
+use super::{StoreError, WorkflowStore, observation, support, task_runs};
 use crate::plans::PlanScope;
 use ayni_orchestrator_events::task_publication::{PublicationCommand, PublicationRun};
 use serde::{Deserialize, Serialize};
-use tokio_postgres::{Row, Transaction};
+use tokio_postgres::{GenericClient, Row, Transaction};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PublicationReceipt {
     pub command_id: String,
@@ -147,10 +147,35 @@ impl WorkflowStore {
         task: &str,
         attempt: &str,
     ) -> Result<Option<PublicationRun>, StoreError> {
-        self.get_task_run(s, task, attempt).await?;
+        task_runs::validate_attempt_scope(s, task, attempt)?;
         let (client, driver) = crate::connect(&self.database_url).await?;
-        let result=client.query_opt(&format!("{SELECT} WHERE workspace_id=$1 AND project_id=$2 AND conversation_id=$3 AND task_id=$4 AND attempt_id=$5"),&[&s.workspace,&s.project,&s.conversation,&task,&attempt]).await?.map(|r|row(&r)).transpose();
+        task_runs::read(&client, s, task, attempt).await?;
+        let result = read(&client, s, task, attempt).await;
         driver.abort();
         result
     }
+}
+
+pub(super) async fn read(
+    client: &(impl GenericClient + Sync),
+    scope: PlanScope<'_>,
+    task: &str,
+    attempt: &str,
+) -> Result<Option<PublicationRun>, StoreError> {
+    let publication = client
+        .query_opt(
+            &format!(
+                "{SELECT} WHERE workspace_id=$1 AND project_id=$2 AND conversation_id=$3
+                 AND task_id=$4 AND attempt_id=$5"
+            ),
+            &[
+                &scope.workspace,
+                &scope.project,
+                &scope.conversation,
+                &task,
+                &attempt,
+            ],
+        )
+        .await?;
+    publication.as_ref().map(row).transpose()
 }

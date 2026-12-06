@@ -1,6 +1,6 @@
 use super::{RequestContext, WorkflowStore, plans, v1};
 use ayni_orchestrator_observability::workflow::{Workflow, finish, identity_context};
-use ayni_orchestrator_workflow_postgres::store::task_runs::RunReceipt;
+use ayni_orchestrator_workflow_postgres::store::task_runs::{RunReceipt, TaskAttemptSnapshot};
 use tonic::{Request, Response, Status};
 use tracing::Instrument as _;
 pub(super) async fn start(
@@ -63,32 +63,19 @@ pub(super) async fn get(
 ) -> Result<Response<v1::GetTaskAttemptResponse>, Status> {
     let context = RequestContext::new(&request);
     let v = request.into_inner();
-    let r = store
-        .get_task_run(
+    let TaskAttemptSnapshot {
+        run,
+        publication,
+        timing,
+    } = store
+        .get_task_attempt(
             plans::scope(&v.workspace_id, &v.project_id, &v.conversation_id),
             &v.task_id,
             &v.attempt_id,
         )
         .await
         .map_err(|e| context.store(&e))?;
-    let publication = store
-        .get_task_publication(
-            plans::scope(&v.workspace_id, &v.project_id, &v.conversation_id),
-            &v.task_id,
-            &v.attempt_id,
-        )
-        .await
-        .map_err(|e| context.store(&e))?;
-    let timing = store
-        .get_task_timing(
-            plans::scope(&v.workspace_id, &v.project_id, &v.conversation_id),
-            &v.task_id,
-            &v.attempt_id,
-            r.command.max_seconds,
-        )
-        .await
-        .map_err(|e| context.store(&e))?;
-    let quality_digest = r
+    let quality_digest = run
         .quality
         .as_ref()
         .map(serde_json::to_vec)
@@ -96,11 +83,11 @@ pub(super) async fn get(
         .map_err(|_| Status::internal("quality evidence unavailable"))?
         .map(|b| ayni_orchestrator_events::task_execution::digest(&b))
         .unwrap_or_default();
-    let outcome = r.outcome.unwrap_or_default();
+    let outcome = run.outcome.unwrap_or_default();
     let hash = ayni_orchestrator_events::task_execution::digest(outcome.patch.as_bytes());
     Ok(context.response(v1::GetTaskAttemptResponse {
         attempt: Some(v1::TaskAttempt {
-            revision_target: r
+            revision_target: run
                 .command
                 .revision_target
                 .map(|target| v1::TaskRevisionTarget {
@@ -109,21 +96,21 @@ pub(super) async fn get(
                     pr_number: target.pr_number,
                 }),
             timing: Some(timing_projection(&timing)),
-            max_seconds: r.command.max_seconds,
-            max_tokens: r.command.max_tokens,
-            saved_input_patch: r
+            max_seconds: run.command.max_seconds,
+            max_tokens: run.command.max_tokens,
+            saved_input_patch: run
                 .command
                 .recovery
                 .as_ref()
                 .map(|c| c.seed_patch.clone())
                 .unwrap_or_default(),
-            parent_attempt_id: r
+            parent_attempt_id: run
                 .command
                 .recovery
                 .as_ref()
                 .map(|c| c.parent_attempt_id.clone())
                 .unwrap_or_default(),
-            recovery_proposal_id: r
+            recovery_proposal_id: run
                 .command
                 .recovery
                 .as_ref()
@@ -132,19 +119,19 @@ pub(super) async fn get(
             execution_outcome: outcome.state,
             quality_digest,
             publication: publication.map(super::publications::projection),
-            quality: r.quality.map(quality_projection),
-            attempt_id: r.command.attempt_id,
-            task_id: r.command.task_id,
-            state: r.state,
-            generation: r.generation,
-            pod_uid: r.pod_uid,
-            provider_state: r.provider_state,
+            quality: run.quality.map(quality_projection),
+            attempt_id: run.command.attempt_id,
+            task_id: run.command.task_id,
+            state: run.state,
+            generation: run.generation,
+            pod_uid: run.pod_uid,
+            provider_state: run.provider_state,
             patch: outcome.patch,
             safe_reason: outcome.safe_reason,
             patch_digest: hash,
-            source_commit: r.command.source_commit,
-            runtime_image: r.command.runtime_image,
-            configuration_revision_id: r.command.configuration_revision_id,
+            source_commit: run.command.source_commit,
+            runtime_image: run.command.runtime_image,
+            configuration_revision_id: run.command.configuration_revision_id,
         }),
     }))
 }

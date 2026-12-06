@@ -8,8 +8,10 @@ mod publications;
 mod recovery;
 mod repositories;
 mod runtime_preparation;
+mod server;
 pub(crate) use repositories::runtime_source_inputs;
 pub(crate) use repositories::{installation_read_token, signing_pull_access};
+pub use server::serve;
 mod task_review;
 mod tasks;
 mod timeline;
@@ -21,7 +23,7 @@ use errors::RequestContext;
 use prost::Message as _;
 
 use ayni_orchestrator_api::Timestamp;
-use ayni_orchestrator_api::{FILE_DESCRIPTOR_SET, v1, validation};
+use ayni_orchestrator_api::{v1, validation};
 use ayni_orchestrator_workflow_postgres::{
     StoreError, WorkflowStore,
     model::{
@@ -30,12 +32,10 @@ use ayni_orchestrator_workflow_postgres::{
     },
     store::observation::{ConversationUpdate, WatchEvent, WatchOptions},
 };
-use std::{io, net::SocketAddr, pin::Pin};
-use tokio::sync::watch;
+use std::pin::Pin;
 use tokio_stream::{Stream, StreamExt as _};
-use tonic::{Code, Request, Response, Status, transport::Server};
+use tonic::{Code, Request, Response, Status};
 
-const MAX_REQUEST_BYTES: usize = 9 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 3 * 1024 * 1024;
 type ConversationStream =
     Pin<Box<dyn Stream<Item = Result<v1::WatchConversationResponse, Status>> + Send + 'static>>;
@@ -50,91 +50,6 @@ impl WorkflowGrpc {
     pub const fn new(store: WorkflowStore) -> Self {
         Self { store }
     }
-}
-
-/// Serve the trusted-loopback workflow API.
-///
-/// # Errors
-/// Returns an I/O error when the listener or reflection service fails.
-pub async fn serve(
-    address: SocketAddr,
-    store: WorkflowStore,
-    mut shutdown: watch::Receiver<bool>,
-) -> Result<(), io::Error> {
-    if !address.ip().is_loopback() {
-        return Err(io::Error::other(
-            "trusted workflow gRPC listener must use loopback",
-        ));
-    }
-    let telemetry = crate::telemetry::Telemetry::new(store.clone()).with_shutdown(shutdown.clone());
-    let api = WorkflowGrpc::new(store);
-    let (health_reporter, health) = tonic_health::server::health_reporter();
-    health_reporter
-        .set_serving::<v1::project_service_server::ProjectServiceServer<WorkflowGrpc>>()
-        .await;
-    health_reporter
-        .set_serving::<
-            v1::project_conversation_service_server::ProjectConversationServiceServer<WorkflowGrpc>,
-        >()
-        .await;
-    health_reporter
-        .set_serving::<v1::connection_service_server::ConnectionServiceServer<WorkflowGrpc>>()
-        .await;
-    health_reporter
-        .set_serving::<v1::repository_service_server::RepositoryServiceServer<WorkflowGrpc>>()
-        .await;
-    health_reporter.set_serving::<v1::runtime_preparation_service_server::RuntimePreparationServiceServer<WorkflowGrpc>>().await;
-    let reflection = tonic_reflection::server::Builder::configure()
-        .register_encoded_file_descriptor_set(FILE_DESCRIPTOR_SET)
-        .register_encoded_file_descriptor_set(tonic_health::pb::FILE_DESCRIPTOR_SET)
-        .build_v1()
-        .map_err(io::Error::other)?;
-    let onboarding = tokio::spawn(runtime_preparation::onboarding::run(
-        api.clone(),
-        shutdown.clone(),
-    ));
-    let result = Server::builder()
-        .add_service(v1::debug_logs_service_server::DebugLogsServiceServer::new(
-            telemetry,
-        ))
-        .add_service(
-            v1::runtime_preparation_service_server::RuntimePreparationServiceServer::new(
-                api.clone(),
-            )
-            .max_decoding_message_size(65536)
-            .max_encoding_message_size(MAX_RESPONSE_BYTES),
-        )
-        .add_service(
-            v1::repository_service_server::RepositoryServiceServer::new(api.clone())
-                .max_decoding_message_size(MAX_REQUEST_BYTES)
-                .max_encoding_message_size(MAX_RESPONSE_BYTES),
-        )
-        .add_service(
-            v1::connection_service_server::ConnectionServiceServer::new(api.clone())
-                .max_decoding_message_size(65536)
-                .max_encoding_message_size(MAX_RESPONSE_BYTES),
-        )
-        .add_service(health)
-        .add_service(reflection)
-        .add_service(
-            v1::project_service_server::ProjectServiceServer::new(api.clone())
-                .max_decoding_message_size(MAX_REQUEST_BYTES)
-                .max_encoding_message_size(MAX_RESPONSE_BYTES),
-        )
-        .add_service(
-            v1::project_conversation_service_server::ProjectConversationServiceServer::new(api)
-                .max_decoding_message_size(MAX_REQUEST_BYTES)
-                .max_encoding_message_size(MAX_RESPONSE_BYTES),
-        )
-        .serve_with_shutdown(address, async move {
-            if !*shutdown.borrow() {
-                let _ = shutdown.changed().await;
-            }
-        })
-        .await
-        .map_err(io::Error::other);
-    onboarding.abort();
-    result
 }
 
 #[tonic::async_trait]
@@ -244,29 +159,7 @@ impl v1::project_conversation_service_server::ProjectConversationService for Wor
             &value.project_id,
             &value.conversation_id,
         );
-        let i = value
-            .inputs
-            .ok_or_else(|| context.store(&StoreError::InvalidInput("execution_inputs")))?;
-        let inputs = ayni_orchestrator_workflow_postgres::execution::ExecutionInputs {
-            repository: i.repository,
-            source_ref: i.source_ref,
-            source_commit: i.source_commit,
-            lock_digest: i.lock_digest,
-            runtime_image: i.runtime_image,
-            max_seconds: i.max_seconds,
-            max_tokens: i.max_tokens,
-            upstream_selections: i
-                .upstream_selections
-                .into_iter()
-                .map(
-                    |s| ayni_orchestrator_workflow_postgres::execution::UpstreamSelection {
-                        task_id: s.task_id,
-                        attempt_id: s.attempt_id,
-                        commit_sha: s.commit_sha,
-                    },
-                )
-                .collect(),
-        };
+        let inputs = plans::execution_inputs(value.inputs, &context)?;
         let result = self
             .store
             .prepare_task_execution(scope, &value.idempotency_key, &value.task_id, &inputs)

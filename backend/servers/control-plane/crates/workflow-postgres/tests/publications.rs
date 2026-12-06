@@ -672,11 +672,14 @@ async fn verify_retained_outcome(
             .await?
             .authorized
     );
-    let retained = reopened
-        .get_task_publication(f.scope(), &f.attempts[0].task_id, &f.attempts[0].attempt_id)
-        .await?
-        .ok_or("retained")?;
+    let snapshot = reopened
+        .get_task_attempt(f.scope(), &f.attempts[0].task_id, &f.attempts[0].attempt_id)
+        .await?;
+    let retained = snapshot.publication.ok_or("retained")?;
     assert_eq!(retained.outcome, Some(outcome.clone()));
+    assert!(snapshot.timing.publication_authorized_at.is_some());
+    assert!(snapshot.timing.publication_claim_accepted_at.is_some());
+    assert!(snapshot.timing.publication_result_accepted_at.is_some());
     let (runtime, runtime_driver) = connect(&f.runtime).await?;
     assert!(
         runtime

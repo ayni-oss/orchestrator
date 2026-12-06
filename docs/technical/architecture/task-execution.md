@@ -7,23 +7,33 @@
 
 The [alpha contract](alpha-product.md) requires workspace-scoped project repository
 selection, trusted server-side preparation and bounded autonomous execution grants.
-Current local-helper preparation below remains required until that handoff is
-implemented and qualified. Plans may then grant execution of ready tasks without
-repeated manual starts; prepared evidence alone still grants no execution authority.
+For a single catalog-backed repository, the private gRPC API supports reviewing
+and starting an admitted task. The trusted local helper handles explicit upstream
+selections and integrated commits for dependent tasks.
 
-## Current preparation contract
+## Reviewed repository tasks
 
-A trusted local operator prepares an admitted task for later coding execution.
-PostgreSQL retains either explicit blockers or one immutable prepared attempt.
-Preparation never creates a coding command, worktree, provider call or publication.
-The [M4 delivery plan](../research/project-workflow-m4-delivery-plan.md) defines the
-later worker, quality and publication boundaries.
+`ReviewTaskRun` resolves the approved branch under project repository membership.
+It reads the lock blob from the root tree of that commit, checks its digest
+against the verified runtime, and returns both catalog IDs, immutable inputs and
+budgets. The caller submits this preview and a command key to `StartReviewedTask`.
 
-The next [repository preparation extension](repository-preparation.md) will add
-trusted server-side source verification and admitted runtime evidence with a
-browser journey. It must retain this command's immutable scope, exact receipts,
-approved inputs and separate start authority. Until that extension is delivered
-and qualified, the local operator workflow below remains required.
+On first delivery the control plane rechecks the preview. It records the approved
+repository and runtime preparation alongside the frozen inputs. A blocked
+preparation has no attempt ID. An eligible start fetches a bounded Git pack by
+commit SHA and checks project membership and the exact runtime again in the
+enqueue transaction. Review and start each use their own repository-scoped read
+token. The source pack and the task command enter the queue together.
+
+After a lost response, repeat the same request and key. A completed start returns
+the original preparation from PostgreSQL even if the branch has moved. When only
+the preparation was committed, retry resumes source acquisition at the frozen
+SHA. Changing the task, inputs or runtime binding under a retained reviewed key
+returns `ALREADY_EXISTS`. Older preparations without a recorded binding require
+fresh review unless the queued command proves the original runtime selection.
+
+`GetTaskAttempt` returns the run, managed quality, publication and timing from
+one read-only repeatable-read transaction. Each poll sees one database snapshot.
 
 ## Authority and evidence
 

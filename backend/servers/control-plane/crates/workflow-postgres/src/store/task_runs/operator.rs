@@ -2,7 +2,10 @@ use super::{
     PlanScope, RunReceipt, StoreError, TaskCommand, Transaction, WorkflowStore, decode, encode,
     lock, read, support, update,
 };
-use crate::{execution::ExecutionInputs, plans::PlanTaskSpecification};
+use crate::{
+    execution::{ExecutionInputs, ReviewedRuntime, TaskExecutionPreparation},
+    plans::PlanTaskSpecification,
+};
 use ayni_orchestrator_events::task_execution::{MAX_SOURCE_PACK, digest};
 impl WorkflowStore {
     /// Authorize exactly one frozen task dispatch; transport is a retained supervisor queue.
@@ -16,13 +19,60 @@ impl WorkflowStore {
         key: &str,
         pack: &[u8],
     ) -> Result<RunReceipt, StoreError> {
+        self.enqueue(scope, task, attempt, key, pack, None).await
+    }
+
+    /// Queue the exact reviewed source and runtime after rechecking project membership.
+    ///
+    /// # Errors
+    /// Rejects stale runtime selection, conflicting receipt keys, or unavailable capacity.
+    pub async fn start_reviewed_task_execution(
+        &self,
+        scope: PlanScope<'_>,
+        task: &str,
+        attempt: &str,
+        key: &str,
+        pack: &[u8],
+        runtime: &ReviewedRuntime,
+    ) -> Result<RunReceipt, StoreError> {
+        runtime.validate()?;
+        self.enqueue(scope, task, attempt, key, pack, Some(runtime))
+            .await
+    }
+
+    async fn enqueue(
+        &self,
+        scope: PlanScope<'_>,
+        task: &str,
+        attempt: &str,
+        key: &str,
+        pack: &[u8],
+        runtime: Option<&ReviewedRuntime>,
+    ) -> Result<RunReceipt, StoreError> {
         command_input(scope, task, attempt, key)?;
         if pack.is_empty() || pack.len() > MAX_SOURCE_PACK {
             return Err(StoreError::InvalidInput("source_pack"));
         }
-        let hash = support::request_digest(
-            "StartTaskExecution",
-            &[task.as_bytes(), attempt.as_bytes(), pack],
+        // The helper supplies request bytes. The reviewed RPC generates them from an
+        // immutable commit, for which two valid Git pack encodings may differ.
+        let hash = runtime.map_or_else(
+            || {
+                support::request_digest(
+                    "StartTaskExecution",
+                    &[task.as_bytes(), attempt.as_bytes(), pack],
+                )
+            },
+            |runtime| {
+                support::request_digest(
+                    "StartReviewedTask",
+                    &[
+                        task.as_bytes(),
+                        attempt.as_bytes(),
+                        runtime.repository_id.as_bytes(),
+                        runtime.preparation_id.as_bytes(),
+                    ],
+                )
+            },
         );
         let (mut client, driver) = crate::connect(&self.database_url).await?;
         let tx = client.transaction().await?;
@@ -33,7 +83,7 @@ impl WorkflowStore {
             driver.abort();
             return Ok(receipt);
         }
-        let command = build_command(&tx, scope, task, attempt, pack).await?;
+        let command = build_command(&tx, scope, task, attempt, pack, runtime).await?;
         if tx
             .query_opt(
                 "SELECT 1 FROM workflow_task_runs WHERE attempt_id=$1",
@@ -168,33 +218,52 @@ async fn build_command(
     task: &str,
     attempt: &str,
     pack: &[u8],
+    runtime: Option<&ReviewedRuntime>,
 ) -> Result<TaskCommand, StoreError> {
-    let row=tx.query_opt("SELECT a.inputs,a.configuration_revision_id,t.plan_id,t.version_id,t.content_digest,t.approval_id,t.specification,c.instructions,c.provider,c.model,c.max_input_tokens,c.max_output_tokens,p.goal,c.connection_id,pc.active_credential_revision FROM workflow_task_attempts a JOIN workflow_tasks t ON t.id=a.task_id JOIN workflow_agent_configurations c ON c.workspace_id=a.workspace_id AND c.revision_id=a.configuration_revision_id LEFT JOIN workflow_connections pc ON pc.id=c.connection_id AND pc.enabled AND pc.status='ready' AND pc.provider='openai' AND pc.capability='llm' JOIN workflow_projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.conversation_id=$3 AND a.task_id=$4 AND a.id=$5",&[&scope.workspace,&scope.project,&scope.conversation,&task,&attempt]).await?.ok_or(StoreError::NotFound)?;
-    let i: ExecutionInputs = decode(&row.get::<_, Vec<u8>>(0))?;
-    let t: PlanTaskSpecification = decode(&row.get::<_, Vec<u8>>(6))?;
-    let connection: String = row.get(13);
+    let row = tx
+        .query_opt(
+            "SELECT a.inputs, a.configuration_revision_id, t.plan_id, t.version_id,
+                    t.content_digest, t.approval_id, t.specification, c.instructions,
+                    c.provider, c.model, c.max_input_tokens, c.max_output_tokens, p.goal,
+                    c.connection_id, pc.active_credential_revision, prep.result AS preparation
+             FROM workflow_task_attempts a
+             JOIN workflow_task_preparations prep ON prep.command_id=a.preparation_command_id
+             JOIN workflow_tasks t ON t.id=a.task_id
+             JOIN workflow_agent_configurations c
+               ON c.workspace_id=a.workspace_id AND c.revision_id=a.configuration_revision_id
+             LEFT JOIN workflow_connections pc ON pc.id=c.connection_id AND pc.enabled
+               AND pc.status='ready' AND pc.provider='openai' AND pc.capability='llm'
+             JOIN workflow_projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id
+             WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.conversation_id=$3
+               AND a.task_id=$4 AND a.id=$5",
+            &[
+                &scope.workspace,
+                &scope.project,
+                &scope.conversation,
+                &task,
+                &attempt,
+            ],
+        )
+        .await?
+        .ok_or(StoreError::NotFound)?;
+    let inputs: ExecutionInputs = decode(row.get("inputs"))?;
+    let spec: PlanTaskSpecification = decode(row.get("specification"))?;
+    let connection: &str = row.get("connection_id");
     let provider_credential_revision = if connection.is_empty() {
         String::new()
     } else {
-        row.get::<_, Option<String>>(14)
+        row.get::<_, Option<String>>("active_credential_revision")
             .filter(|r| !r.is_empty())
             .ok_or(StoreError::InvalidInput("provider_connection"))?
     };
-    let runtime_preparation_id = tx.query_opt(
-        "SELECT p.id FROM workflow_runtime_preparation_selections s
-         JOIN workflow_runtime_preparations p ON p.id=s.operation_id AND p.repository_id=s.repository_id
-         JOIN workflow_repositories r ON r.id=p.repository_id
-         JOIN workflow_workspace_repositories w ON w.repository_id=r.id AND w.workspace_id=$1
-         WHERE p.state='ready' AND ('https://github.com/' || r.full_name || '.git')=$2
-         AND p.evidence::jsonb->>'candidate_image'=$3 AND p.frozen::jsonb->>'lock_digest'=$4",
-        &[&scope.workspace,&i.repository,&i.runtime_image,&i.lock_digest],
-    ).await?.map(|row|row.get(0)).unwrap_or_default();
+    let preparation: TaskExecutionPreparation = decode(row.get("preparation"))?;
+    let runtime_preparation_id = runtime_binding(tx, scope, &inputs, &preparation, runtime).await?;
     Ok(TaskCommand {
         revision_target: crate::store::publications::revision_target(
             tx,
             scope,
-            &i.repository,
-            &i.source_ref,
+            &inputs.repository,
+            &inputs.source_ref,
         )
         .await?,
         runtime_preparation_id,
@@ -204,31 +273,83 @@ async fn build_command(
         workspace_id: scope.workspace.to_owned(),
         project_id: scope.project.to_owned(),
         conversation_id: scope.conversation.to_owned(),
-        plan_id: row.get(2),
-        version_id: row.get(3),
-        content_digest: row.get(4),
-        approval_id: row.get(5),
-        configuration_revision_id: row.get(1),
+        plan_id: row.get("plan_id"),
+        version_id: row.get("version_id"),
+        content_digest: row.get("content_digest"),
+        approval_id: row.get("approval_id"),
+        configuration_revision_id: row.get("configuration_revision_id"),
         generation: 1,
-        repository: i.repository,
-        source_commit: i.source_commit,
-        source_paths: t.source_paths,
+        repository: inputs.repository,
+        source_commit: inputs.source_commit,
+        source_paths: spec.source_paths,
         source_pack_digest: digest(pack),
-        lock_digest: i.lock_digest,
-        runtime_image: i.runtime_image,
-        max_seconds: i.max_seconds,
-        max_tokens: i.max_tokens,
-        objective: t.objective,
-        project_goal: row.get(12),
-        scope: t.scope,
-        out_of_scope: t.out_of_scope,
-        acceptance_criteria: t.acceptance_criteria,
-        execution_limits: t.execution_limits,
-        instructions: row.get(7),
-        provider: row.get(8),
-        model: row.get(9),
-        max_input_tokens: support::unsigned(row.get(10))?,
-        max_output_tokens: support::unsigned(row.get(11))?,
+        lock_digest: inputs.lock_digest,
+        runtime_image: inputs.runtime_image,
+        max_seconds: inputs.max_seconds,
+        max_tokens: inputs.max_tokens,
+        objective: spec.objective,
+        project_goal: row.get("goal"),
+        scope: spec.scope,
+        out_of_scope: spec.out_of_scope,
+        acceptance_criteria: spec.acceptance_criteria,
+        execution_limits: spec.execution_limits,
+        instructions: row.get("instructions"),
+        provider: row.get("provider"),
+        model: row.get("model"),
+        max_input_tokens: support::unsigned(row.get("max_input_tokens"))?,
+        max_output_tokens: support::unsigned(row.get("max_output_tokens"))?,
         recovery: None,
     })
+}
+
+async fn runtime_binding(
+    tx: &Transaction<'_>,
+    scope: PlanScope<'_>,
+    inputs: &ExecutionInputs,
+    preparation: &TaskExecutionPreparation,
+    reviewed: Option<&ReviewedRuntime>,
+) -> Result<String, StoreError> {
+    if preparation.reviewed_runtime.is_some() && preparation.reviewed_runtime.as_ref() != reviewed {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    if let Some(expected) = reviewed {
+        crate::store::repositories::lock_workspace_repository(
+            tx,
+            scope.workspace,
+            &expected.repository_id,
+        )
+        .await?;
+        let op = crate::store::runtime_preparations::project_runtime(
+            tx,
+            scope.workspace,
+            scope.project,
+            &inputs.repository,
+        )
+        .await
+        .map_err(|error| match error {
+            StoreError::NotFound => StoreError::TaskExecutionConflict,
+            error => error,
+        })?;
+        let same_runtime =
+            (&expected.repository_id, &expected.preparation_id) == (&op.repository_id, &op.id);
+        if !same_runtime
+            || inputs.runtime_image != op.evidence.candidate_image
+            || inputs.lock_digest != op.frozen.lock_digest
+        {
+            return Err(StoreError::TaskExecutionConflict);
+        }
+        return Ok(op.id);
+    }
+    let selected = tx
+        .query_opt(
+            "SELECT p.id FROM workflow_runtime_preparation_selections s
+             JOIN workflow_runtime_preparations p ON p.id=s.operation_id AND p.repository_id=s.repository_id
+             JOIN workflow_repositories r ON r.id=p.repository_id
+             JOIN workflow_workspace_repositories w ON w.repository_id=r.id AND w.workspace_id=$1
+             WHERE p.state='ready' AND ('https://github.com/' || r.full_name || '.git')=$2
+               AND p.evidence::jsonb->>'candidate_image'=$3 AND p.frozen::jsonb->>'lock_digest'=$4",
+            &[&scope.workspace, &inputs.repository, &inputs.runtime_image, &inputs.lock_digest],
+        )
+        .await?;
+    Ok(selected.map(|row| row.get(0)).unwrap_or_default())
 }

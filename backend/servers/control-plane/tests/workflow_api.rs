@@ -4,6 +4,9 @@ mod plan_acceptance;
 #[path = "support/gateway.rs"]
 mod gateway;
 
+#[path = "support/discovery.rs"]
+mod discovery;
+
 use ayni_orchestrator_api::v1::{
     CreateConversationRequest, CreateProjectRequest, CreateWorkspaceRequest,
     GetConversationSnapshotRequest, ListConversationHistoryRequest, SendMessageRequest,
@@ -134,6 +137,23 @@ async fn prove_database_unavailable() -> TestResult {
         .err()
         .ok_or("observation unexpectedly succeeded without PostgreSQL")?;
     assert_eq!(observation.code(), Code::Unavailable);
+    let invalid = conversations
+        .start_reviewed_task(request(
+            ayni_orchestrator_api::v1::StartReviewedTaskRequest::default(),
+            &nonce,
+        ))
+        .await
+        .err()
+        .ok_or("a reviewed start requires a task and the original review")?;
+    assert_eq!(invalid.code(), Code::InvalidArgument);
+    assert_eq!(
+        invalid
+            .metadata()
+            .get("x-request-id")
+            .and_then(|id| id.to_str().ok()),
+        Some(nonce.as_str())
+    );
+    assert!(!invalid.details().is_empty());
     shutdown.send(true)?;
     server.await??;
     Ok(())

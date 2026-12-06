@@ -322,18 +322,29 @@ export interface ReviewTaskRunRequest {
 }
 
 export interface StartReviewedTaskResponse {
+  /**
+   * A blocked preparation has no attempt ID. An accepted start returns the
+   * original preparation on replay, including after the branch has advanced.
+   */
   preparation?: TaskExecutionPreparation | undefined;
 }
 
 export interface ReviewTaskRunResponse {
+  /** Catalog identity and verified runtime preparation selected for this task. */
   repositoryId: string;
   preparationId: string;
   inputs?: TaskExecutionInputs | undefined;
 }
 
 export interface StartReviewedTaskRequest {
-  task?: GetTaskRequest | undefined;
-  review?: ReviewTaskRunResponse | undefined;
+  task?:
+    | GetTaskRequest
+    | undefined;
+  /** Submit the exact preview. A fresh command rechecks the branch and runtime. */
+  review?:
+    | ReviewTaskRunResponse
+    | undefined;
+  /** Reuse this key with the same task and review after a lost response. */
   idempotencyKey: string;
 }
 

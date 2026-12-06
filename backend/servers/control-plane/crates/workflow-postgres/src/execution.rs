@@ -25,16 +25,32 @@ pub struct UpstreamSelection {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ReviewedRuntime {
+    pub repository_id: String,
+    pub preparation_id: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct TaskExecutionPreparation {
     pub command_id: String,
     pub task_id: String,
     pub attempt_id: String,
     pub inputs: ExecutionInputs,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_runtime: Option<ReviewedRuntime>,
     pub blockers: Vec<String>,
     pub configuration_revision_id: String,
     pub conversation_revision: u64,
     pub resume_cursor: String,
     pub created_at: Timestamp,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum ReviewedTaskReceipt {
+    /// The approved inputs are frozen and the attempt still needs its source pack.
+    Pending(TaskExecutionPreparation),
+    /// The preparation was blocked or its attempt already entered the run queue.
+    Complete(TaskExecutionPreparation),
 }
 
 /// Validate bounded operator evidence without interpreting Ayni lock contents.

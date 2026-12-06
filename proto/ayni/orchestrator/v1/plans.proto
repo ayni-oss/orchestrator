@@ -277,16 +277,21 @@ message ReviewTaskRunRequest {
   string task_id = 4;
 }
 message StartReviewedTaskResponse {
+  // A blocked preparation has no attempt ID. An accepted start returns the
+  // original preparation on replay, including after the branch has advanced.
   TaskExecutionPreparation preparation = 1;
 }
 message ReviewTaskRunResponse {
+  // Catalog identity and verified runtime preparation selected for this task.
   string repository_id = 1;
   string preparation_id = 2;
   TaskExecutionInputs inputs = 3;
 }
 message StartReviewedTaskRequest {
   GetTaskRequest task = 1;
+  // Submit the exact preview. A fresh command rechecks the branch and runtime.
   ReviewTaskRunResponse review = 2;
+  // Reuse this key with the same task and review after a lost response.
   string idempotency_key = 3;
 }
 message GetTaskExecutionRequest {

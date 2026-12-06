@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use sha1::{Digest as _, Sha1};
 use std::collections::BTreeMap;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 fn signing_pull_permissions(publish: bool) -> Value {
     if publish {
@@ -24,6 +25,20 @@ pub struct Github {
     jwt: String,
     app_id: u64,
 }
+
+/// Read access to a single installation repository for the duration of one operation.
+struct RepositoryReader<'a> {
+    github: &'a Github,
+    repo: u64,
+    token: Zeroizing<String>,
+}
+
+#[derive(Clone, Copy)]
+enum TreeDepth {
+    Root,
+    Recursive,
+}
+
 pub(super) struct Installation {
     pub id: u64,
     pub login: String,
@@ -137,6 +152,21 @@ impl Github {
             items.len() == 100,
         ))
     }
+    async fn reader(
+        &self,
+        installation: u64,
+        repo: u64,
+    ) -> Result<RepositoryReader<'_>, &'static str> {
+        super::identity(installation).map_err(|_| "github_response_invalid")?;
+        super::identity(repo).map_err(|_| "github_response_invalid")?;
+        let token = self.installation_token(installation, Some(repo)).await?;
+        Ok(RepositoryReader {
+            github: self,
+            repo,
+            token: Zeroizing::new(token),
+        })
+    }
+
     /// Resolve the selected branch once; subsequent inspection uses only its SHA.
     pub async fn default_commit(
         &self,
@@ -144,10 +174,52 @@ impl Github {
         repo: u64,
         branch: &str,
     ) -> Result<(String, String), &'static str> {
-        let token = self.installation_token(installation, Some(repo)).await?;
-        let metadata = self
-            .request(Method::GET, &format!("/repositories/{repo}"), &token, None)
-            .await?;
+        self.reader(installation, repo)
+            .await?
+            .default_commit(branch)
+            .await
+    }
+
+    /// Fetch the root tree used to review the lock, retaining the read capability for the snapshot.
+    pub async fn reviewed_source(
+        &self,
+        installation: u64,
+        repo: u64,
+        branch: &str,
+    ) -> Result<(String, FrozenSource), &'static str> {
+        let reader = self.reader(installation, repo).await?;
+        let (_, commit) = reader.default_commit(branch).await?;
+        let source = reader.frozen_source(&commit, TreeDepth::Root).await?;
+        Ok((commit, source))
+    }
+
+    /// All subsequent reads are addressed by immutable tree/blob IDs, never a branch.
+    pub async fn frozen_source(
+        &self,
+        installation: u64,
+        repo: u64,
+        commit: &str,
+    ) -> Result<FrozenSource, &'static str> {
+        if !object_id(commit) {
+            return Err("github_response_invalid");
+        }
+        self.reader(installation, repo)
+            .await?
+            .frozen_source(commit, TreeDepth::Recursive)
+            .await
+    }
+}
+
+impl RepositoryReader<'_> {
+    async fn get(&self, path: &str) -> Result<Value, &'static str> {
+        self.github
+            .request(Method::GET, path, &self.token, None)
+            .await
+    }
+
+    async fn default_commit(&self, branch: &str) -> Result<(String, String), &'static str> {
+        let repo = self.repo;
+        let metadata = self.get(&format!("/repositories/{repo}")).await?;
         let metadata = parse_repository(&metadata)?;
         if metadata.provider_repository_id != repo {
             return Err("github_response_invalid");
@@ -163,7 +235,7 @@ impl Github {
                 .map_err(|()| "github_response_invalid")?
                 .extend(["repositories", &repo.to_string(), "git", "ref", "heads"])
                 .extend(branch.split('/'));
-            let value = self.request(Method::GET, url.path(), &token, None).await?;
+            let value = self.get(url.path()).await?;
             if value["ref"].as_str() != Some(reference.as_str())
                 || value["object"]["type"].as_str() != Some("commit")
             {
@@ -172,28 +244,18 @@ impl Github {
             return Ok((branch.to_owned(), default_commit_sha(&value["object"])?));
         }
         let path = default_commit_path(repo, &metadata.default_branch)?;
-        let value = self.request(Method::GET, &path, &token, None).await?;
+        let value = self.get(&path).await?;
         let sha = default_commit_sha(&value)?;
         Ok((metadata.default_branch, sha))
     }
-    /// All subsequent reads are addressed by immutable tree/blob IDs, never a branch.
-    pub async fn frozen_source(
-        &self,
-        installation: u64,
-        repo: u64,
+    async fn frozen_source(
+        self,
         commit: &str,
+        depth: TreeDepth,
     ) -> Result<FrozenSource, &'static str> {
-        if !object_id(commit) {
-            return Err("github_response_invalid");
-        }
-        let token = self.installation_token(installation, Some(repo)).await?;
+        let repo = self.repo;
         let value = self
-            .request(
-                Method::GET,
-                &format!("/repositories/{repo}/git/commits/{commit}"),
-                &token,
-                None,
-            )
+            .get(&format!("/repositories/{repo}/git/commits/{commit}"))
             .await
             .map_err(|reason| {
                 if reason == "github_repository_unavailable" {
@@ -209,22 +271,24 @@ impl Github {
             .as_str()
             .filter(|v| object_id(v))
             .ok_or("github_response_invalid")?;
+        let query = match depth {
+            TreeDepth::Root => "",
+            TreeDepth::Recursive => "?recursive=1",
+        };
         let value = self
-            .request(
-                Method::GET,
-                &format!("/repositories/{repo}/git/trees/{tree}?recursive=1"),
-                &token,
-                None,
-            )
+            .get(&format!("/repositories/{repo}/git/trees/{tree}{query}"))
             .await?;
         let entries = parse_tree(&value, tree)?;
         Ok(FrozenSource {
             repo,
-            token,
+            token: self.token,
             entries,
             tree_sha: tree.to_owned(),
         })
     }
+}
+
+impl Github {
     pub async fn frozen_blob(
         &self,
         source: &FrozenSource,
@@ -406,9 +470,15 @@ impl Github {
 pub(super) const MAX_FILE_BYTES: usize = 512 * 1024;
 pub struct FrozenSource {
     repo: u64,
-    token: String,
+    token: Zeroizing<String>,
     entries: BTreeMap<String, TreeEntry>,
     pub tree_sha: String,
+}
+impl FrozenSource {
+    /// Continue reading the same repository's git pack under the already verified installation.
+    pub fn into_read_token(self) -> Zeroizing<String> {
+        self.token
+    }
 }
 struct TreeEntry {
     mode: String,
@@ -538,6 +608,9 @@ fn parse_repository(value: &Value) -> Result<ObservedRepository, &'static str> {
             .ok_or("github_response_invalid")?,
     })
 }
+#[cfg(test)]
+mod reviewed_source_tests;
+
 #[cfg(test)]
 mod tests {
     #[tokio::test]

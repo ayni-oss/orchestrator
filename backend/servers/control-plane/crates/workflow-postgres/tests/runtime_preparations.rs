@@ -3,6 +3,8 @@
 mod diagnostics;
 #[path = "runtime_preparations/history.rs"]
 mod history;
+#[path = "runtime_preparations/reviewed_tasks.rs"]
+mod reviewed_tasks;
 
 use ayni_orchestrator_events::runtime_preparation::{BUILD_REPORT_KEY, BuildReport};
 use ayni_orchestrator_workflow_postgres::{
@@ -427,7 +429,7 @@ async fn starts_reports_pod_deletion_and_cleanup_are_durable_fenced_and_idempote
     assert!(ready.evidence.cleanup_complete);
     let history = f.store.runtime_preparation_attempts(&ready.id).await?;
     assert!(history.iter().all(|a| a.state == "stopped"));
-    Ok(())
+    reviewed_tasks::exercise(&f, &ready).await
 }
 #[tokio::test]
 #[ignore = "requires disposable migrated PostgreSQL with runtime-role URL"]
