@@ -1,22 +1,12 @@
 # Connect a repository
 
-Connect a GitHub repository once, then attach it to projects in any workspace.
+Connect a GitHub repository once, then make it available in each workspace that needs it.
 This local operator flow establishes source access and supports exact-commit static
 Ayni inspection. With a configured Kubernetes runtime profile, you can also
 prepare and verify an immutable runtime image.
 
-```mermaid
----
-config:
-  look: classic
-  layout: elk
----
-flowchart LR
-    A[Choose a GitHub App connection] --> B[Discover installations]
-    B --> C[Choose and connect a repository]
-    C --> D[Attach it to a project]
-    D --> E[Reuse it in another workspace]
-```
+See the [repository onboarding flowchart](workflows.md#repository-onboarding)
+for the source access, workspace availability and runtime preparation decisions.
 
 ## Connect source access
 
@@ -35,14 +25,10 @@ access does not mean a runtime is ready or a task can execute.
 
 ## Use it from a project
 
-The current UI attaches catalog repositories directly. Alpha will add workspace
-repository availability so projects select a subset; that restriction is not yet
-enforced. See [the planned workflow](alpha.md).
-
-
-Open **All workspaces**, choose a workspace card, then choose **Repositories** from the project card’s three-dot menu. Select a
-catalog repository and choose **Attach repository**. Repeat this in another
-workspace to reuse the same repository without sharing conversations or credentials.
+In **Workspace settings → Workspace repositories**, select the catalog repository.
+Every project in that workspace can then select it for a change request. Submitting
+the request associates the selected repository with that project. See the
+[project onboarding flowchart](workflows.md#project-onboarding).
 
 ## Recover a failed or interrupted check
 
@@ -156,7 +142,7 @@ was interrupted, recovery reads back the intended image before trying another ac
 Registry access failures are reported when registry operations execute; correct the
 configured connection before starting a new operation when its credentials changed.
 
-Verified runtime selection for project plans and tasks follows in the next slice.
+A project coding run can use the verified image when its source commit has the matching lock.
 
 The reviewed settings are retained on the server. Closing the browser does not
 interrupt an accepted run. **Prepare latest commit** reuses those settings for one
@@ -175,7 +161,7 @@ ready** appears.
 
 ## Request a change
 
-Open **Project settings → Open project requests**. Choose an attached repository,
+Open **Project settings → Open project requests**. Choose a workspace repository,
 describe the result you want, and list the files the worker may read and edit.
 Create the plan and review its branch and file scope before approving it.
 
