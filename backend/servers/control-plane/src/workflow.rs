@@ -106,6 +106,12 @@ impl v1::project_conversation_service_server::ProjectConversationService for Wor
     ) -> Result<Response<v1::ListTaskFeedbackResponse>, Status> {
         tasks::feedback(&self.store, request).await
     }
+    async fn review_task_publication(
+        &self,
+        request: Request<v1::ReviewTaskPublicationRequest>,
+    ) -> Result<Response<v1::ReviewTaskPublicationResponse>, Status> {
+        publications::review(&self.store, request).await
+    }
     async fn start_task_publication(
         &self,
         request: Request<v1::StartTaskPublicationRequest>,

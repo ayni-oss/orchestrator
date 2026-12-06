@@ -67,8 +67,9 @@
   create another development stack or change the global context. Docker Desktop
   remains unqualified for NetworkPolicy enforcement. Local deployment is authorized;
   destructive resets and retained-data deletion require separate authorization.
-- Keep each PR small and end-to-end. Define its observable outcome and
-  failure/recovery cases before expanding resources or integrations.
+- Keep each PR small and prove the affected flow end-to-end at its supported
+  boundary. Define the observable outcome and failure/recovery cases before
+  expanding resources or integrations.
 - Consume Ayni's supported CLI and artifact contracts first. Do not duplicate its
   policy evaluation, adapter behavior, or lock interpretation in the orchestrator.
 - A passing host check in a pod is not evidence of Ayni managed compatibility.
@@ -80,7 +81,8 @@
 
 ## Alpha product delivery
 
-- Follow the [alpha product contract](docs/technical/architecture/alpha-product.md) and active roadmap. Workspace availability bounds project repository selection; current direct catalog associations are a documented gap.
+- Follow the [alpha product contract](docs/technical/architecture/alpha-product.md) and the [roadmap delivery sequence](ROADMAP.md#delivery-sequence). Workspace availability bounds project repository selection.
+- Deliver the next increments through the canonical v1 backend and validate them at that boundary. Preserve the existing web workflows and their checks. Integrate the remaining web journeys for milestone E and run the complete browser qualification there.
 - Alpha includes grounded project chat, versioned context/skills/MCP capabilities, an autonomous engineering/test/repair loop and modular standalone/sequential/DAG tasks. The reviewed plan chooses shared/separate/stacked PR delivery; humans retain merge authority.
 - Preserve PostgreSQL authority, immutable approvals, frozen attempts, isolated verification and recoverable external effects. Extend the existing event delivery pattern for coding tasks; do not treat the current one-shot worker or polling path as the target product contract.
 - Distinguish backend implementation, current UI availability and qualified product behavior. Do not claim complete features from fixture-only evidence or delete active coverage without a replacement qualification path.
