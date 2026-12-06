@@ -23,8 +23,12 @@ RPCs using Rust ProtoJSON and SSE. [Telemetry definitions](ayni/orchestrator/v1/
 
 `ReviewTaskRun` previews the scoped repository, source commit, verified runtime
 and limits. `StartReviewedTask` accepts the reviewed inputs and an idempotency
-key. Publication requires a separate approval after execution and quality
-checks. [Task messages](ayni/orchestrator/v1/plans.proto)
+key. After execution and managed quality pass, `ReviewTaskPublication` previews
+the destination and retained evidence for the attempt. For a revision, the
+preview includes the original PR number and branch. After publication approval,
+submit the returned request to `StartTaskPublication` and reuse that request and
+key after a lost response. `GetTaskAttempt` returns the retained publication
+result. [Task messages](ayni/orchestrator/v1/plans.proto)
 
 Inspection and runtime preparation history use `limit` and `after_id`. Pass
 `next_after_id` into the next request to continue in descending ID order.

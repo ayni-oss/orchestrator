@@ -1,8 +1,7 @@
-//! Canonical, read-only publication review shared by local operator surfaces.
+//! Keep the existing browser and CLI JSON shape at the canonical gRPC boundary.
 use ayni_orchestrator_api::v1::{
     self, project_conversation_service_client::ProjectConversationServiceClient,
 };
-use ayni_orchestrator_events::{task_execution::TaskCommand, task_publication};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,93 +29,37 @@ pub async fn review(
     selected: v1::GetTaskAttemptRequest,
     key: &str,
 ) -> Result<Frozen, tonic::Status> {
-    let attempt = client
-        .get_task_attempt(selected.clone())
-        .await?
-        .into_inner()
-        .attempt
-        .ok_or_else(|| tonic::Status::not_found("attempt missing"))?;
-    if attempt.state != "completed"
-        || attempt.execution_outcome != "completed"
-        || attempt.quality.as_ref().is_none_or(|q| q.state != "passed")
-        || attempt.patch.is_empty()
-    {
-        return Err(tonic::Status::failed_precondition(
-            "completed changes and passing managed quality required",
-        ));
-    }
-    let task = client
-        .get_task(v1::GetTaskRequest {
-            workspace_id: selected.workspace_id.clone(),
-            project_id: selected.project_id.clone(),
-            conversation_id: selected.conversation_id.clone(),
-            task_id: selected.task_id.clone(),
+    let response = client
+        .review_task_publication(v1::ReviewTaskPublicationRequest {
+            attempt: Some(selected),
+            idempotency_key: key.into(),
         })
         .await?
-        .into_inner()
-        .task
-        .ok_or_else(|| tonic::Status::not_found("task missing"))?
-        .specification
-        .ok_or_else(|| tonic::Status::failed_precondition("task specification missing"))?;
-    let command = TaskCommand {
-        task_id: selected.task_id.clone(),
-        attempt_id: selected.attempt_id.clone(),
-        source_commit: attempt.source_commit.clone(),
-        objective: task.objective,
-        scope: task.scope,
-        acceptance_criteria: task.acceptance_criteria,
-        ..Default::default()
-    };
-    let frozen = Frozen {
-        title: task_publication::title(&command.objective),
-        body: task_publication::body(
-            &command,
-            &attempt.quality_digest,
-            &attempt.patch_digest,
-            &selected.attempt_id,
-        ),
-        repository: task_publication::github_repository(&task.repository).ok_or_else(|| {
-            tonic::Status::failed_precondition("unsupported publication repository")
-        })?,
-        existing_pr_number: attempt.revision_target.as_ref().map(|r| r.pr_number),
-        base_branch: attempt
-            .revision_target
-            .as_ref()
-            .map(|r| r.base_branch.clone())
-            .or_else(|| task_publication::base_branch(&task.source_ref))
-            .ok_or_else(|| tonic::Status::failed_precondition("unsupported publication base"))?,
-        author_name: "Ayni Orchestrator".into(),
-        author_email: "orchestrator@ayni.build".into(),
-        commit_message: format!(
-            "{}\n\nSigned-off-by: Ayni Orchestrator <orchestrator@ayni.build>\nai-generated: true\n",
-            task_publication::title(&command.objective)
-        ),
-        source_ref: task.source_ref,
-        source_commit: attempt.source_commit,
-        branch: format!(
-            "task/{}",
-            attempt
-                .revision_target
-                .as_ref()
-                .map_or(selected.attempt_id.as_str(), |r| r.publication_id.as_str())
-        ),
-        request: v1::StartTaskPublicationRequest {
-            workspace_id: selected.workspace_id,
-            project_id: selected.project_id,
-            conversation_id: selected.conversation_id,
-            task_id: selected.task_id,
-            attempt_id: selected.attempt_id,
-            idempotency_key: key.into(),
-            expected_patch_digest: attempt.patch_digest,
-            expected_quality_digest: attempt.quality_digest,
-        },
-    };
-    if frozen.body.len() > 24 * 1024 {
-        return Err(tonic::Status::failed_precondition(
-            "approved publication metadata exceeds24KiB profile",
-        ));
+        .into_inner();
+    Frozen::try_from(response)
+}
+
+impl TryFrom<v1::ReviewTaskPublicationResponse> for Frozen {
+    type Error = tonic::Status;
+
+    fn try_from(value: v1::ReviewTaskPublicationResponse) -> Result<Self, Self::Error> {
+        Ok(Self {
+            request: value
+                .request
+                .ok_or_else(|| tonic::Status::internal("publication start request missing"))?,
+            title: value.title,
+            body: value.body,
+            repository: value.repository,
+            source_ref: value.source_ref,
+            source_commit: value.source_commit,
+            branch: value.branch,
+            base_branch: value.base_branch,
+            existing_pr_number: value.existing_pr_number,
+            author_name: value.author_name,
+            author_email: value.author_email,
+            commit_message: value.commit_message,
+        })
     }
-    Ok(frozen)
 }
 /// Require the reviewed metadata and request to match canonical immutable inputs.
 /// # Errors
@@ -132,6 +75,34 @@ pub fn compare_preview(frozen: &Frozen, canonical: &Frozen) -> Result<(), tonic:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grpc_review_keeps_the_operator_json_shape() -> Result<(), Box<dyn std::error::Error>> {
+        let response = v1::ReviewTaskPublicationResponse {
+            request: Some(v1::StartTaskPublicationRequest {
+                attempt_id: "attempt".into(),
+                idempotency_key: "publish-attempt".into(),
+                ..Default::default()
+            }),
+            base_branch: "alpha".into(),
+            existing_pr_number: Some(37),
+            ..Default::default()
+        };
+        let frozen = Frozen::try_from(response)?;
+        let json = serde_json::to_value(&frozen)?;
+        assert_eq!(json["base_branch"], "alpha");
+        assert_eq!(json["existing_pr_number"], 37);
+        assert_eq!(json["request"]["attemptId"], "attempt");
+        assert_eq!(json["request"]["idempotencyKey"], "publish-attempt");
+        assert_eq!(serde_json::from_value::<Frozen>(json)?, frozen);
+        let first = serde_json::to_value(Frozen {
+            existing_pr_number: None,
+            ..frozen
+        })?;
+        assert!(first.get("existing_pr_number").is_none());
+        Ok(())
+    }
+
     #[test]
     fn edited_preview_or_reviewed_digests_cannot_authorize_different_publication() {
         let original = Frozen {

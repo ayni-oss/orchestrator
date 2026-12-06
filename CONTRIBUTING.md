@@ -90,9 +90,12 @@ cargo xtask check api
 `apps/web` is the sole frontend, promoted from the former example UI. Extend its
 existing shell, components and design tokens; do not create parallel consoles,
 diagnostic frontends or alternate themes. `cargo xtask dev` runs this same application.
-Conversation/task browser acceptance remains unavailable until those journeys are
-wired to current canonical APIs. The current configuration and hierarchy journeys
-have their own real-API browser coverage.
+Keep the existing browser coverage for connections, repository setup, runtime
+preparation and signing. Backend-first increments exercise the affected canonical
+v1 operations and their failure and recovery cases. Run the existing browser
+checks when a change affects those workflows. Full project chat and task delivery
+coverage in the current web application is part of
+[alpha qualification](ROADMAP.md#e-alpha-qualification).
 
 Run affected protocol, Helm and repository quality checks described by
 `.github/workflows/pr-validation.yml` and `.ayni.toml`. Runtime behavior changes

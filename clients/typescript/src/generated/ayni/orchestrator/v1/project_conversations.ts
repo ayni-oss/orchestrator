@@ -56,6 +56,8 @@ import {
   PrepareTaskExecutionResponse,
   RecordTaskRecoveryRequest,
   RecordTaskRecoveryResponse,
+  ReviewTaskPublicationRequest,
+  ReviewTaskPublicationResponse,
   ReviewTaskRunRequest,
   ReviewTaskRunResponse,
   RevisePlanRequest,
@@ -5270,6 +5272,17 @@ export const ProjectConversationServiceService = {
     responseDeserialize: (value: Buffer): GetOutcomeAssessmentStatusResponse =>
       GetOutcomeAssessmentStatusResponse.decode(value),
   },
+  reviewTaskPublication: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/ReviewTaskPublication" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ReviewTaskPublicationRequest): Buffer =>
+      Buffer.from(ReviewTaskPublicationRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ReviewTaskPublicationRequest => ReviewTaskPublicationRequest.decode(value),
+    responseSerialize: (value: ReviewTaskPublicationResponse): Buffer =>
+      Buffer.from(ReviewTaskPublicationResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ReviewTaskPublicationResponse => ReviewTaskPublicationResponse.decode(value),
+  },
   startTaskPublication: {
     path: "/ayni.orchestrator.v1.ProjectConversationService/StartTaskPublication" as const,
     requestStream: false as const,
@@ -5651,6 +5664,7 @@ export const ProjectConversationServiceService = {
 export interface ProjectConversationServiceServer extends UntypedServiceImplementation {
   authorizeOutcomeAssessments: handleUnaryCall<AuthorizeOutcomeAssessmentsRequest, AuthorizeOutcomeAssessmentsResponse>;
   getOutcomeAssessmentStatus: handleUnaryCall<GetOutcomeAssessmentStatusRequest, GetOutcomeAssessmentStatusResponse>;
+  reviewTaskPublication: handleUnaryCall<ReviewTaskPublicationRequest, ReviewTaskPublicationResponse>;
   startTaskPublication: handleUnaryCall<StartTaskPublicationRequest, StartTaskPublicationResponse>;
   cancelTaskPublication: handleUnaryCall<CancelTaskPublicationRequest, CancelTaskPublicationResponse>;
   startTaskExecution: handleUnaryCall<StartTaskExecutionRequest, StartTaskExecutionResponse>;
@@ -5721,6 +5735,21 @@ export interface ProjectConversationServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: GetOutcomeAssessmentStatusResponse) => void,
+  ): ClientUnaryCall;
+  reviewTaskPublication(
+    request: ReviewTaskPublicationRequest,
+    callback: (error: ServiceError | null, response: ReviewTaskPublicationResponse) => void,
+  ): ClientUnaryCall;
+  reviewTaskPublication(
+    request: ReviewTaskPublicationRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ReviewTaskPublicationResponse) => void,
+  ): ClientUnaryCall;
+  reviewTaskPublication(
+    request: ReviewTaskPublicationRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ReviewTaskPublicationResponse) => void,
   ): ClientUnaryCall;
   startTaskPublication(
     request: StartTaskPublicationRequest,
