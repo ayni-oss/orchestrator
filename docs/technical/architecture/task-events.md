@@ -63,10 +63,12 @@ intent or allow unbounded local buffering.
 ## Incremental cutover and acceptance
 
 Ship dispatch/assignment first, then protected-action decisions and reports, then
-cancellation/recovery and DAG release. Every slice runs an actual task with its UI
-and failure cases. Define one active owner per attempt during cutover; do not
-introduce dual execution through polling and broker delivery. Remove a replaced
-active path after equivalent acceptance, retaining historical evidence in Git.
+cancellation/recovery and DAG release. Run an actual task through the canonical
+backend interfaces for each slice and cover the affected failure cases. Keep the
+existing web workflow working during cutover and replay the task journey in the
+current web application for [alpha qualification](../../../ROADMAP.md#e-alpha-qualification).
+Keep one active owner per attempt during cutover. Remove a replaced active path
+after equivalent acceptance, retaining historical evidence in Git.
 
 Required local scenarios include duplicate dispatch, crash before/after publication,
 report acceptance and ACK loss, stale generations, unknown provider outcomes,

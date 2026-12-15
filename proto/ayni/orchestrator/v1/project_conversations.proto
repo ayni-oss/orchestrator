@@ -10,6 +10,7 @@ import "google/protobuf/timestamp.proto";
 service ProjectConversationService {
   rpc AuthorizeOutcomeAssessments(AuthorizeOutcomeAssessmentsRequest) returns (AuthorizeOutcomeAssessmentsResponse);
   rpc GetOutcomeAssessmentStatus(GetOutcomeAssessmentStatusRequest) returns (GetOutcomeAssessmentStatusResponse);
+  rpc ReviewTaskPublication(ReviewTaskPublicationRequest) returns (ReviewTaskPublicationResponse);
   rpc StartTaskPublication(StartTaskPublicationRequest) returns (StartTaskPublicationResponse);
   rpc CancelTaskPublication(CancelTaskPublicationRequest) returns (CancelTaskPublicationResponse);
   rpc StartTaskExecution(StartTaskExecutionRequest) returns (StartTaskExecutionResponse);

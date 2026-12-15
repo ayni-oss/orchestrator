@@ -1,9 +1,62 @@
-use super::{RequestContext, WorkflowStore, plans, v1};
+use super::{RequestContext, StoreError, WorkflowStore, plans, v1, validation};
 use ayni_orchestrator_events::task_publication::PublicationRun;
 use ayni_orchestrator_observability::workflow::{Workflow, finish, identity_context};
-use ayni_orchestrator_workflow_postgres::store::publications::PublicationReceipt;
+use ayni_orchestrator_workflow_postgres::store::publications::{
+    PublicationPreview, PublicationReceipt,
+};
 use tonic::{Request, Response, Status};
 use tracing::Instrument as _;
+
+pub(super) async fn review(
+    store: &WorkflowStore,
+    request: Request<v1::ReviewTaskPublicationRequest>,
+) -> Result<Response<v1::ReviewTaskPublicationResponse>, Status> {
+    let context = RequestContext::new(&request);
+    let value = request.into_inner();
+    validation::idempotency_key(&value.idempotency_key).map_err(|e| context.validation(&e))?;
+    let attempt = value
+        .attempt
+        .ok_or_else(|| context.store(&StoreError::InvalidInput("attempt")))?;
+    let PublicationPreview {
+        command,
+        source_ref,
+    } = store
+        .review_task_publication(
+            plans::scope(
+                &attempt.workspace_id,
+                &attempt.project_id,
+                &attempt.conversation_id,
+            ),
+            &attempt.task_id,
+            &attempt.attempt_id,
+        )
+        .await
+        .map_err(|e| context.store(&e))?;
+    Ok(context.response(v1::ReviewTaskPublicationResponse {
+        request: Some(v1::StartTaskPublicationRequest {
+            workspace_id: command.workspace_id,
+            project_id: command.project_id,
+            conversation_id: command.conversation_id,
+            task_id: command.task_id,
+            attempt_id: command.attempt_id,
+            idempotency_key: value.idempotency_key,
+            expected_patch_digest: command.patch_digest,
+            expected_quality_digest: command.quality_digest,
+        }),
+        title: command.title,
+        body: command.body,
+        repository: command.repository,
+        source_ref,
+        source_commit: command.source_commit,
+        branch: command.branch,
+        base_branch: command.base_branch,
+        existing_pr_number: command.revision_target.map(|target| target.pr_number),
+        author_name: command.author_name,
+        author_email: command.author_email,
+        commit_message: command.commit_message,
+    }))
+}
+
 pub(super) async fn start(
     store: &WorkflowStore,
     request: Request<v1::StartTaskPublicationRequest>,

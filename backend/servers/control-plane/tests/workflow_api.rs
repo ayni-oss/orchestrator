@@ -7,6 +7,9 @@ mod gateway;
 #[path = "support/discovery.rs"]
 mod discovery;
 
+#[path = "support/same_pr.rs"]
+mod same_pr;
+
 use ayni_orchestrator_api::v1::{
     CreateConversationRequest, CreateProjectRequest, CreateWorkspaceRequest,
     GetConversationSnapshotRequest, ListConversationHistoryRequest, SendMessageRequest,
@@ -68,7 +71,8 @@ async fn trusted_listener_and_readiness_cover_private_workflow_boundary() -> Tes
 
     let (address, shutdown, server) = start_server(&database_url)?;
     let channel = connect(address).await?;
-    exercise_hierarchy_and_admission(channel).await?;
+    exercise_hierarchy_and_admission(channel.clone()).await?;
+    same_pr::exercise(channel, &WorkflowStore::new(database_url)).await?;
     gateway::exercise(address).await?;
     shutdown.send(true)?;
     server.await??;

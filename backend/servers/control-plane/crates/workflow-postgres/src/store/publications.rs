@@ -14,6 +14,12 @@ pub struct PublicationReceipt {
     pub conversation_revision: u64,
     pub resume_cursor: String,
 }
+
+pub struct PublicationPreview {
+    pub command: PublicationCommand,
+    pub source_ref: String,
+}
+
 const SELECT: &str = "SELECT command,state,generation,pod_uid,COALESCE(workflow_ts_seconds(lease_until),0),commit_sha,tree_sha,outcome FROM workflow_task_publications";
 pub(super) async fn lock(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.query_one(

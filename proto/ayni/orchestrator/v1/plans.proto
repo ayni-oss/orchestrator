@@ -397,6 +397,28 @@ message TaskQualityOutcome {
   string validation_input_digest = 17;
 }
 
+// Read the destination and evidence for a completed task without authorizing
+// publication or contacting the forge.
+message ReviewTaskPublicationRequest {
+  GetTaskAttemptRequest attempt = 1;
+  // The key to preserve on the returned start request and its exact retries.
+  string idempotency_key = 2;
+}
+message ReviewTaskPublicationResponse {
+  // Submit only after approval. Start rechecks the exact evidence and scope.
+  StartTaskPublicationRequest request = 1;
+  string title = 2;
+  string body = 3;
+  string repository = 4;
+  string source_ref = 5;
+  string source_commit = 6;
+  string branch = 7;
+  string base_branch = 8;
+  optional uint64 existing_pr_number = 9;
+  string author_name = 10;
+  string author_email = 11;
+  string commit_message = 12;
+}
 message StartTaskPublicationRequest {
   string workspace_id = 1;
   string project_id = 2;

@@ -1,6 +1,6 @@
 use super::{
-    PlanScope, PublicationCommand, PublicationReceipt, SELECT, StoreError, Transaction,
-    WorkflowStore, decode, encode, lock, row, support, update,
+    PlanScope, PublicationCommand, PublicationPreview, PublicationReceipt, SELECT, StoreError,
+    Transaction, WorkflowStore, decode, encode, lock, row, support, task_runs, update,
 };
 use crate::execution::ExecutionInputs;
 use ayni_orchestrator_events::{
@@ -8,7 +8,33 @@ use ayni_orchestrator_events::{
     task_publication::{base_branch, github_repository},
     task_quality::{QualityOutcome, snapshot_digest},
 };
+use tokio_postgres::{IsolationLevel, Row};
+
 impl WorkflowStore {
+    /// Read the canonical destination and evidence without consuming publication authority.
+    ///
+    /// # Errors
+    /// Rejects missing or incorrectly scoped attempts and ineligible evidence.
+    pub async fn review_task_publication(
+        &self,
+        s: PlanScope<'_>,
+        task: &str,
+        attempt: &str,
+    ) -> Result<PublicationPreview, StoreError> {
+        task_runs::validate_attempt_scope(s, task, attempt)?;
+        let (mut client, driver) = crate::connect(&self.database_url).await?;
+        let tx = client
+            .build_transaction()
+            .isolation_level(IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .await?;
+        let result = build_preview(&tx, s, task, attempt, None).await;
+        tx.commit().await?;
+        driver.abort();
+        result
+    }
+
     /// Authorize one immutable publication after reviewing exact changes and quality.
     /// # Errors
     /// Rejects wrong scope, changed review evidence, conflicting receipts or ineligible attempts.
@@ -40,7 +66,9 @@ impl WorkflowStore {
             driver.abort();
             return Ok(result);
         }
-        let command = build_command(&tx, s, task, attempt, patch, quality).await?;
+        let command = build_preview(&tx, s, task, attempt, Some((patch, quality)))
+            .await?
+            .command;
         if let Some(record) = tx
             .query_opt(
                 &format!("{SELECT} WHERE attempt_id=$1 FOR UPDATE"),
@@ -175,15 +203,35 @@ async fn retain(
     tx.execute("INSERT INTO workflow_task_publication_receipts(command_id,conversation_id,method,idempotency_key,request_digest,publication_id,result) VALUES($1,$2,$3,$4,$5,$6,$7)",&[&result.command_id,&command.conversation_id,&method,&key,&hash,&command.publication_id,&encode(&result)?]).await?;
     Ok(result)
 }
-async fn build_command(
+async fn build_preview(
     tx: &Transaction<'_>,
     s: PlanScope<'_>,
     task: &str,
     attempt: &str,
-    patch_digest: &str,
-    quality_digest: &str,
-) -> Result<PublicationCommand, StoreError> {
-    let row=tx.query_opt("SELECT r.command,r.state,r.outcome,q.outcome,a.inputs,workflow_ts_seconds(clock_timestamp()) FROM workflow_task_runs r JOIN workflow_task_quality q ON q.attempt_id=r.attempt_id JOIN workflow_task_attempts a ON a.id=r.attempt_id WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.conversation_id=$3 AND r.task_id=$4 AND r.attempt_id=$5 FOR UPDATE OF r",&[&s.workspace,&s.project,&s.conversation,&task,&attempt]).await?.ok_or(StoreError::NotFound)?;
+    expected_digests: Option<(&str, &str)>,
+) -> Result<PublicationPreview, StoreError> {
+    // Admission keeps its existing row lock and requires retained quality.
+    // Review can report pending evidence without locking the attempt.
+    let lock_reviewed_run = if expected_digests.is_some() {
+        "AND q.outcome IS NOT NULL FOR UPDATE OF r"
+    } else {
+        ""
+    };
+    let row = tx
+        .query_opt(
+            &format!(
+                "SELECT r.command,r.state,r.outcome,q.outcome,a.inputs,
+                        workflow_ts_seconds(clock_timestamp())
+                 FROM workflow_task_runs r
+                 LEFT JOIN workflow_task_quality q ON q.attempt_id=r.attempt_id
+                 JOIN workflow_task_attempts a ON a.id=r.attempt_id
+                 WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.conversation_id=$3
+                   AND r.task_id=$4 AND r.attempt_id=$5 {lock_reviewed_run}"
+            ),
+            &[&s.workspace, &s.project, &s.conversation, &task, &attempt],
+        )
+        .await?
+        .ok_or(StoreError::NotFound)?;
     if tx
         .query_opt(
             "SELECT 1 FROM workflow_task_recovery_confirmations WHERE parent_attempt_id=$1",
@@ -194,13 +242,27 @@ async fn build_command(
     {
         return Err(StoreError::TaskExecutionConflict);
     }
+    preview(&row, s, task, attempt, expected_digests)
+}
+
+fn preview(
+    row: &Row,
+    s: PlanScope<'_>,
+    task: &str,
+    attempt: &str,
+    expected_digests: Option<(&str, &str)>,
+) -> Result<PublicationPreview, StoreError> {
     let coding: TaskCommand = decode(&row.get::<_, Vec<u8>>(0))?;
     let outcome: TaskOutcome = decode(
         &row.get::<_, Option<Vec<u8>>>(2)
             .ok_or(StoreError::TaskExecutionConflict)?,
     )?;
-    let quality_bytes: Vec<u8> = row.get(3);
+    let quality_bytes = row
+        .get::<_, Option<Vec<u8>>>(3)
+        .ok_or(StoreError::TaskExecutionConflict)?;
     let quality: QualityOutcome = decode(&quality_bytes)?;
+    let patch_digest = digest(outcome.patch.as_bytes());
+    let quality_digest = digest(&quality_bytes);
     if row.get::<_, String>(1) != "completed"
         || outcome.state != "completed"
         || outcome.patch.is_empty()
@@ -208,8 +270,8 @@ async fn build_command(
         || quality.state != "passed"
         || !quality.validate()
         || quality.snapshot_digest != snapshot_digest(&coding, &outcome)
-        || patch_digest != digest(outcome.patch.as_bytes())
-        || quality_digest != digest(&quality_bytes)
+        || expected_digests
+            .is_some_and(|(patch, quality)| patch != patch_digest || quality != quality_digest)
     {
         return Err(StoreError::TaskExecutionConflict);
     }
@@ -226,14 +288,14 @@ async fn build_command(
         format!("{title}\n\nSigned-off-by: {author_name} <{author_email}>\nai-generated: true\n");
     let body = ayni_orchestrator_events::task_publication::body(
         &coding,
-        quality_digest,
-        patch_digest,
+        &quality_digest,
+        &patch_digest,
         &publication_id,
     );
     if body.len() > 24 * 1024 {
         return Err(StoreError::InvalidInput("publication_metadata"));
     }
-    Ok(PublicationCommand {
+    let command = PublicationCommand {
         publication_id,
         attempt_id: attempt.into(),
         task_id: task.into(),
@@ -258,8 +320,8 @@ async fn build_command(
         source_pack_digest: coding.source_pack_digest,
         lock_digest: coding.lock_digest,
         patch: outcome.patch,
-        quality_digest: quality_digest.into(),
-        patch_digest: patch_digest.into(),
+        quality_digest,
+        patch_digest,
         title,
         body,
         author_name,
@@ -267,5 +329,9 @@ async fn build_command(
         commit_message,
         commit_timestamp: row.get(5),
         deadline_seconds: row.get::<_, i64>(5) + 600,
+    };
+    Ok(PublicationPreview {
+        command,
+        source_ref: inputs.source_ref,
     })
 }

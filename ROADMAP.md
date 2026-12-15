@@ -40,13 +40,15 @@ amendment. Incoming GitHub events remain future work.
 
 The backend contains durable conversations, exact plan approval, isolated attempts,
 managed quality, recovery, dependency selections, publication and execution history.
-The current UI covers configuration, hierarchy, repository catalog/association,
-static Ayni inspection and qualified-profile-gated runtime preparation.
+The current UI covers configuration, hierarchy, workspace repository selection,
+static Ayni inspection and runtime preparation. The local Project Requests flow
+supports reviewed coding, draft publication and revision on the same PR.
 
-The complete alpha journey is not delivered. Projects inherit workspace repository membership and have independent model configuration. Planning lacks built-in
-repository research; coding is one bounded file-proposal pass; task preparation
-uses a trusted local helper. Chat/task browser journeys and their cumulative
-acceptance need replacement coverage.
+Projects inherit workspace repository membership and have independent model
+configuration. Planning lacks built-in repository research, and coding uses one
+bounded file-proposal pass. Reviewed single-repository runs acquire source on the
+server. Dependent task preparation uses a trusted local helper. The full project
+chat and task journeys need coverage in the current web application.
 
 Runtime qualification is deployment-specific. The default Docker Desktop profile
 remains disabled after failed network-policy enforcement. The separate native
@@ -63,10 +65,13 @@ restore missing product capabilities rather than repeating a foundation programm
 
 ## Delivery sequence
 
-Each milestone is an observable product increment, delivered through small PRs
-with UI, canonical backend operations, safe failures and focused local evidence.
-A single-task checkpoint does not reduce alpha's required DAG scope. Event,
-context, telemetry and recovery work ship inside these increments.
+Deliver the next increments through the canonical v1 backend first. A small PR
+can deliver an observable backend capability with evidence of success and the
+affected failure and recovery cases. Preserve the existing web workflows and
+their checks. Integrate the remaining user journeys in the current web application
+for alpha qualification. Event, context, telemetry and recovery work ship inside
+the corresponding milestones. The dependencies below govern milestone completion.
+Alpha still requires the complete task graph scope.
 
 | Milestone | Dependencies | Maintainer can do | Completion evidence |
 | --- | --- | --- | --- |
@@ -128,6 +133,12 @@ The local single-repository path includes explicit file scope, approval before
 coding and publication, and a reviewed follow-up on the original open PR.
 The broader autonomous repair and multi-task delivery milestones remain open.
 
+Start the backend-first work here with `ReviewTaskPublication` on the canonical
+v1 gRPC service. Return the exact publication request and intended PR destination
+in a read-only review before separate publication approval. Exercise draft
+creation and a reviewed revision through a generated gRPC client, and verify that
+the head advances under the same PR number.
+
 Replace the one-shot file-proposal limitation with a bounded engineering loop.
 Give agents source research, file operations, command execution, test authoring,
 build/test results and iterative repair. Apply reviewed scope and resource limits
@@ -175,11 +186,12 @@ summary never substitutes for quality, acceptance evidence or human merge review
 
 ### E: Alpha qualification
 
-Use the current sole web application, canonical APIs and actual admitted workload
-profile. Cover setup, planning, approval, single/sequential/diamond graphs,
-independent concurrency, environment-changing work, tests, repair, PR layout and
-project feedback. Exercise at least one real Orchestrator change and a project
-that selects multiple repositories from a workspace.
+Replay the complete workflow in the current web application through the canonical
+APIs on the admitted workload profile. Cover setup, planning, approval,
+single/sequential/diamond graphs, independent concurrency, environment-changing
+work, tests, repair, PR layout and project feedback. Exercise at least one real
+Orchestrator change and a project that selects multiple repositories from a
+workspace.
 
 Interrupt browser connections and execution owners at meaningful boundaries.
 Prove scope isolation, exact command recovery, stale-generation rejection,
@@ -268,8 +280,8 @@ retained-history preflight and PostgreSQL rejection tests are narrower evidence.
 - Keep interfaces canonical v1 during alpha. Update source contracts, generated consumers and affected docs together when implementing a contract change.
 - Use bounded event delivery with backpressure and periodic reconciliation. Large sources/evidence use immutable references; provisional text is not accepted outcome evidence.
 - Include causal history, safe traces and resource/usage observations in each slice. Never export credentials or use sampled telemetry as project accounting.
-- Run focused local browser, PostgreSQL, JetStream, loopback and deployed acceptance for affected behavior. PR CI stays lean; reintroducing end-to-end CI requires a separate scope/runtime decision.
-- Each PR links a milestone, states what users can do, records passed/failed/blocked checks and removes superseded active paths only with replacement evidence. Do not create duplicate issue trackers or merge automatically.
+- Run focused local PostgreSQL, JetStream, loopback and deployment checks for affected backend behavior. Run existing browser checks for affected web workflows and add browser coverage as new journeys become available. PR CI stays lean; reintroducing end-to-end CI requires a separate scope/runtime decision.
+- Each PR links a milestone, states the observable outcome, records passed/failed/blocked checks and removes superseded active paths only with replacement evidence. Do not create duplicate issue trackers or merge automatically.
 
 ## After alpha
 

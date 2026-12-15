@@ -462,6 +462,34 @@ export interface TaskQualityOutcome {
   validationInputDigest: string;
 }
 
+/**
+ * Read the destination and evidence for a completed task without authorizing
+ * publication or contacting the forge.
+ */
+export interface ReviewTaskPublicationRequest {
+  attempt?:
+    | GetTaskAttemptRequest
+    | undefined;
+  /** The key to preserve on the returned start request and its exact retries. */
+  idempotencyKey: string;
+}
+
+export interface ReviewTaskPublicationResponse {
+  /** Submit only after approval. Start rechecks the exact evidence and scope. */
+  request?: StartTaskPublicationRequest | undefined;
+  title: string;
+  body: string;
+  repository: string;
+  sourceRef: string;
+  sourceCommit: string;
+  branch: string;
+  baseBranch: string;
+  existingPrNumber?: string | undefined;
+  authorName: string;
+  authorEmail: string;
+  commitMessage: string;
+}
+
 export interface StartTaskPublicationRequest {
   workspaceId: string;
   projectId: string;
@@ -8440,6 +8468,385 @@ export const TaskQualityOutcome: MessageFns<TaskQualityOutcome> = {
     message.lockFingerprint = object.lockFingerprint ?? "";
     message.sourceFingerprint = object.sourceFingerprint ?? "";
     message.validationInputDigest = object.validationInputDigest ?? "";
+    return message;
+  },
+};
+
+function createBaseReviewTaskPublicationRequest(): ReviewTaskPublicationRequest {
+  return { attempt: undefined, idempotencyKey: "" };
+}
+
+export const ReviewTaskPublicationRequest: MessageFns<ReviewTaskPublicationRequest> = {
+  encode(message: ReviewTaskPublicationRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.attempt !== undefined) {
+      GetTaskAttemptRequest.encode(message.attempt, writer.uint32(10).fork()).join();
+    }
+    if (message.idempotencyKey !== "") {
+      writer.uint32(18).string(message.idempotencyKey);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReviewTaskPublicationRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseReviewTaskPublicationRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.attempt = GetTaskAttemptRequest.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.idempotencyKey = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ReviewTaskPublicationRequest {
+    return {
+      attempt: isSet(object.attempt) ? GetTaskAttemptRequest.fromJSON(object.attempt) : undefined,
+      idempotencyKey: isSet(object.idempotencyKey)
+        ? globalThis.String(object.idempotencyKey)
+        : isSet(object.idempotency_key)
+        ? globalThis.String(object.idempotency_key)
+        : "",
+    };
+  },
+
+  toJSON(message: ReviewTaskPublicationRequest): unknown {
+    const obj: any = {};
+    if (message.attempt !== undefined) {
+      obj.attempt = GetTaskAttemptRequest.toJSON(message.attempt);
+    }
+    if (message.idempotencyKey !== "") {
+      obj.idempotencyKey = message.idempotencyKey;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ReviewTaskPublicationRequest>): ReviewTaskPublicationRequest {
+    return ReviewTaskPublicationRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ReviewTaskPublicationRequest>): ReviewTaskPublicationRequest {
+    const message = createBaseReviewTaskPublicationRequest();
+    message.attempt = (object.attempt !== undefined && object.attempt !== null)
+      ? GetTaskAttemptRequest.fromPartial(object.attempt)
+      : undefined;
+    message.idempotencyKey = object.idempotencyKey ?? "";
+    return message;
+  },
+};
+
+function createBaseReviewTaskPublicationResponse(): ReviewTaskPublicationResponse {
+  return {
+    request: undefined,
+    title: "",
+    body: "",
+    repository: "",
+    sourceRef: "",
+    sourceCommit: "",
+    branch: "",
+    baseBranch: "",
+    existingPrNumber: undefined,
+    authorName: "",
+    authorEmail: "",
+    commitMessage: "",
+  };
+}
+
+export const ReviewTaskPublicationResponse: MessageFns<ReviewTaskPublicationResponse> = {
+  encode(message: ReviewTaskPublicationResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.request !== undefined) {
+      StartTaskPublicationRequest.encode(message.request, writer.uint32(10).fork()).join();
+    }
+    if (message.title !== "") {
+      writer.uint32(18).string(message.title);
+    }
+    if (message.body !== "") {
+      writer.uint32(26).string(message.body);
+    }
+    if (message.repository !== "") {
+      writer.uint32(34).string(message.repository);
+    }
+    if (message.sourceRef !== "") {
+      writer.uint32(42).string(message.sourceRef);
+    }
+    if (message.sourceCommit !== "") {
+      writer.uint32(50).string(message.sourceCommit);
+    }
+    if (message.branch !== "") {
+      writer.uint32(58).string(message.branch);
+    }
+    if (message.baseBranch !== "") {
+      writer.uint32(66).string(message.baseBranch);
+    }
+    if (message.existingPrNumber !== undefined) {
+      writer.uint32(72).uint64(message.existingPrNumber);
+    }
+    if (message.authorName !== "") {
+      writer.uint32(82).string(message.authorName);
+    }
+    if (message.authorEmail !== "") {
+      writer.uint32(90).string(message.authorEmail);
+    }
+    if (message.commitMessage !== "") {
+      writer.uint32(98).string(message.commitMessage);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReviewTaskPublicationResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseReviewTaskPublicationResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.request = StartTaskPublicationRequest.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.title = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.body = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.repository = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.sourceRef = reader.string();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.sourceCommit = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.branch = reader.string();
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.baseBranch = reader.string();
+            continue;
+          }
+          case 9: {
+            if (tag !== 72) {
+              break;
+            }
+
+            message.existingPrNumber = reader.uint64().toString();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.authorName = reader.string();
+            continue;
+          }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.authorEmail = reader.string();
+            continue;
+          }
+          case 12: {
+            if (tag !== 98) {
+              break;
+            }
+
+            message.commitMessage = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ReviewTaskPublicationResponse {
+    return {
+      request: isSet(object.request) ? StartTaskPublicationRequest.fromJSON(object.request) : undefined,
+      title: isSet(object.title) ? globalThis.String(object.title) : "",
+      body: isSet(object.body) ? globalThis.String(object.body) : "",
+      repository: isSet(object.repository) ? globalThis.String(object.repository) : "",
+      sourceRef: isSet(object.sourceRef)
+        ? globalThis.String(object.sourceRef)
+        : isSet(object.source_ref)
+        ? globalThis.String(object.source_ref)
+        : "",
+      sourceCommit: isSet(object.sourceCommit)
+        ? globalThis.String(object.sourceCommit)
+        : isSet(object.source_commit)
+        ? globalThis.String(object.source_commit)
+        : "",
+      branch: isSet(object.branch) ? globalThis.String(object.branch) : "",
+      baseBranch: isSet(object.baseBranch)
+        ? globalThis.String(object.baseBranch)
+        : isSet(object.base_branch)
+        ? globalThis.String(object.base_branch)
+        : "",
+      existingPrNumber: isSet(object.existingPrNumber)
+        ? globalThis.String(object.existingPrNumber)
+        : isSet(object.existing_pr_number)
+        ? globalThis.String(object.existing_pr_number)
+        : undefined,
+      authorName: isSet(object.authorName)
+        ? globalThis.String(object.authorName)
+        : isSet(object.author_name)
+        ? globalThis.String(object.author_name)
+        : "",
+      authorEmail: isSet(object.authorEmail)
+        ? globalThis.String(object.authorEmail)
+        : isSet(object.author_email)
+        ? globalThis.String(object.author_email)
+        : "",
+      commitMessage: isSet(object.commitMessage)
+        ? globalThis.String(object.commitMessage)
+        : isSet(object.commit_message)
+        ? globalThis.String(object.commit_message)
+        : "",
+    };
+  },
+
+  toJSON(message: ReviewTaskPublicationResponse): unknown {
+    const obj: any = {};
+    if (message.request !== undefined) {
+      obj.request = StartTaskPublicationRequest.toJSON(message.request);
+    }
+    if (message.title !== "") {
+      obj.title = message.title;
+    }
+    if (message.body !== "") {
+      obj.body = message.body;
+    }
+    if (message.repository !== "") {
+      obj.repository = message.repository;
+    }
+    if (message.sourceRef !== "") {
+      obj.sourceRef = message.sourceRef;
+    }
+    if (message.sourceCommit !== "") {
+      obj.sourceCommit = message.sourceCommit;
+    }
+    if (message.branch !== "") {
+      obj.branch = message.branch;
+    }
+    if (message.baseBranch !== "") {
+      obj.baseBranch = message.baseBranch;
+    }
+    if (message.existingPrNumber !== undefined) {
+      obj.existingPrNumber = message.existingPrNumber;
+    }
+    if (message.authorName !== "") {
+      obj.authorName = message.authorName;
+    }
+    if (message.authorEmail !== "") {
+      obj.authorEmail = message.authorEmail;
+    }
+    if (message.commitMessage !== "") {
+      obj.commitMessage = message.commitMessage;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ReviewTaskPublicationResponse>): ReviewTaskPublicationResponse {
+    return ReviewTaskPublicationResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ReviewTaskPublicationResponse>): ReviewTaskPublicationResponse {
+    const message = createBaseReviewTaskPublicationResponse();
+    message.request = (object.request !== undefined && object.request !== null)
+      ? StartTaskPublicationRequest.fromPartial(object.request)
+      : undefined;
+    message.title = object.title ?? "";
+    message.body = object.body ?? "";
+    message.repository = object.repository ?? "";
+    message.sourceRef = object.sourceRef ?? "";
+    message.sourceCommit = object.sourceCommit ?? "";
+    message.branch = object.branch ?? "";
+    message.baseBranch = object.baseBranch ?? "";
+    message.existingPrNumber = object.existingPrNumber ?? undefined;
+    message.authorName = object.authorName ?? "";
+    message.authorEmail = object.authorEmail ?? "";
+    message.commitMessage = object.commitMessage ?? "";
     return message;
   },
 };

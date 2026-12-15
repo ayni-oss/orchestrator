@@ -87,6 +87,7 @@
     "ProjectConversationService": [
       "AuthorizeOutcomeAssessments",
       "GetOutcomeAssessmentStatus",
+      "ReviewTaskPublication",
       "StartTaskPublication",
       "CancelTaskPublication",
       "StartTaskExecution",
