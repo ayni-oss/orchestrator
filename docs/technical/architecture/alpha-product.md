@@ -1,7 +1,7 @@
 # Alpha product contract
 
 This document defines the alpha requirements. The
-[roadmap](../../../ROADMAP.md#backend-increments) sets delivery order and
+[roadmap](../../../ROADMAP.md#delivery-sequence) sets delivery order and
 acceptance scenarios. Individual PRs record implementation and qualification
 evidence.
 
