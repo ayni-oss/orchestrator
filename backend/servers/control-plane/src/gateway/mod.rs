@@ -663,6 +663,34 @@ async fn repository_rpc(
             list_project_repositories,
             v1::ListProjectRepositoriesRequest
         ),
+        _ => workflow_read_rpc(gateway, method, body).await,
+    }
+}
+
+async fn workflow_read_rpc(
+    gateway: &Gateway,
+    method: &str,
+    body: Value,
+) -> Result<Json<Value>, ApiError> {
+    match method {
+        "GetPlanRun" => forward!(
+            body,
+            gateway.conversations(),
+            get_plan_run,
+            v1::GetPlanRunRequest
+        ),
+        "GetProjectExecutionSnapshot" => forward!(
+            body,
+            gateway.conversations(),
+            get_project_execution_snapshot,
+            v1::GetProjectExecutionSnapshotRequest
+        ),
+        "GetRepositoryReadiness" => forward!(
+            body,
+            gateway.repositories(),
+            get_repository_readiness,
+            v1::GetRepositoryReadinessRequest
+        ),
         _ => runtime_preparation_rpc(gateway, method, body).await,
     }
 }

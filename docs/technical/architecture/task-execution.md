@@ -18,6 +18,11 @@ It reads the lock blob from the root tree of that commit, checks its digest
 against the verified runtime, and returns both catalog IDs, immutable inputs and
 budgets. The caller submits this preview and a command key to `StartReviewedTask`.
 
+When the task has an `allowance`, the preview uses its exact `max_seconds` and
+`max_tokens`. Without it, reviewed runs keep the defaults of 1,200 seconds and
+10,240 tokens. These limits apply to the initial attempt. A confirmed recovery
+has its own approved allowance.
+
 On first delivery the control plane rechecks the preview. It records the approved
 repository and runtime preparation alongside the frozen inputs. A blocked
 preparation has no attempt ID. An eligible start fetches a bounded Git pack by
@@ -51,8 +56,10 @@ frozen identity even if the ref later moves. Only SHA-1 Git repositories are
 supported initially; lock blobs are bounded at 4 MiB. Local checkout access does
 not establish remote fetch/push permissions.
 
-The operator selects a digest-pinned runtime and numeric maximum time/token
-budgets. Supported bounds are 1–3600 seconds and 1–200000 tokens. Runtime selection
+The operator supplies a digest-pinned runtime and numeric maximum time and token
+budgets. Direct preparation must match an explicit plan allowance exactly.
+If the plan omits it, the operator supplies the limits during preparation.
+Supported bounds are 1–3,600 seconds and 1–200,000 tokens. Runtime selection
 does not establish image availability, platform compatibility, dependency readiness
 or Ayni lock validity. Later workers must verify those using supported Ayni CLI
 contracts before claiming execution readiness and accepted quality. Do not treat
@@ -64,8 +71,9 @@ inputs are rejected. This allows a small reviewed change in a repository whose
 full source exceeds model context limits while preserving the full snapshot for
 managed validation. An empty selection retains the existing full-tree bounds.
 
-The complete approved task specification, including natural-language limits,
-remains authoritative. Repository and source declarations cannot be substituted.
+The approved task specification remains authoritative. Natural-language
+constraints provide context without changing numeric budgets. Repository and
+source declarations cannot be substituted.
 Dispatch captures the saved project goal as broader context alongside the
 approved task objective. Linked recovery segments inherit the captured goal.
 Unresolved approved inputs remain blockers; no free-text answer silently changes

@@ -1,6 +1,10 @@
 //! Operator-authorized execution preparation, separate from admission and dispatch.
-use crate::{StoreError, model::Timestamp};
+use crate::{StoreError, model::Timestamp, plans::TaskExecutionAllowance};
 use serde::{Deserialize, Serialize};
+
+// Match the byte limits in 019_task_preparation_bounds.sql after JSON escaping.
+const MAX_INPUT_BYTES: usize = 16 * 1024;
+const MAX_PREPARATION_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +57,27 @@ pub enum ReviewedTaskReceipt {
     Complete(TaskExecutionPreparation),
 }
 
+impl ExecutionInputs {
+    // Initial preparation and confirmed recovery enforce separate allowance limits.
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, StoreError> {
+        let bytes = serde_json::to_vec(self).map_err(|_| StoreError::CorruptState)?;
+        if bytes.len() > MAX_INPUT_BYTES {
+            return Err(StoreError::Capacity("execution_input_bytes"));
+        }
+        Ok(bytes)
+    }
+}
+
+impl TaskExecutionPreparation {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, StoreError> {
+        let bytes = serde_json::to_vec(self).map_err(|_| StoreError::CorruptState)?;
+        if bytes.len() > MAX_PREPARATION_BYTES {
+            return Err(StoreError::Capacity("task_preparation_bytes"));
+        }
+        Ok(bytes)
+    }
+}
+
 /// Validate bounded operator evidence without interpreting Ayni lock contents.
 ///
 /// # Errors
@@ -80,8 +105,8 @@ pub fn validate_inputs(inputs: &ExecutionInputs) -> Result<(), StoreError> {
                         })
                         && digest(pin)
                 }))
-        || inputs.max_seconds > 3600
-        || inputs.max_tokens > 200_000
+        || inputs.max_seconds > TaskExecutionAllowance::MAX_SECONDS
+        || inputs.max_tokens > TaskExecutionAllowance::MAX_TOKENS
     {
         return Err(StoreError::InvalidInput("execution_inputs"));
     }
@@ -118,6 +143,73 @@ fn digest(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maximum_escaped_inputs_and_upstream_identities_fit_in_one_attempt() -> Result<(), StoreError>
+    {
+        let selection = || UpstreamSelection {
+            task_id: uuid::Uuid::now_v7().to_string(),
+            attempt_id: uuid::Uuid::now_v7().to_string(),
+            commit_sha: "a".repeat(40),
+        };
+        let mut inputs = ExecutionInputs {
+            repository: "\"".repeat(512),
+            source_ref: "\\".repeat(512),
+            source_commit: "b".repeat(40),
+            lock_digest: format!("sha256:{}", "c".repeat(64)),
+            runtime_image: format!("{}@sha256:{}", "r".repeat(440), "d".repeat(64)),
+            max_seconds: 3600,
+            max_tokens: 200_000,
+            upstream_selections: (0..31).map(|_| selection()).collect(),
+        };
+        validate_inputs(&inputs)?;
+        let encoded = inputs.encode()?;
+        assert!(encoded.len() <= MAX_INPUT_BYTES);
+        assert_eq!(
+            serde_json::from_slice::<ExecutionInputs>(&encoded).ok(),
+            Some(inputs.clone())
+        );
+        inputs.upstream_selections.push(selection());
+        assert!(matches!(
+            validate_inputs(&inputs),
+            Err(StoreError::Capacity("upstream_selections"))
+        ));
+        inputs.repository = "a".repeat(MAX_INPUT_BYTES);
+        assert!(matches!(
+            inputs.encode(),
+            Err(StoreError::Capacity("execution_input_bytes"))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn preparation_bound_includes_escaped_blockers_and_metadata() -> Result<(), StoreError> {
+        let mut receipt = TaskExecutionPreparation {
+            command_id: uuid::Uuid::now_v7().to_string(),
+            task_id: uuid::Uuid::now_v7().to_string(),
+            attempt_id: String::new(),
+            inputs: ExecutionInputs::default(),
+            reviewed_runtime: None,
+            blockers: vec!["\"".repeat(1024)],
+            configuration_revision_id: String::new(),
+            conversation_revision: 1,
+            resume_cursor: "cursor".into(),
+            created_at: Timestamp {
+                seconds: 1,
+                nanos: 0,
+            },
+        };
+        let remaining = MAX_PREPARATION_BYTES - receipt.encode()?.len();
+        receipt.blockers[0].push_str(&"x".repeat(remaining));
+        assert_eq!(receipt.encode()?.len(), MAX_PREPARATION_BYTES);
+        receipt.blockers[0].push('x');
+        assert!(matches!(
+            receipt.encode(),
+            Err(StoreError::Capacity("task_preparation_bytes"))
+        ));
+        Ok(())
+    }
+
     #[test]
     fn rejects_mutable_runtime_names_and_unbounded_execution() {
         let mut inputs = ExecutionInputs::default();

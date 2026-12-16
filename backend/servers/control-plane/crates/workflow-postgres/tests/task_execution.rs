@@ -63,6 +63,9 @@ async fn preparation_freezes_one_attempt_preserves_origin_and_never_dispatches()
         conversation: &other.id,
         ..scope
     };
+    let questions: Vec<_> = (0..9)
+        .map(|i| format!("Target {i}: {}", "a".repeat(2000)))
+        .collect();
     let content = PlanContent {
         title: "Prepare execution".into(),
         objective: "Freeze approved inputs".into(),
@@ -77,7 +80,7 @@ async fn preparation_freezes_one_attempt_preserves_origin_and_never_dispatches()
                 repository: inputs().repository,
                 source_ref: inputs().source_ref,
                 unresolved_inputs: if *key == "question" {
-                    vec!["Select deployment target".into()]
+                    questions.clone()
                 } else {
                     vec![]
                 },
@@ -127,11 +130,18 @@ async fn preparation_freezes_one_attempt_preserves_origin_and_never_dispatches()
             .await,
         Err(StoreError::InvalidInput(_))
     ));
+    let unresolved_key = key();
     let unresolved = store
-        .prepare_task_execution(scope, &key(), &approved.tasks[2].id, &inputs())
+        .prepare_task_execution(scope, &unresolved_key, &approved.tasks[2].id, &inputs())
         .await?;
     assert!(unresolved.attempt_id.is_empty());
-    assert_eq!(unresolved.blockers, ["Select deployment target"]);
+    assert_eq!(unresolved.blockers, questions);
+    assert_eq!(
+        store
+            .prepare_task_execution(scope, &unresolved_key, &approved.tasks[2].id, &inputs())
+            .await?,
+        unresolved
+    );
     let first_key = key();
     let second_key = key();
     let frozen = inputs();

@@ -100,6 +100,21 @@ async fn eligible(
     {
         return Err(StoreError::TaskExecutionConflict);
     }
+    let selected = crate::store::runtime_preparations::task_runtime(
+        tx,
+        scope,
+        &parent.repository,
+        &parent.runtime_image,
+        &parent.lock_digest,
+    )
+    .await?;
+    if selected
+        .as_ref()
+        .map_or("", |runtime| runtime.preparation_id.as_str())
+        != parent.runtime_preparation_id
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
     let latest:String=tx.query_one("SELECT attempt_id FROM workflow_task_runs WHERE task_id=$1 ORDER BY created_at DESC,attempt_id DESC LIMIT 1",&[&task]).await?.get(0);
     if latest != parent.attempt_id {
         return Err(StoreError::TaskExecutionConflict);
@@ -151,7 +166,7 @@ async fn admit(
     let mut inputs: ExecutionInputs = decode(&old.get::<_, Vec<u8>>(0))?;
     inputs.max_seconds = command.max_seconds;
     inputs.max_tokens = command.max_tokens;
-    tx.execute("INSERT INTO workflow_task_attempts(id,workspace_id,project_id,conversation_id,plan_id,version_id,content_digest,approval_id,task_id,preparation_command_id,configuration_revision_id,inputs,state) SELECT $1,workspace_id,project_id,conversation_id,plan_id,version_id,content_digest,approval_id,task_id,preparation_command_id,configuration_revision_id,$2,'prepared' FROM workflow_task_attempts WHERE id=$3",&[&command.attempt_id,&encode(&inputs)?,&recovery.parent_attempt_id]).await?;
+    tx.execute("INSERT INTO workflow_task_attempts(id,workspace_id,project_id,conversation_id,plan_id,version_id,content_digest,approval_id,task_id,preparation_command_id,configuration_revision_id,inputs,state) SELECT $1,workspace_id,project_id,conversation_id,plan_id,version_id,content_digest,approval_id,task_id,preparation_command_id,configuration_revision_id,$2,'prepared' FROM workflow_task_attempts WHERE id=$3",&[&command.attempt_id,&inputs.encode()?,&recovery.parent_attempt_id]).await?;
     tx.execute("INSERT INTO workflow_task_runs(attempt_id,task_id,workspace_id,project_id,conversation_id,command,source_pack,state) VALUES($1,$2,$3,$4,$5,$6,$7,'queued')",&[&command.attempt_id,&command.task_id,&scope.workspace,&scope.project,&scope.conversation,&encode(command)?,&source]).await?;
     let (revision, cursor) = super::super::task_runs::update(
         tx,

@@ -102,8 +102,10 @@ pub(super) async fn update(
     ) {
         tx.execute("UPDATE workflow_task_runs SET assessment_outcome_at=clock_timestamp() WHERE attempt_id=$1", &[&attempt]).await?;
     }
-    super::task_feedback::retain(tx, scope, task, attempt, reason).await?;
-    super::task_recovery::retain_worker_review(tx, scope, task, attempt).await?;
+    if reason != "task_recovery_recorded" {
+        super::task_feedback::retain(tx, scope, task, attempt, reason).await?;
+        super::task_recovery::retain_worker_review(tx, scope, task, attempt).await?;
+    }
     observation::notify(tx, scope.conversation).await?;
     Ok((
         support::unsigned(revision)?,

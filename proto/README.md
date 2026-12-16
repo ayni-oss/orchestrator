@@ -30,6 +30,37 @@ submit the returned request to `StartTaskPublication` and reuse that request and
 key after a lost response. `GetTaskAttempt` returns the retained publication
 result. [Task messages](ayni/orchestrator/v1/plans.proto)
 
+## Recovering a project from a generated client
+
+1. Call `GetProjectExecutionSnapshot` with workspace and project IDs. Follow
+   `next_page_token` until empty. Each page contains up to eight plan heads in
+   ascending ID order. A changed project invalidates the continuation. On
+   `HISTORY_SNAPSHOT_EXPIRED`, discard the partial view and restart at page one.
+2. Use `GetPlanRun` to refresh one plan. An empty approval ID identifies a draft.
+   Each approved plan retains the reviewed task order and shows the current
+   attempt, its parent, selected upstream inputs, limits, confirmed token usage,
+   outstanding questions and the separate stage outcomes. Read full evidence
+   with `GetTaskAttempt`. An unobserved acceptance result carries no behavioral
+   claim. The current publication gate still checks managed quality.
+3. Resume `WatchConversation` at the returned conversation cursor. Re-read the
+   plan after a relevant update or cursor expiry. Every read uses a consistent
+   database snapshot. Neither an action hint nor a cursor grants permission.
+4. For an interrupted reviewed start, resubmit `pending_reviewed_start` unchanged.
+   For an uncertain publication, wait for the publisher to observe the forge.
+   A recheckable revision conflict offers a separate reconciliation action.
+   See `ErrorDetail.recovery_hint` for rejected commands. Reuse an existing
+   idempotency key only with its original payload.
+
+`GetRepositoryReadiness` reports local research, runtime, execution and publisher
+eligibility for one catalog repository in the specified workspace and project.
+Removing workspace availability revokes project associations. A replay of the
+old association command returns its receipt without recreating that grant.
+Source access, runtime identity and publication authority are checked again
+on use. This observation does not probe GitHub or run repository code.
+For catalog work, both publication review and new admission require a matching
+publisher. Removing a grant also prevents the publisher from obtaining a new
+push or PR creation permit. Previously issued receipts and reports survive.
+
 Inspection and runtime preparation history use `limit` and `after_id`. Pass
 `next_after_id` into the next request to continue in descending ID order.
 `ListRuntimePreparations` also accepts `exclude_id` to omit the current

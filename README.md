@@ -5,23 +5,24 @@
 
 # Ayni Orchestrator
 
-Ayni Orchestrator is building an Ayni-first software factory: project chat develops
-reviewed plans, autonomous agents execute modular tasks, and results return as
-reviewable pull requests. Tasks can run alone, in sequence or as a dependency DAG;
-the plan chooses their PR layout. Humans retain merge authority.
+Ayni Orchestrator aims to take a project from a conversation and a reviewed plan
+through autonomous coding, testing and repair to reviewable pull requests. Tasks
+can run alone, in sequence or as a dependency graph. The plan chooses their PR
+layout. Humans retain merge authority.
 
-This is the alpha target, not a claim that the complete journey is delivered.
-The [roadmap](ROADMAP.md) defines executable milestones and acceptance; the
-[alpha product contract](docs/technical/architecture/alpha-product.md) defines scope.
+The [backend roadmap](ROADMAP.md#backend-increments) starts with one independently
+verified task in one repository. A generated Rust gRPC client must demonstrate the
+complete workflow, including recovery and multi-repository delivery, before new
+UI work begins. The [alpha product contract](docs/technical/architecture/alpha-product.md)
+also requires the full journey in the current web application.
 
 ## Product responsibilities
 
-Workspaces define available repositories and shared context, instructions, skills
-and MCP capabilities. Projects own goals and model settings and inherit workspace repository availability.
-Conversations select repository scope for individual tasks. Project chat researches source, validates plans, follows progress and
-resolves questions. Approved agents should inspect, edit, write tests, build and
-repair within their scope and allowance, including dependency/environment changes.
-Workspace repository scope and the full engineering loop remain planned.
+Workspaces define repository availability. Projects own goals and model settings.
+Alpha will give project chat access to frozen source snapshots, prior decisions,
+versioned skills and scoped MCP tools. A maintainer approves the plan, execution,
+any environment build and each exact PR publication separately. Execution approval
+covers ordinary build, test and repair rounds within the approved allowance.
 
 Ayni owns tool integrations, exact locks, portable environments and code-quality
 policy evaluation. Orchestrator owns planning, execution authority, isolation,
@@ -29,16 +30,17 @@ runtime publication, task coordination and retained delivery evidence. It consum
 Ayni contracts rather than duplicating adapter or lock semantics. Ayni is alpha's
 first runtime path; custom containers remain future scope.
 
-Passing managed Ayni quality is required for delivery. The requested behavior also
-needs acceptance evidence; quality alone does not establish product success.
-Execution, quality, acceptance and PR publication remain separate outcomes.
+Alpha requires both passing managed Ayni quality and independent evidence of the
+requested behavior. Execution, quality, acceptance, cleanup and PR publication
+each have their own outcome.
 
 ## Current delivery boundary
 
 The sole [web application](apps/web/README.md) provides workspace/project creation,
 named GitHub/GHCR/OpenAI configuration, repository discovery/catalog, workspace
-availability, project model settings and exact-commit static Ayni inspection; project chat, plan review and complete task
-browser journeys remain planned.
+availability, project model settings and exact-commit static Ayni inspection.
+Local Project Requests supports a scoped plan, a reviewed coding run, a draft PR
+and a revision on that PR. Full project chat and graph journeys remain planned.
 
 Runtime preparation implements bounded Kubernetes build, separate certification,
 publication, independent content/managed checks, signing setup and recoverable
@@ -50,10 +52,19 @@ for the exact tested envelope, released CLI prerequisites and live integration g
 
 Canonical v1 backend APIs implement durable conversations, isolated sessions,
 immutable plan approval, frozen task attempts, managed quality, recovery,
-dependency selections, draft publication and execution timelines. Planning's
-built-in tools currently read instructions, project facts and conversation history;
-coding currently uses a single bounded file-proposal pass. Task source/runtime
-preparation still requires a trusted local helper.
+dependency selections, draft publication and execution timelines.
+`GetRepositoryReadiness` reports local eligibility. `GetPlanRun` and the paged
+`GetProjectExecutionSnapshot` expose retained progress, blockers and next actions.
+These reads grant no authority.
+
+`ReviewTaskPublication` exposes the destination and request before a separate
+publication decision. The current gate checks the completed patch and managed
+quality. Independent behavioral checks remain planned.
+
+Planning tools currently read instructions, project facts and conversation history.
+Coding uses a single bounded file-proposal pass. The server acquires source for
+reviewed single-repository runs. Dependent runs still require a trusted local
+helper and published upstream commits.
 
 Conversation handoffs use JetStream; coding tasks use HTTP callbacks and supervisor
 polling. The [task event direction](docs/technical/architecture/task-events.md)

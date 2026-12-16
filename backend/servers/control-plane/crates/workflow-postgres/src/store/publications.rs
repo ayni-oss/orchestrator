@@ -20,6 +20,18 @@ pub struct PublicationPreview {
     pub source_ref: String,
 }
 
+pub(super) fn can_recheck(
+    state: &str,
+    revision: bool,
+    commit: &str,
+    outcome: Option<&ayni_orchestrator_events::task_publication::PublicationOutcome>,
+) -> bool {
+    revision
+        && state == "blocked"
+        && !commit.is_empty()
+        && outcome.is_some_and(|o| o.safe_reason == "publication_identity_conflict")
+}
+
 const SELECT: &str = "SELECT command,state,generation,pod_uid,COALESCE(workflow_ts_seconds(lease_until),0),commit_sha,tree_sha,outcome FROM workflow_task_publications";
 pub(super) async fn lock(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.query_one(
@@ -69,7 +81,13 @@ pub(super) async fn revision_target(
     let Some(id) = source_ref.strip_prefix("refs/heads/task/") else {
         return Ok(None);
     };
-    let run = by_id(tx, id).await?;
+    // A draft is terminal. Do not lock it against a competing publication
+    // command while this dispatch also needs the repository membership lock.
+    support::validate_id(id, "publication_id")?;
+    let run = row(&tx
+        .query_opt(&format!("{SELECT} WHERE publication_id=$1"), &[&id])
+        .await?
+        .ok_or(StoreError::NotFound)?)?;
     if run.command.workspace_id != scope.workspace
         || run.command.project_id != scope.project
         || run.command.repository != repository

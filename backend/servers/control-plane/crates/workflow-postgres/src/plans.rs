@@ -1,5 +1,6 @@
 //! Immutable conversation-owned plan content and explicit operator admission.
 use crate::{StoreError, model::Timestamp};
+pub use ayni_orchestrator_events::plan_proposals::TaskExecutionAllowance;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
@@ -36,6 +37,8 @@ pub struct PlanTaskSpecification {
     pub depends_on: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowance: Option<TaskExecutionAllowance>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -184,6 +187,9 @@ fn validate_tasks(tasks: &[PlanTaskSpecification]) -> Result<(), StoreError> {
         text(&task.repository, 1024, false)?;
         text(&task.source_ref, 256, false)?;
         text(&task.execution_limits, 2048, false)?;
+        if task.allowance.is_some_and(|limits| !limits.is_valid()) {
+            return Err(StoreError::InvalidInput("task_allowance"));
+        }
         items(&task.acceptance_criteria)?;
         items(&task.unresolved_inputs)?;
         if !ayni_orchestrator_events::task_execution::valid_source_paths(&task.source_paths) {
@@ -234,6 +240,38 @@ pub(crate) fn content_digest(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plan_digest_binds_explicit_limits_and_preserves_omitted_fields() -> Result<(), StoreError> {
+        let retained = br#"{"title":"Test","objective":"Change","scope":"One file","out_of_scope":"","constraints":[],"unresolved_questions":[],"tasks":[{"key":"a","objective":"Change","scope":"One file","out_of_scope":"","acceptance_criteria":[],"repository":"","source_ref":"","execution_limits":"","unresolved_inputs":[]}]}"#;
+        let mut plan: PlanContent =
+            serde_json::from_slice(retained).map_err(|_| StoreError::CorruptState)?;
+        assert_eq!(canonical_content(&plan)?, retained.as_slice());
+        let limits = TaskExecutionAllowance {
+            max_seconds: 600,
+            max_tokens: 8_000,
+        };
+        plan.tasks[0].allowance = Some(limits);
+        let digest = content_digest(&canonical_content(&plan)?);
+        assert_ne!(digest, content_digest(retained));
+        plan.tasks[0].allowance = Some(TaskExecutionAllowance {
+            max_tokens: 8_001,
+            ..limits
+        });
+        assert_ne!(digest, content_digest(&canonical_content(&plan)?));
+        for (max_seconds, max_tokens) in [(0, 1), (1, 0), (3_601, 1), (1, 200_001)] {
+            plan.tasks[0].allowance = Some(TaskExecutionAllowance {
+                max_seconds,
+                max_tokens,
+            });
+            assert!(matches!(
+                canonical_content(&plan),
+                Err(StoreError::InvalidInput("task_allowance"))
+            ));
+        }
+        Ok(())
+    }
+
     #[test]
     fn task_dependencies_reject_missing_duplicate_self_and_cyclic_edges() -> Result<(), StoreError>
     {

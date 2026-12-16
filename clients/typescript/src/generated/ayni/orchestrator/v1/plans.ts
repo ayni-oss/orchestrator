@@ -8,6 +8,321 @@
 import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf/wire";
 import { Timestamp } from "../../../google/protobuf/timestamp";
 
+/**
+ * A snapshot is an observation, never a permit. The matching command checks
+ * authority again. UNOBSERVED explicitly means no retained evidence.
+ */
+export enum RunStageState {
+  RUN_STAGE_STATE_UNSPECIFIED = 0,
+  RUN_STAGE_STATE_UNOBSERVED = 1,
+  RUN_STAGE_STATE_WAITING = 2,
+  RUN_STAGE_STATE_QUEUED = 3,
+  RUN_STAGE_STATE_RUNNING = 4,
+  RUN_STAGE_STATE_SUCCEEDED = 5,
+  RUN_STAGE_STATE_FAILED = 6,
+  RUN_STAGE_STATE_BLOCKED = 7,
+  RUN_STAGE_STATE_UNCERTAIN = 8,
+  RUN_STAGE_STATE_CANCELLING = 9,
+  RUN_STAGE_STATE_CANCELLED = 10,
+  RUN_STAGE_STATE_INTERRUPTED = 11,
+  UNRECOGNIZED = -1,
+}
+
+export function runStageStateFromJSON(object: any): RunStageState {
+  switch (object) {
+    case 0:
+    case "RUN_STAGE_STATE_UNSPECIFIED":
+      return RunStageState.RUN_STAGE_STATE_UNSPECIFIED;
+    case 1:
+    case "RUN_STAGE_STATE_UNOBSERVED":
+      return RunStageState.RUN_STAGE_STATE_UNOBSERVED;
+    case 2:
+    case "RUN_STAGE_STATE_WAITING":
+      return RunStageState.RUN_STAGE_STATE_WAITING;
+    case 3:
+    case "RUN_STAGE_STATE_QUEUED":
+      return RunStageState.RUN_STAGE_STATE_QUEUED;
+    case 4:
+    case "RUN_STAGE_STATE_RUNNING":
+      return RunStageState.RUN_STAGE_STATE_RUNNING;
+    case 5:
+    case "RUN_STAGE_STATE_SUCCEEDED":
+      return RunStageState.RUN_STAGE_STATE_SUCCEEDED;
+    case 6:
+    case "RUN_STAGE_STATE_FAILED":
+      return RunStageState.RUN_STAGE_STATE_FAILED;
+    case 7:
+    case "RUN_STAGE_STATE_BLOCKED":
+      return RunStageState.RUN_STAGE_STATE_BLOCKED;
+    case 8:
+    case "RUN_STAGE_STATE_UNCERTAIN":
+      return RunStageState.RUN_STAGE_STATE_UNCERTAIN;
+    case 9:
+    case "RUN_STAGE_STATE_CANCELLING":
+      return RunStageState.RUN_STAGE_STATE_CANCELLING;
+    case 10:
+    case "RUN_STAGE_STATE_CANCELLED":
+      return RunStageState.RUN_STAGE_STATE_CANCELLED;
+    case 11:
+    case "RUN_STAGE_STATE_INTERRUPTED":
+      return RunStageState.RUN_STAGE_STATE_INTERRUPTED;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return RunStageState.UNRECOGNIZED;
+  }
+}
+
+export function runStageStateToJSON(object: RunStageState): string {
+  switch (object) {
+    case RunStageState.RUN_STAGE_STATE_UNSPECIFIED:
+      return "RUN_STAGE_STATE_UNSPECIFIED";
+    case RunStageState.RUN_STAGE_STATE_UNOBSERVED:
+      return "RUN_STAGE_STATE_UNOBSERVED";
+    case RunStageState.RUN_STAGE_STATE_WAITING:
+      return "RUN_STAGE_STATE_WAITING";
+    case RunStageState.RUN_STAGE_STATE_QUEUED:
+      return "RUN_STAGE_STATE_QUEUED";
+    case RunStageState.RUN_STAGE_STATE_RUNNING:
+      return "RUN_STAGE_STATE_RUNNING";
+    case RunStageState.RUN_STAGE_STATE_SUCCEEDED:
+      return "RUN_STAGE_STATE_SUCCEEDED";
+    case RunStageState.RUN_STAGE_STATE_FAILED:
+      return "RUN_STAGE_STATE_FAILED";
+    case RunStageState.RUN_STAGE_STATE_BLOCKED:
+      return "RUN_STAGE_STATE_BLOCKED";
+    case RunStageState.RUN_STAGE_STATE_UNCERTAIN:
+      return "RUN_STAGE_STATE_UNCERTAIN";
+    case RunStageState.RUN_STAGE_STATE_CANCELLING:
+      return "RUN_STAGE_STATE_CANCELLING";
+    case RunStageState.RUN_STAGE_STATE_CANCELLED:
+      return "RUN_STAGE_STATE_CANCELLED";
+    case RunStageState.RUN_STAGE_STATE_INTERRUPTED:
+      return "RUN_STAGE_STATE_INTERRUPTED";
+    case RunStageState.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
+export enum TaskRunBlocker {
+  TASK_RUN_BLOCKER_UNSPECIFIED = 0,
+  TASK_RUN_BLOCKER_SOURCE = 1,
+  TASK_RUN_BLOCKER_LOCK = 2,
+  TASK_RUN_BLOCKER_RUNTIME = 3,
+  TASK_RUN_BLOCKER_ALLOWANCE = 4,
+  TASK_RUN_BLOCKER_UPSTREAM = 5,
+  TASK_RUN_BLOCKER_CONFIGURATION = 6,
+  TASK_RUN_BLOCKER_QUESTION = 7,
+  TASK_RUN_BLOCKER_PROVIDER_UNCERTAIN = 8,
+  TASK_RUN_BLOCKER_QUALITY = 9,
+  TASK_RUN_BLOCKER_PUBLICATION = 10,
+  TASK_RUN_BLOCKER_EMPTY_PATCH = 11,
+  TASK_RUN_BLOCKER_EXECUTION = 12,
+  TASK_RUN_BLOCKER_PREPARATION = 13,
+  UNRECOGNIZED = -1,
+}
+
+export function taskRunBlockerFromJSON(object: any): TaskRunBlocker {
+  switch (object) {
+    case 0:
+    case "TASK_RUN_BLOCKER_UNSPECIFIED":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_UNSPECIFIED;
+    case 1:
+    case "TASK_RUN_BLOCKER_SOURCE":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_SOURCE;
+    case 2:
+    case "TASK_RUN_BLOCKER_LOCK":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_LOCK;
+    case 3:
+    case "TASK_RUN_BLOCKER_RUNTIME":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_RUNTIME;
+    case 4:
+    case "TASK_RUN_BLOCKER_ALLOWANCE":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_ALLOWANCE;
+    case 5:
+    case "TASK_RUN_BLOCKER_UPSTREAM":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_UPSTREAM;
+    case 6:
+    case "TASK_RUN_BLOCKER_CONFIGURATION":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_CONFIGURATION;
+    case 7:
+    case "TASK_RUN_BLOCKER_QUESTION":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_QUESTION;
+    case 8:
+    case "TASK_RUN_BLOCKER_PROVIDER_UNCERTAIN":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_PROVIDER_UNCERTAIN;
+    case 9:
+    case "TASK_RUN_BLOCKER_QUALITY":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_QUALITY;
+    case 10:
+    case "TASK_RUN_BLOCKER_PUBLICATION":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_PUBLICATION;
+    case 11:
+    case "TASK_RUN_BLOCKER_EMPTY_PATCH":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_EMPTY_PATCH;
+    case 12:
+    case "TASK_RUN_BLOCKER_EXECUTION":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_EXECUTION;
+    case 13:
+    case "TASK_RUN_BLOCKER_PREPARATION":
+      return TaskRunBlocker.TASK_RUN_BLOCKER_PREPARATION;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return TaskRunBlocker.UNRECOGNIZED;
+  }
+}
+
+export function taskRunBlockerToJSON(object: TaskRunBlocker): string {
+  switch (object) {
+    case TaskRunBlocker.TASK_RUN_BLOCKER_UNSPECIFIED:
+      return "TASK_RUN_BLOCKER_UNSPECIFIED";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_SOURCE:
+      return "TASK_RUN_BLOCKER_SOURCE";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_LOCK:
+      return "TASK_RUN_BLOCKER_LOCK";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_RUNTIME:
+      return "TASK_RUN_BLOCKER_RUNTIME";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_ALLOWANCE:
+      return "TASK_RUN_BLOCKER_ALLOWANCE";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_UPSTREAM:
+      return "TASK_RUN_BLOCKER_UPSTREAM";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_CONFIGURATION:
+      return "TASK_RUN_BLOCKER_CONFIGURATION";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_QUESTION:
+      return "TASK_RUN_BLOCKER_QUESTION";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_PROVIDER_UNCERTAIN:
+      return "TASK_RUN_BLOCKER_PROVIDER_UNCERTAIN";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_QUALITY:
+      return "TASK_RUN_BLOCKER_QUALITY";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_PUBLICATION:
+      return "TASK_RUN_BLOCKER_PUBLICATION";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_EMPTY_PATCH:
+      return "TASK_RUN_BLOCKER_EMPTY_PATCH";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_EXECUTION:
+      return "TASK_RUN_BLOCKER_EXECUTION";
+    case TaskRunBlocker.TASK_RUN_BLOCKER_PREPARATION:
+      return "TASK_RUN_BLOCKER_PREPARATION";
+    case TaskRunBlocker.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
+export enum TaskRunAction {
+  TASK_RUN_ACTION_UNSPECIFIED = 0,
+  TASK_RUN_ACTION_REVIEW_RUN = 1,
+  TASK_RUN_ACTION_PREPARE_INPUTS = 2,
+  TASK_RUN_ACTION_START_PREPARED = 3,
+  TASK_RUN_ACTION_CANCEL_RUN = 4,
+  TASK_RUN_ACTION_ANSWER_QUESTION = 5,
+  TASK_RUN_ACTION_REVIEW_RECOVERY = 6,
+  TASK_RUN_ACTION_REVIEW_PUBLICATION = 7,
+  TASK_RUN_ACTION_CANCEL_PUBLICATION = 8,
+  TASK_RUN_ACTION_RECONCILE_PUBLICATION = 9,
+  TASK_RUN_ACTION_INSPECT_PULL_REQUEST = 10,
+  TASK_RUN_ACTION_RECONCILE_PROVIDER = 11,
+  TASK_RUN_ACTION_REVISE_PLAN = 12,
+  TASK_RUN_ACTION_RESUME_REVIEWED_START = 13,
+  UNRECOGNIZED = -1,
+}
+
+export function taskRunActionFromJSON(object: any): TaskRunAction {
+  switch (object) {
+    case 0:
+    case "TASK_RUN_ACTION_UNSPECIFIED":
+      return TaskRunAction.TASK_RUN_ACTION_UNSPECIFIED;
+    case 1:
+    case "TASK_RUN_ACTION_REVIEW_RUN":
+      return TaskRunAction.TASK_RUN_ACTION_REVIEW_RUN;
+    case 2:
+    case "TASK_RUN_ACTION_PREPARE_INPUTS":
+      return TaskRunAction.TASK_RUN_ACTION_PREPARE_INPUTS;
+    case 3:
+    case "TASK_RUN_ACTION_START_PREPARED":
+      return TaskRunAction.TASK_RUN_ACTION_START_PREPARED;
+    case 4:
+    case "TASK_RUN_ACTION_CANCEL_RUN":
+      return TaskRunAction.TASK_RUN_ACTION_CANCEL_RUN;
+    case 5:
+    case "TASK_RUN_ACTION_ANSWER_QUESTION":
+      return TaskRunAction.TASK_RUN_ACTION_ANSWER_QUESTION;
+    case 6:
+    case "TASK_RUN_ACTION_REVIEW_RECOVERY":
+      return TaskRunAction.TASK_RUN_ACTION_REVIEW_RECOVERY;
+    case 7:
+    case "TASK_RUN_ACTION_REVIEW_PUBLICATION":
+      return TaskRunAction.TASK_RUN_ACTION_REVIEW_PUBLICATION;
+    case 8:
+    case "TASK_RUN_ACTION_CANCEL_PUBLICATION":
+      return TaskRunAction.TASK_RUN_ACTION_CANCEL_PUBLICATION;
+    case 9:
+    case "TASK_RUN_ACTION_RECONCILE_PUBLICATION":
+      return TaskRunAction.TASK_RUN_ACTION_RECONCILE_PUBLICATION;
+    case 10:
+    case "TASK_RUN_ACTION_INSPECT_PULL_REQUEST":
+      return TaskRunAction.TASK_RUN_ACTION_INSPECT_PULL_REQUEST;
+    case 11:
+    case "TASK_RUN_ACTION_RECONCILE_PROVIDER":
+      return TaskRunAction.TASK_RUN_ACTION_RECONCILE_PROVIDER;
+    case 12:
+    case "TASK_RUN_ACTION_REVISE_PLAN":
+      return TaskRunAction.TASK_RUN_ACTION_REVISE_PLAN;
+    case 13:
+    case "TASK_RUN_ACTION_RESUME_REVIEWED_START":
+      return TaskRunAction.TASK_RUN_ACTION_RESUME_REVIEWED_START;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return TaskRunAction.UNRECOGNIZED;
+  }
+}
+
+export function taskRunActionToJSON(object: TaskRunAction): string {
+  switch (object) {
+    case TaskRunAction.TASK_RUN_ACTION_UNSPECIFIED:
+      return "TASK_RUN_ACTION_UNSPECIFIED";
+    case TaskRunAction.TASK_RUN_ACTION_REVIEW_RUN:
+      return "TASK_RUN_ACTION_REVIEW_RUN";
+    case TaskRunAction.TASK_RUN_ACTION_PREPARE_INPUTS:
+      return "TASK_RUN_ACTION_PREPARE_INPUTS";
+    case TaskRunAction.TASK_RUN_ACTION_START_PREPARED:
+      return "TASK_RUN_ACTION_START_PREPARED";
+    case TaskRunAction.TASK_RUN_ACTION_CANCEL_RUN:
+      return "TASK_RUN_ACTION_CANCEL_RUN";
+    case TaskRunAction.TASK_RUN_ACTION_ANSWER_QUESTION:
+      return "TASK_RUN_ACTION_ANSWER_QUESTION";
+    case TaskRunAction.TASK_RUN_ACTION_REVIEW_RECOVERY:
+      return "TASK_RUN_ACTION_REVIEW_RECOVERY";
+    case TaskRunAction.TASK_RUN_ACTION_REVIEW_PUBLICATION:
+      return "TASK_RUN_ACTION_REVIEW_PUBLICATION";
+    case TaskRunAction.TASK_RUN_ACTION_CANCEL_PUBLICATION:
+      return "TASK_RUN_ACTION_CANCEL_PUBLICATION";
+    case TaskRunAction.TASK_RUN_ACTION_RECONCILE_PUBLICATION:
+      return "TASK_RUN_ACTION_RECONCILE_PUBLICATION";
+    case TaskRunAction.TASK_RUN_ACTION_INSPECT_PULL_REQUEST:
+      return "TASK_RUN_ACTION_INSPECT_PULL_REQUEST";
+    case TaskRunAction.TASK_RUN_ACTION_RECONCILE_PROVIDER:
+      return "TASK_RUN_ACTION_RECONCILE_PROVIDER";
+    case TaskRunAction.TASK_RUN_ACTION_REVISE_PLAN:
+      return "TASK_RUN_ACTION_REVISE_PLAN";
+    case TaskRunAction.TASK_RUN_ACTION_RESUME_REVIEWED_START:
+      return "TASK_RUN_ACTION_RESUME_REVIEWED_START";
+    case TaskRunAction.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
+/** Both limits are required when supplied. Approval still does not start work. */
+export interface TaskExecutionAllowance {
+  /** 1 through 3600. */
+  maxSeconds: number;
+  /** 1 through 200000. */
+  maxTokens: number;
+}
+
 /** Declared inputs are not verified repository evidence or execution permission. */
 export interface PlanTaskSpecification {
   key: string;
@@ -17,12 +332,18 @@ export interface PlanTaskSpecification {
   acceptanceCriteria: string[];
   repository: string;
   sourceRef: string;
+  /** Descriptive constraints, never parsed as budgets. */
   executionLimits: string;
   unresolvedInputs: string[];
   /** Keys in this exact reviewed task set; the graph must be acyclic. */
   dependsOn: string[];
   /** Exact reviewed read/write files; empty retains bounded full-tree execution. */
   sourcePaths: string[];
+  /**
+   * Binds the initial attempt. If absent, ReviewTaskRun uses 1200 seconds
+   * and 10240 tokens. Direct preparation still requires explicit limits.
+   */
+  allowance?: TaskExecutionAllowance | undefined;
 }
 
 export interface PlanContent {
@@ -718,6 +1039,173 @@ export interface TaskExecutionTiming {
   observedAt?: Date | undefined;
 }
 
+export interface TaskRunSnapshot {
+  taskId: string;
+  taskKey: string;
+  /** Empty until successful preparation. Follow parent links for older attempts. */
+  attemptId: string;
+  parentAttemptId: string;
+  execution: RunStageState;
+  quality: RunStageState;
+  acceptance: RunStageState;
+  cleanup: RunStageState;
+  publication: RunStageState;
+  blockers: TaskRunBlocker[];
+  actions: TaskRunAction[];
+  maxSeconds: number;
+  maxTokens: number;
+  /** Absent when usage was never confirmed, including uncertain provider calls. */
+  tokensUsed?: string | undefined;
+  upstreamSelections: TaskUpstreamSelection[];
+  publicationId: string;
+  commitSha: string;
+  prUrl: string;
+  /** Resolve outstanding decisions through ListTaskRecovery for this attempt. */
+  unansweredQuestions: string;
+  recoveryProposals: string;
+  patchDigest: string;
+  qualityDigest: string;
+  /** Only for a reviewed preparation interrupted before dispatch. Retry exactly. */
+  pendingReviewedStart?:
+    | StartReviewedTaskRequest
+    | undefined;
+  /** Absent before claim. Derive time remaining from the absolute deadline. */
+  deadlineUnixSeconds?: string | undefined;
+}
+
+export interface PlanRunSnapshot {
+  workspaceId: string;
+  projectId: string;
+  conversationId: string;
+  planId: string;
+  versionId: string;
+  approvalId: string;
+  conversationRevision: string;
+  /** Resume WatchConversation here. Read a fresh snapshot after expiry. */
+  resumeCursor: string;
+  /** Empty before approval, otherwise in reviewed order (at most 32). */
+  tasks: TaskRunSnapshot[];
+  title: string;
+}
+
+export interface GetPlanRunRequest {
+  workspaceId: string;
+  projectId: string;
+  conversationId: string;
+  planId: string;
+}
+
+export interface GetPlanRunResponse {
+  run?: PlanRunSnapshot | undefined;
+}
+
+export interface GetProjectExecutionSnapshotRequest {
+  workspaceId: string;
+  projectId: string;
+  /** Opaque, scoped continuation. Restart from page one on snapshot expiry. */
+  pageToken: string;
+  /** Defaults to 4, maximum 8. */
+  limit: number;
+}
+
+export interface GetProjectExecutionSnapshotResponse {
+  runs: PlanRunSnapshot[];
+  nextPageToken: string;
+}
+
+function createBaseTaskExecutionAllowance(): TaskExecutionAllowance {
+  return { maxSeconds: 0, maxTokens: 0 };
+}
+
+export const TaskExecutionAllowance: MessageFns<TaskExecutionAllowance> = {
+  encode(message: TaskExecutionAllowance, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.maxSeconds !== 0) {
+      writer.uint32(8).uint32(message.maxSeconds);
+    }
+    if (message.maxTokens !== 0) {
+      writer.uint32(16).uint32(message.maxTokens);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): TaskExecutionAllowance {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseTaskExecutionAllowance();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.maxSeconds = reader.uint32();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.maxTokens = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): TaskExecutionAllowance {
+    return {
+      maxSeconds: isSet(object.maxSeconds)
+        ? globalThis.Number(object.maxSeconds)
+        : isSet(object.max_seconds)
+        ? globalThis.Number(object.max_seconds)
+        : 0,
+      maxTokens: isSet(object.maxTokens)
+        ? globalThis.Number(object.maxTokens)
+        : isSet(object.max_tokens)
+        ? globalThis.Number(object.max_tokens)
+        : 0,
+    };
+  },
+
+  toJSON(message: TaskExecutionAllowance): unknown {
+    const obj: any = {};
+    if (message.maxSeconds !== 0) {
+      obj.maxSeconds = Math.round(message.maxSeconds);
+    }
+    if (message.maxTokens !== 0) {
+      obj.maxTokens = Math.round(message.maxTokens);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<TaskExecutionAllowance>): TaskExecutionAllowance {
+    return TaskExecutionAllowance.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<TaskExecutionAllowance>): TaskExecutionAllowance {
+    const message = createBaseTaskExecutionAllowance();
+    message.maxSeconds = object.maxSeconds ?? 0;
+    message.maxTokens = object.maxTokens ?? 0;
+    return message;
+  },
+};
+
 function createBasePlanTaskSpecification(): PlanTaskSpecification {
   return {
     key: "",
@@ -731,6 +1219,7 @@ function createBasePlanTaskSpecification(): PlanTaskSpecification {
     unresolvedInputs: [],
     dependsOn: [],
     sourcePaths: [],
+    allowance: undefined,
   };
 }
 
@@ -768,6 +1257,9 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
     }
     for (const v of message.sourcePaths) {
       writer.uint32(90).string(v!);
+    }
+    if (message.allowance !== undefined) {
+      TaskExecutionAllowance.encode(message.allowance, writer.uint32(98).fork()).join();
     }
     return writer;
   },
@@ -873,6 +1365,14 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
             message.sourcePaths.push(reader.string());
             continue;
           }
+          case 12: {
+            if (tag !== 98) {
+              break;
+            }
+
+            message.allowance = TaskExecutionAllowance.decode(reader, reader.uint32());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -926,6 +1426,7 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
         : globalThis.Array.isArray(object?.source_paths)
         ? object.source_paths.map((e: any) => globalThis.String(e))
         : [],
+      allowance: isSet(object.allowance) ? TaskExecutionAllowance.fromJSON(object.allowance) : undefined,
     };
   },
 
@@ -964,6 +1465,9 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
     if (message.sourcePaths?.length) {
       obj.sourcePaths = message.sourcePaths;
     }
+    if (message.allowance !== undefined) {
+      obj.allowance = TaskExecutionAllowance.toJSON(message.allowance);
+    }
     return obj;
   },
 
@@ -983,6 +1487,9 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
     message.unresolvedInputs = object.unresolvedInputs?.map((e) => e) || [];
     message.dependsOn = object.dependsOn?.map((e) => e) || [];
     message.sourcePaths = object.sourcePaths?.map((e) => e) || [];
+    message.allowance = (object.allowance !== undefined && object.allowance !== null)
+      ? TaskExecutionAllowance.fromPartial(object.allowance)
+      : undefined;
     return message;
   },
 };
@@ -12816,6 +13323,1244 @@ export const TaskExecutionTiming: MessageFns<TaskExecutionTiming> = {
     message.publicationClaimAcceptedAt = object.publicationClaimAcceptedAt ?? undefined;
     message.publicationResultAcceptedAt = object.publicationResultAcceptedAt ?? undefined;
     message.observedAt = object.observedAt ?? undefined;
+    return message;
+  },
+};
+
+function createBaseTaskRunSnapshot(): TaskRunSnapshot {
+  return {
+    taskId: "",
+    taskKey: "",
+    attemptId: "",
+    parentAttemptId: "",
+    execution: 0,
+    quality: 0,
+    acceptance: 0,
+    cleanup: 0,
+    publication: 0,
+    blockers: [],
+    actions: [],
+    maxSeconds: 0,
+    maxTokens: 0,
+    tokensUsed: undefined,
+    upstreamSelections: [],
+    publicationId: "",
+    commitSha: "",
+    prUrl: "",
+    unansweredQuestions: "0",
+    recoveryProposals: "0",
+    patchDigest: "",
+    qualityDigest: "",
+    pendingReviewedStart: undefined,
+    deadlineUnixSeconds: undefined,
+  };
+}
+
+export const TaskRunSnapshot: MessageFns<TaskRunSnapshot> = {
+  encode(message: TaskRunSnapshot, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.taskId !== "") {
+      writer.uint32(10).string(message.taskId);
+    }
+    if (message.taskKey !== "") {
+      writer.uint32(18).string(message.taskKey);
+    }
+    if (message.attemptId !== "") {
+      writer.uint32(26).string(message.attemptId);
+    }
+    if (message.parentAttemptId !== "") {
+      writer.uint32(34).string(message.parentAttemptId);
+    }
+    if (message.execution !== 0) {
+      writer.uint32(40).int32(message.execution);
+    }
+    if (message.quality !== 0) {
+      writer.uint32(48).int32(message.quality);
+    }
+    if (message.acceptance !== 0) {
+      writer.uint32(56).int32(message.acceptance);
+    }
+    if (message.cleanup !== 0) {
+      writer.uint32(64).int32(message.cleanup);
+    }
+    if (message.publication !== 0) {
+      writer.uint32(72).int32(message.publication);
+    }
+    writer.uint32(82).fork();
+    for (const v of message.blockers) {
+      writer.int32(v);
+    }
+    writer.join();
+    writer.uint32(90).fork();
+    for (const v of message.actions) {
+      writer.int32(v);
+    }
+    writer.join();
+    if (message.maxSeconds !== 0) {
+      writer.uint32(96).uint32(message.maxSeconds);
+    }
+    if (message.maxTokens !== 0) {
+      writer.uint32(104).uint32(message.maxTokens);
+    }
+    if (message.tokensUsed !== undefined) {
+      writer.uint32(112).uint64(message.tokensUsed);
+    }
+    for (const v of message.upstreamSelections) {
+      TaskUpstreamSelection.encode(v!, writer.uint32(122).fork()).join();
+    }
+    if (message.publicationId !== "") {
+      writer.uint32(130).string(message.publicationId);
+    }
+    if (message.commitSha !== "") {
+      writer.uint32(138).string(message.commitSha);
+    }
+    if (message.prUrl !== "") {
+      writer.uint32(146).string(message.prUrl);
+    }
+    if (message.unansweredQuestions !== "0") {
+      writer.uint32(152).uint64(message.unansweredQuestions);
+    }
+    if (message.recoveryProposals !== "0") {
+      writer.uint32(160).uint64(message.recoveryProposals);
+    }
+    if (message.patchDigest !== "") {
+      writer.uint32(170).string(message.patchDigest);
+    }
+    if (message.qualityDigest !== "") {
+      writer.uint32(178).string(message.qualityDigest);
+    }
+    if (message.pendingReviewedStart !== undefined) {
+      StartReviewedTaskRequest.encode(message.pendingReviewedStart, writer.uint32(186).fork()).join();
+    }
+    if (message.deadlineUnixSeconds !== undefined) {
+      writer.uint32(192).int64(message.deadlineUnixSeconds);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): TaskRunSnapshot {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseTaskRunSnapshot();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.taskId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.taskKey = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.attemptId = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.parentAttemptId = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.execution = reader.int32() as any;
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.quality = reader.int32() as any;
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.acceptance = reader.int32() as any;
+            continue;
+          }
+          case 8: {
+            if (tag !== 64) {
+              break;
+            }
+
+            message.cleanup = reader.int32() as any;
+            continue;
+          }
+          case 9: {
+            if (tag !== 72) {
+              break;
+            }
+
+            message.publication = reader.int32() as any;
+            continue;
+          }
+          case 10: {
+            if (tag === 80) {
+              message.blockers.push(reader.int32() as any);
+
+              continue;
+            }
+
+            if (tag === 82) {
+              const end2 = reader.uint32() + reader.pos;
+              while (reader.pos < end2) {
+                message.blockers.push(reader.int32() as any);
+              }
+
+              continue;
+            }
+
+            break;
+          }
+          case 11: {
+            if (tag === 88) {
+              message.actions.push(reader.int32() as any);
+
+              continue;
+            }
+
+            if (tag === 90) {
+              const end2 = reader.uint32() + reader.pos;
+              while (reader.pos < end2) {
+                message.actions.push(reader.int32() as any);
+              }
+
+              continue;
+            }
+
+            break;
+          }
+          case 12: {
+            if (tag !== 96) {
+              break;
+            }
+
+            message.maxSeconds = reader.uint32();
+            continue;
+          }
+          case 13: {
+            if (tag !== 104) {
+              break;
+            }
+
+            message.maxTokens = reader.uint32();
+            continue;
+          }
+          case 14: {
+            if (tag !== 112) {
+              break;
+            }
+
+            message.tokensUsed = reader.uint64().toString();
+            continue;
+          }
+          case 15: {
+            if (tag !== 122) {
+              break;
+            }
+
+            message.upstreamSelections.push(TaskUpstreamSelection.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 16: {
+            if (tag !== 130) {
+              break;
+            }
+
+            message.publicationId = reader.string();
+            continue;
+          }
+          case 17: {
+            if (tag !== 138) {
+              break;
+            }
+
+            message.commitSha = reader.string();
+            continue;
+          }
+          case 18: {
+            if (tag !== 146) {
+              break;
+            }
+
+            message.prUrl = reader.string();
+            continue;
+          }
+          case 19: {
+            if (tag !== 152) {
+              break;
+            }
+
+            message.unansweredQuestions = reader.uint64().toString();
+            continue;
+          }
+          case 20: {
+            if (tag !== 160) {
+              break;
+            }
+
+            message.recoveryProposals = reader.uint64().toString();
+            continue;
+          }
+          case 21: {
+            if (tag !== 170) {
+              break;
+            }
+
+            message.patchDigest = reader.string();
+            continue;
+          }
+          case 22: {
+            if (tag !== 178) {
+              break;
+            }
+
+            message.qualityDigest = reader.string();
+            continue;
+          }
+          case 23: {
+            if (tag !== 186) {
+              break;
+            }
+
+            message.pendingReviewedStart = StartReviewedTaskRequest.decode(reader, reader.uint32());
+            continue;
+          }
+          case 24: {
+            if (tag !== 192) {
+              break;
+            }
+
+            message.deadlineUnixSeconds = reader.int64().toString();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): TaskRunSnapshot {
+    return {
+      taskId: isSet(object.taskId)
+        ? globalThis.String(object.taskId)
+        : isSet(object.task_id)
+        ? globalThis.String(object.task_id)
+        : "",
+      taskKey: isSet(object.taskKey)
+        ? globalThis.String(object.taskKey)
+        : isSet(object.task_key)
+        ? globalThis.String(object.task_key)
+        : "",
+      attemptId: isSet(object.attemptId)
+        ? globalThis.String(object.attemptId)
+        : isSet(object.attempt_id)
+        ? globalThis.String(object.attempt_id)
+        : "",
+      parentAttemptId: isSet(object.parentAttemptId)
+        ? globalThis.String(object.parentAttemptId)
+        : isSet(object.parent_attempt_id)
+        ? globalThis.String(object.parent_attempt_id)
+        : "",
+      execution: isSet(object.execution) ? runStageStateFromJSON(object.execution) : 0,
+      quality: isSet(object.quality) ? runStageStateFromJSON(object.quality) : 0,
+      acceptance: isSet(object.acceptance) ? runStageStateFromJSON(object.acceptance) : 0,
+      cleanup: isSet(object.cleanup) ? runStageStateFromJSON(object.cleanup) : 0,
+      publication: isSet(object.publication) ? runStageStateFromJSON(object.publication) : 0,
+      blockers: globalThis.Array.isArray(object?.blockers)
+        ? object.blockers.map((e: any) => taskRunBlockerFromJSON(e))
+        : [],
+      actions: globalThis.Array.isArray(object?.actions)
+        ? object.actions.map((e: any) => taskRunActionFromJSON(e))
+        : [],
+      maxSeconds: isSet(object.maxSeconds)
+        ? globalThis.Number(object.maxSeconds)
+        : isSet(object.max_seconds)
+        ? globalThis.Number(object.max_seconds)
+        : 0,
+      maxTokens: isSet(object.maxTokens)
+        ? globalThis.Number(object.maxTokens)
+        : isSet(object.max_tokens)
+        ? globalThis.Number(object.max_tokens)
+        : 0,
+      tokensUsed: isSet(object.tokensUsed)
+        ? globalThis.String(object.tokensUsed)
+        : isSet(object.tokens_used)
+        ? globalThis.String(object.tokens_used)
+        : undefined,
+      upstreamSelections: globalThis.Array.isArray(object?.upstreamSelections)
+        ? object.upstreamSelections.map((e: any) => TaskUpstreamSelection.fromJSON(e))
+        : globalThis.Array.isArray(object?.upstream_selections)
+        ? object.upstream_selections.map((e: any) => TaskUpstreamSelection.fromJSON(e))
+        : [],
+      publicationId: isSet(object.publicationId)
+        ? globalThis.String(object.publicationId)
+        : isSet(object.publication_id)
+        ? globalThis.String(object.publication_id)
+        : "",
+      commitSha: isSet(object.commitSha)
+        ? globalThis.String(object.commitSha)
+        : isSet(object.commit_sha)
+        ? globalThis.String(object.commit_sha)
+        : "",
+      prUrl: isSet(object.prUrl)
+        ? globalThis.String(object.prUrl)
+        : isSet(object.pr_url)
+        ? globalThis.String(object.pr_url)
+        : "",
+      unansweredQuestions: isSet(object.unansweredQuestions)
+        ? globalThis.String(object.unansweredQuestions)
+        : isSet(object.unanswered_questions)
+        ? globalThis.String(object.unanswered_questions)
+        : "0",
+      recoveryProposals: isSet(object.recoveryProposals)
+        ? globalThis.String(object.recoveryProposals)
+        : isSet(object.recovery_proposals)
+        ? globalThis.String(object.recovery_proposals)
+        : "0",
+      patchDigest: isSet(object.patchDigest)
+        ? globalThis.String(object.patchDigest)
+        : isSet(object.patch_digest)
+        ? globalThis.String(object.patch_digest)
+        : "",
+      qualityDigest: isSet(object.qualityDigest)
+        ? globalThis.String(object.qualityDigest)
+        : isSet(object.quality_digest)
+        ? globalThis.String(object.quality_digest)
+        : "",
+      pendingReviewedStart: isSet(object.pendingReviewedStart)
+        ? StartReviewedTaskRequest.fromJSON(object.pendingReviewedStart)
+        : isSet(object.pending_reviewed_start)
+        ? StartReviewedTaskRequest.fromJSON(object.pending_reviewed_start)
+        : undefined,
+      deadlineUnixSeconds: isSet(object.deadlineUnixSeconds)
+        ? globalThis.String(object.deadlineUnixSeconds)
+        : isSet(object.deadline_unix_seconds)
+        ? globalThis.String(object.deadline_unix_seconds)
+        : undefined,
+    };
+  },
+
+  toJSON(message: TaskRunSnapshot): unknown {
+    const obj: any = {};
+    if (message.taskId !== "") {
+      obj.taskId = message.taskId;
+    }
+    if (message.taskKey !== "") {
+      obj.taskKey = message.taskKey;
+    }
+    if (message.attemptId !== "") {
+      obj.attemptId = message.attemptId;
+    }
+    if (message.parentAttemptId !== "") {
+      obj.parentAttemptId = message.parentAttemptId;
+    }
+    if (message.execution !== 0) {
+      obj.execution = runStageStateToJSON(message.execution);
+    }
+    if (message.quality !== 0) {
+      obj.quality = runStageStateToJSON(message.quality);
+    }
+    if (message.acceptance !== 0) {
+      obj.acceptance = runStageStateToJSON(message.acceptance);
+    }
+    if (message.cleanup !== 0) {
+      obj.cleanup = runStageStateToJSON(message.cleanup);
+    }
+    if (message.publication !== 0) {
+      obj.publication = runStageStateToJSON(message.publication);
+    }
+    if (message.blockers?.length) {
+      obj.blockers = message.blockers.map((e) => taskRunBlockerToJSON(e));
+    }
+    if (message.actions?.length) {
+      obj.actions = message.actions.map((e) => taskRunActionToJSON(e));
+    }
+    if (message.maxSeconds !== 0) {
+      obj.maxSeconds = Math.round(message.maxSeconds);
+    }
+    if (message.maxTokens !== 0) {
+      obj.maxTokens = Math.round(message.maxTokens);
+    }
+    if (message.tokensUsed !== undefined) {
+      obj.tokensUsed = message.tokensUsed;
+    }
+    if (message.upstreamSelections?.length) {
+      obj.upstreamSelections = message.upstreamSelections.map((e) => TaskUpstreamSelection.toJSON(e));
+    }
+    if (message.publicationId !== "") {
+      obj.publicationId = message.publicationId;
+    }
+    if (message.commitSha !== "") {
+      obj.commitSha = message.commitSha;
+    }
+    if (message.prUrl !== "") {
+      obj.prUrl = message.prUrl;
+    }
+    if (message.unansweredQuestions !== "0") {
+      obj.unansweredQuestions = message.unansweredQuestions;
+    }
+    if (message.recoveryProposals !== "0") {
+      obj.recoveryProposals = message.recoveryProposals;
+    }
+    if (message.patchDigest !== "") {
+      obj.patchDigest = message.patchDigest;
+    }
+    if (message.qualityDigest !== "") {
+      obj.qualityDigest = message.qualityDigest;
+    }
+    if (message.pendingReviewedStart !== undefined) {
+      obj.pendingReviewedStart = StartReviewedTaskRequest.toJSON(message.pendingReviewedStart);
+    }
+    if (message.deadlineUnixSeconds !== undefined) {
+      obj.deadlineUnixSeconds = message.deadlineUnixSeconds;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<TaskRunSnapshot>): TaskRunSnapshot {
+    return TaskRunSnapshot.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<TaskRunSnapshot>): TaskRunSnapshot {
+    const message = createBaseTaskRunSnapshot();
+    message.taskId = object.taskId ?? "";
+    message.taskKey = object.taskKey ?? "";
+    message.attemptId = object.attemptId ?? "";
+    message.parentAttemptId = object.parentAttemptId ?? "";
+    message.execution = object.execution ?? 0;
+    message.quality = object.quality ?? 0;
+    message.acceptance = object.acceptance ?? 0;
+    message.cleanup = object.cleanup ?? 0;
+    message.publication = object.publication ?? 0;
+    message.blockers = object.blockers?.map((e) => e) || [];
+    message.actions = object.actions?.map((e) => e) || [];
+    message.maxSeconds = object.maxSeconds ?? 0;
+    message.maxTokens = object.maxTokens ?? 0;
+    message.tokensUsed = object.tokensUsed ?? undefined;
+    message.upstreamSelections = object.upstreamSelections?.map((e) => TaskUpstreamSelection.fromPartial(e)) || [];
+    message.publicationId = object.publicationId ?? "";
+    message.commitSha = object.commitSha ?? "";
+    message.prUrl = object.prUrl ?? "";
+    message.unansweredQuestions = object.unansweredQuestions ?? "0";
+    message.recoveryProposals = object.recoveryProposals ?? "0";
+    message.patchDigest = object.patchDigest ?? "";
+    message.qualityDigest = object.qualityDigest ?? "";
+    message.pendingReviewedStart = (object.pendingReviewedStart !== undefined && object.pendingReviewedStart !== null)
+      ? StartReviewedTaskRequest.fromPartial(object.pendingReviewedStart)
+      : undefined;
+    message.deadlineUnixSeconds = object.deadlineUnixSeconds ?? undefined;
+    return message;
+  },
+};
+
+function createBasePlanRunSnapshot(): PlanRunSnapshot {
+  return {
+    workspaceId: "",
+    projectId: "",
+    conversationId: "",
+    planId: "",
+    versionId: "",
+    approvalId: "",
+    conversationRevision: "0",
+    resumeCursor: "",
+    tasks: [],
+    title: "",
+  };
+}
+
+export const PlanRunSnapshot: MessageFns<PlanRunSnapshot> = {
+  encode(message: PlanRunSnapshot, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.workspaceId !== "") {
+      writer.uint32(10).string(message.workspaceId);
+    }
+    if (message.projectId !== "") {
+      writer.uint32(18).string(message.projectId);
+    }
+    if (message.conversationId !== "") {
+      writer.uint32(26).string(message.conversationId);
+    }
+    if (message.planId !== "") {
+      writer.uint32(34).string(message.planId);
+    }
+    if (message.versionId !== "") {
+      writer.uint32(42).string(message.versionId);
+    }
+    if (message.approvalId !== "") {
+      writer.uint32(50).string(message.approvalId);
+    }
+    if (message.conversationRevision !== "0") {
+      writer.uint32(56).uint64(message.conversationRevision);
+    }
+    if (message.resumeCursor !== "") {
+      writer.uint32(66).string(message.resumeCursor);
+    }
+    for (const v of message.tasks) {
+      TaskRunSnapshot.encode(v!, writer.uint32(74).fork()).join();
+    }
+    if (message.title !== "") {
+      writer.uint32(82).string(message.title);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): PlanRunSnapshot {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBasePlanRunSnapshot();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.workspaceId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.projectId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.conversationId = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.planId = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.versionId = reader.string();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.approvalId = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.conversationRevision = reader.uint64().toString();
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.resumeCursor = reader.string();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.tasks.push(TaskRunSnapshot.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.title = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): PlanRunSnapshot {
+    return {
+      workspaceId: isSet(object.workspaceId)
+        ? globalThis.String(object.workspaceId)
+        : isSet(object.workspace_id)
+        ? globalThis.String(object.workspace_id)
+        : "",
+      projectId: isSet(object.projectId)
+        ? globalThis.String(object.projectId)
+        : isSet(object.project_id)
+        ? globalThis.String(object.project_id)
+        : "",
+      conversationId: isSet(object.conversationId)
+        ? globalThis.String(object.conversationId)
+        : isSet(object.conversation_id)
+        ? globalThis.String(object.conversation_id)
+        : "",
+      planId: isSet(object.planId)
+        ? globalThis.String(object.planId)
+        : isSet(object.plan_id)
+        ? globalThis.String(object.plan_id)
+        : "",
+      versionId: isSet(object.versionId)
+        ? globalThis.String(object.versionId)
+        : isSet(object.version_id)
+        ? globalThis.String(object.version_id)
+        : "",
+      approvalId: isSet(object.approvalId)
+        ? globalThis.String(object.approvalId)
+        : isSet(object.approval_id)
+        ? globalThis.String(object.approval_id)
+        : "",
+      conversationRevision: isSet(object.conversationRevision)
+        ? globalThis.String(object.conversationRevision)
+        : isSet(object.conversation_revision)
+        ? globalThis.String(object.conversation_revision)
+        : "0",
+      resumeCursor: isSet(object.resumeCursor)
+        ? globalThis.String(object.resumeCursor)
+        : isSet(object.resume_cursor)
+        ? globalThis.String(object.resume_cursor)
+        : "",
+      tasks: globalThis.Array.isArray(object?.tasks)
+        ? object.tasks.map((e: any) => TaskRunSnapshot.fromJSON(e))
+        : [],
+      title: isSet(object.title) ? globalThis.String(object.title) : "",
+    };
+  },
+
+  toJSON(message: PlanRunSnapshot): unknown {
+    const obj: any = {};
+    if (message.workspaceId !== "") {
+      obj.workspaceId = message.workspaceId;
+    }
+    if (message.projectId !== "") {
+      obj.projectId = message.projectId;
+    }
+    if (message.conversationId !== "") {
+      obj.conversationId = message.conversationId;
+    }
+    if (message.planId !== "") {
+      obj.planId = message.planId;
+    }
+    if (message.versionId !== "") {
+      obj.versionId = message.versionId;
+    }
+    if (message.approvalId !== "") {
+      obj.approvalId = message.approvalId;
+    }
+    if (message.conversationRevision !== "0") {
+      obj.conversationRevision = message.conversationRevision;
+    }
+    if (message.resumeCursor !== "") {
+      obj.resumeCursor = message.resumeCursor;
+    }
+    if (message.tasks?.length) {
+      obj.tasks = message.tasks.map((e) => TaskRunSnapshot.toJSON(e));
+    }
+    if (message.title !== "") {
+      obj.title = message.title;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<PlanRunSnapshot>): PlanRunSnapshot {
+    return PlanRunSnapshot.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<PlanRunSnapshot>): PlanRunSnapshot {
+    const message = createBasePlanRunSnapshot();
+    message.workspaceId = object.workspaceId ?? "";
+    message.projectId = object.projectId ?? "";
+    message.conversationId = object.conversationId ?? "";
+    message.planId = object.planId ?? "";
+    message.versionId = object.versionId ?? "";
+    message.approvalId = object.approvalId ?? "";
+    message.conversationRevision = object.conversationRevision ?? "0";
+    message.resumeCursor = object.resumeCursor ?? "";
+    message.tasks = object.tasks?.map((e) => TaskRunSnapshot.fromPartial(e)) || [];
+    message.title = object.title ?? "";
+    return message;
+  },
+};
+
+function createBaseGetPlanRunRequest(): GetPlanRunRequest {
+  return { workspaceId: "", projectId: "", conversationId: "", planId: "" };
+}
+
+export const GetPlanRunRequest: MessageFns<GetPlanRunRequest> = {
+  encode(message: GetPlanRunRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.workspaceId !== "") {
+      writer.uint32(10).string(message.workspaceId);
+    }
+    if (message.projectId !== "") {
+      writer.uint32(18).string(message.projectId);
+    }
+    if (message.conversationId !== "") {
+      writer.uint32(26).string(message.conversationId);
+    }
+    if (message.planId !== "") {
+      writer.uint32(34).string(message.planId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetPlanRunRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetPlanRunRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.workspaceId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.projectId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.conversationId = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.planId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetPlanRunRequest {
+    return {
+      workspaceId: isSet(object.workspaceId)
+        ? globalThis.String(object.workspaceId)
+        : isSet(object.workspace_id)
+        ? globalThis.String(object.workspace_id)
+        : "",
+      projectId: isSet(object.projectId)
+        ? globalThis.String(object.projectId)
+        : isSet(object.project_id)
+        ? globalThis.String(object.project_id)
+        : "",
+      conversationId: isSet(object.conversationId)
+        ? globalThis.String(object.conversationId)
+        : isSet(object.conversation_id)
+        ? globalThis.String(object.conversation_id)
+        : "",
+      planId: isSet(object.planId)
+        ? globalThis.String(object.planId)
+        : isSet(object.plan_id)
+        ? globalThis.String(object.plan_id)
+        : "",
+    };
+  },
+
+  toJSON(message: GetPlanRunRequest): unknown {
+    const obj: any = {};
+    if (message.workspaceId !== "") {
+      obj.workspaceId = message.workspaceId;
+    }
+    if (message.projectId !== "") {
+      obj.projectId = message.projectId;
+    }
+    if (message.conversationId !== "") {
+      obj.conversationId = message.conversationId;
+    }
+    if (message.planId !== "") {
+      obj.planId = message.planId;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<GetPlanRunRequest>): GetPlanRunRequest {
+    return GetPlanRunRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<GetPlanRunRequest>): GetPlanRunRequest {
+    const message = createBaseGetPlanRunRequest();
+    message.workspaceId = object.workspaceId ?? "";
+    message.projectId = object.projectId ?? "";
+    message.conversationId = object.conversationId ?? "";
+    message.planId = object.planId ?? "";
+    return message;
+  },
+};
+
+function createBaseGetPlanRunResponse(): GetPlanRunResponse {
+  return { run: undefined };
+}
+
+export const GetPlanRunResponse: MessageFns<GetPlanRunResponse> = {
+  encode(message: GetPlanRunResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.run !== undefined) {
+      PlanRunSnapshot.encode(message.run, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetPlanRunResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetPlanRunResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.run = PlanRunSnapshot.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetPlanRunResponse {
+    return { run: isSet(object.run) ? PlanRunSnapshot.fromJSON(object.run) : undefined };
+  },
+
+  toJSON(message: GetPlanRunResponse): unknown {
+    const obj: any = {};
+    if (message.run !== undefined) {
+      obj.run = PlanRunSnapshot.toJSON(message.run);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<GetPlanRunResponse>): GetPlanRunResponse {
+    return GetPlanRunResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<GetPlanRunResponse>): GetPlanRunResponse {
+    const message = createBaseGetPlanRunResponse();
+    message.run = (object.run !== undefined && object.run !== null)
+      ? PlanRunSnapshot.fromPartial(object.run)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseGetProjectExecutionSnapshotRequest(): GetProjectExecutionSnapshotRequest {
+  return { workspaceId: "", projectId: "", pageToken: "", limit: 0 };
+}
+
+export const GetProjectExecutionSnapshotRequest: MessageFns<GetProjectExecutionSnapshotRequest> = {
+  encode(message: GetProjectExecutionSnapshotRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.workspaceId !== "") {
+      writer.uint32(10).string(message.workspaceId);
+    }
+    if (message.projectId !== "") {
+      writer.uint32(18).string(message.projectId);
+    }
+    if (message.pageToken !== "") {
+      writer.uint32(26).string(message.pageToken);
+    }
+    if (message.limit !== 0) {
+      writer.uint32(32).uint32(message.limit);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetProjectExecutionSnapshotRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetProjectExecutionSnapshotRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.workspaceId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.projectId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.pageToken = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.limit = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetProjectExecutionSnapshotRequest {
+    return {
+      workspaceId: isSet(object.workspaceId)
+        ? globalThis.String(object.workspaceId)
+        : isSet(object.workspace_id)
+        ? globalThis.String(object.workspace_id)
+        : "",
+      projectId: isSet(object.projectId)
+        ? globalThis.String(object.projectId)
+        : isSet(object.project_id)
+        ? globalThis.String(object.project_id)
+        : "",
+      pageToken: isSet(object.pageToken)
+        ? globalThis.String(object.pageToken)
+        : isSet(object.page_token)
+        ? globalThis.String(object.page_token)
+        : "",
+      limit: isSet(object.limit) ? globalThis.Number(object.limit) : 0,
+    };
+  },
+
+  toJSON(message: GetProjectExecutionSnapshotRequest): unknown {
+    const obj: any = {};
+    if (message.workspaceId !== "") {
+      obj.workspaceId = message.workspaceId;
+    }
+    if (message.projectId !== "") {
+      obj.projectId = message.projectId;
+    }
+    if (message.pageToken !== "") {
+      obj.pageToken = message.pageToken;
+    }
+    if (message.limit !== 0) {
+      obj.limit = Math.round(message.limit);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<GetProjectExecutionSnapshotRequest>): GetProjectExecutionSnapshotRequest {
+    return GetProjectExecutionSnapshotRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<GetProjectExecutionSnapshotRequest>): GetProjectExecutionSnapshotRequest {
+    const message = createBaseGetProjectExecutionSnapshotRequest();
+    message.workspaceId = object.workspaceId ?? "";
+    message.projectId = object.projectId ?? "";
+    message.pageToken = object.pageToken ?? "";
+    message.limit = object.limit ?? 0;
+    return message;
+  },
+};
+
+function createBaseGetProjectExecutionSnapshotResponse(): GetProjectExecutionSnapshotResponse {
+  return { runs: [], nextPageToken: "" };
+}
+
+export const GetProjectExecutionSnapshotResponse: MessageFns<GetProjectExecutionSnapshotResponse> = {
+  encode(message: GetProjectExecutionSnapshotResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.runs) {
+      PlanRunSnapshot.encode(v!, writer.uint32(10).fork()).join();
+    }
+    if (message.nextPageToken !== "") {
+      writer.uint32(18).string(message.nextPageToken);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetProjectExecutionSnapshotResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetProjectExecutionSnapshotResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.runs.push(PlanRunSnapshot.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.nextPageToken = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetProjectExecutionSnapshotResponse {
+    return {
+      runs: globalThis.Array.isArray(object?.runs) ? object.runs.map((e: any) => PlanRunSnapshot.fromJSON(e)) : [],
+      nextPageToken: isSet(object.nextPageToken)
+        ? globalThis.String(object.nextPageToken)
+        : isSet(object.next_page_token)
+        ? globalThis.String(object.next_page_token)
+        : "",
+    };
+  },
+
+  toJSON(message: GetProjectExecutionSnapshotResponse): unknown {
+    const obj: any = {};
+    if (message.runs?.length) {
+      obj.runs = message.runs.map((e) => PlanRunSnapshot.toJSON(e));
+    }
+    if (message.nextPageToken !== "") {
+      obj.nextPageToken = message.nextPageToken;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<GetProjectExecutionSnapshotResponse>): GetProjectExecutionSnapshotResponse {
+    return GetProjectExecutionSnapshotResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<GetProjectExecutionSnapshotResponse>): GetProjectExecutionSnapshotResponse {
+    const message = createBaseGetProjectExecutionSnapshotResponse();
+    message.runs = object.runs?.map((e) => PlanRunSnapshot.fromPartial(e)) || [];
+    message.nextPageToken = object.nextPageToken ?? "";
     return message;
   },
 };

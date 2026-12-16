@@ -11,7 +11,7 @@ use ayni_orchestrator_events::{
 };
 use ayni_orchestrator_workflow_postgres::{
     StoreError, WorkflowStore,
-    plans::{PlanContent, PlanScope},
+    plans::{PlanContent, PlanScope, TaskExecutionAllowance},
     store::provider_calls::AuthorityRequest,
 };
 use sha2::{Digest as _, Sha256};
@@ -254,6 +254,7 @@ fn proposal(title: &str) -> Result<Vec<u8>, serde_json::Error> {
                 "key":"review","objective":"Review source","scope":"Declared repository",
                 "out_of_scope":"Dispatch","acceptance_criteria":["Source verified before execution"],
                 "repository":"declared/example","source_ref":"unverified","execution_limits":"No execution",
+                "allowance":{"max_seconds":90,"max_tokens":8000},
                 "unresolved_inputs":["Verify commit"]}]},
         "assumptions":["Repository declared by the user"],"evidence":["Conversation discussion; not verified repository evidence"]
     }))
@@ -295,6 +296,13 @@ async fn agent_proposals_retain_bound_origin_and_replay_without_duplicate_or_una
     assert_eq!(heads.len(), 1);
     let version = f.store.get_plan_version(scope, &heads[0].id, "").await?;
     assert_eq!(version.author, "agent");
+    assert_eq!(
+        version.content.tasks[0].allowance,
+        Some(TaskExecutionAllowance {
+            max_seconds: 90,
+            max_tokens: 8_000,
+        })
+    );
     let source = version.provenance.as_ref().ok_or("provenance")?;
     assert_eq!(source.source_turn_id, turn);
     assert_eq!(

@@ -41,9 +41,33 @@ pub(super) fn content(
                 unresolved_inputs: t.unresolved_inputs,
                 depends_on: t.depends_on,
                 source_paths: t.source_paths,
+                allowance: t.allowance.map(|limits| model::TaskExecutionAllowance {
+                    max_seconds: limits.max_seconds,
+                    max_tokens: limits.max_tokens,
+                }),
             })
             .collect(),
     })
+}
+
+fn specification(t: model::PlanTaskSpecification) -> v1::PlanTaskSpecification {
+    v1::PlanTaskSpecification {
+        key: t.key,
+        objective: t.objective,
+        scope: t.scope,
+        out_of_scope: t.out_of_scope,
+        acceptance_criteria: t.acceptance_criteria,
+        repository: t.repository,
+        source_ref: t.source_ref,
+        execution_limits: t.execution_limits,
+        unresolved_inputs: t.unresolved_inputs,
+        depends_on: t.depends_on,
+        source_paths: t.source_paths,
+        allowance: t.allowance.map(|limits| v1::TaskExecutionAllowance {
+            max_seconds: limits.max_seconds,
+            max_tokens: limits.max_tokens,
+        }),
+    }
 }
 
 pub(super) fn version(value: model::PlanVersion) -> v1::PlanVersion {
@@ -81,23 +105,7 @@ pub(super) fn version(value: model::PlanVersion) -> v1::PlanVersion {
             out_of_scope: c.out_of_scope,
             constraints: c.constraints,
             unresolved_questions: c.unresolved_questions,
-            tasks: c
-                .tasks
-                .into_iter()
-                .map(|t| v1::PlanTaskSpecification {
-                    key: t.key,
-                    objective: t.objective,
-                    scope: t.scope,
-                    out_of_scope: t.out_of_scope,
-                    acceptance_criteria: t.acceptance_criteria,
-                    repository: t.repository,
-                    source_ref: t.source_ref,
-                    execution_limits: t.execution_limits,
-                    unresolved_inputs: t.unresolved_inputs,
-                    depends_on: t.depends_on,
-                    source_paths: t.source_paths,
-                })
-                .collect(),
+            tasks: c.tasks.into_iter().map(specification).collect(),
         }),
     }
 }
@@ -175,7 +183,6 @@ pub(super) fn approval(v: model::PlanApprovalReceipt) -> v1::PlanApprovalReceipt
 }
 
 pub(super) fn task(v: model::AdmittedTask) -> v1::AdmittedTask {
-    let t = v.specification;
     v1::AdmittedTask {
         id: v.id,
         workspace_id: v.workspace_id,
@@ -186,19 +193,7 @@ pub(super) fn task(v: model::AdmittedTask) -> v1::AdmittedTask {
         content_digest: v.content_digest,
         approval_id: v.approval_id,
         proposed_task_key: v.proposed_task_key,
-        specification: Some(v1::PlanTaskSpecification {
-            key: t.key,
-            objective: t.objective,
-            scope: t.scope,
-            out_of_scope: t.out_of_scope,
-            acceptance_criteria: t.acceptance_criteria,
-            repository: t.repository,
-            source_ref: t.source_ref,
-            execution_limits: t.execution_limits,
-            unresolved_inputs: t.unresolved_inputs,
-            depends_on: t.depends_on,
-            source_paths: t.source_paths,
-        }),
+        specification: Some(specification(v.specification)),
         state: v.state,
         execution_blockers: v.execution_blockers,
         created_at: Some(timestamp(v.created_at)),

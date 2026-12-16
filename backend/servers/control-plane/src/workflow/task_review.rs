@@ -4,7 +4,7 @@ use ayni_orchestrator_events::task_execution::digest;
 use ayni_orchestrator_workflow_postgres::{
     StoreError,
     execution::{ReviewedRuntime, ReviewedTaskReceipt, TaskExecutionPreparation},
-    plans::PlanScope,
+    plans::{PlanScope, PlanTaskSpecification, TaskExecutionAllowance},
     store::repositories::{Repository, SourceCredential},
 };
 use tonic::{Code, Request, Response, Status};
@@ -14,6 +14,31 @@ mod pack;
 struct Reviewed {
     preview: v1::ReviewTaskRunResponse,
     read_token: Zeroizing<String>,
+}
+
+// Preserve the existing review for plans that omitted numeric limits.
+const DEFAULT_REVIEW_ALLOWANCE: TaskExecutionAllowance = TaskExecutionAllowance {
+    max_seconds: 1_200,
+    max_tokens: 10_240,
+};
+
+fn reviewed_inputs(
+    spec: PlanTaskSpecification,
+    source_commit: String,
+    lock_digest: String,
+    runtime_image: String,
+) -> v1::TaskExecutionInputs {
+    let limits = spec.allowance.unwrap_or(DEFAULT_REVIEW_ALLOWANCE);
+    v1::TaskExecutionInputs {
+        repository: spec.repository,
+        source_ref: spec.source_ref,
+        source_commit,
+        lock_digest,
+        runtime_image,
+        max_seconds: limits.max_seconds,
+        max_tokens: limits.max_tokens,
+        upstream_selections: vec![],
+    }
 }
 
 async fn resolve(
@@ -66,16 +91,12 @@ async fn resolve(
     let preview = v1::ReviewTaskRunResponse {
         repository_id: repo.id,
         preparation_id: op.id,
-        inputs: Some(v1::TaskExecutionInputs {
-            repository: spec.repository,
-            source_ref: spec.source_ref,
-            source_commit: commit,
-            lock_digest: op.frozen.lock_digest,
-            runtime_image: op.evidence.candidate_image,
-            max_seconds: 1200,
-            max_tokens: 10240,
-            upstream_selections: vec![],
-        }),
+        inputs: Some(reviewed_inputs(
+            spec,
+            commit,
+            op.frozen.lock_digest,
+            op.evidence.candidate_image,
+        )),
     };
     Ok(Reviewed {
         preview,
@@ -90,7 +111,7 @@ async fn repository_source(
     c: &RequestContext,
 ) -> Result<(Repository, SourceCredential), Status> {
     let (repo, revision) = store
-        .publication_repository(scope.workspace, repository_id, url)
+        .publication_repository(scope.workspace, scope.project, repository_id, url)
         .await
         .map_err(|e| c.store(&e))?;
     let source = store
@@ -224,4 +245,32 @@ pub(super) async fn start(
             .map_err(|e| c.store(&e))?;
     }
     Ok(response(&c, prep))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_uses_exact_numeric_allowance_and_never_interprets_prose() {
+        let review = |allowance| {
+            reviewed_inputs(
+                PlanTaskSpecification {
+                    execution_limits: "Allow 42 tokens".into(),
+                    allowance,
+                    ..Default::default()
+                },
+                "a".repeat(40),
+                "lock".into(),
+                "runtime".into(),
+            )
+        };
+        let inputs = review(None);
+        assert_eq!((inputs.max_seconds, inputs.max_tokens), (1_200, 10_240));
+        let inputs = review(Some(TaskExecutionAllowance {
+            max_seconds: 425,
+            max_tokens: 8_100,
+        }));
+        assert_eq!((inputs.max_seconds, inputs.max_tokens), (425, 8_100));
+    }
 }

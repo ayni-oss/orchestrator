@@ -4,7 +4,17 @@ use super::{
     validate_id, validate_key,
 };
 use serde::{Deserialize, Serialize};
-use tokio_postgres::{Row, Transaction};
+use tokio_postgres::{IsolationLevel, Row, Transaction};
+
+/// Local prerequisites only. Reading this snapshot grants no execution authority.
+#[derive(Debug)]
+pub struct RepositoryReadiness {
+    pub workspace_available: bool,
+    pub project_associated: bool,
+    pub source_ready: bool,
+    pub preparation_id: Option<String>,
+    pub repository_url: String,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Repository {
@@ -169,12 +179,67 @@ async fn retain_repository(
 }
 
 impl WorkflowStore {
-    /// Identify the selected catalog entry in the publication's workspace.
+    /// Observe the workspace, project, source and current verified runtime together.
+    /// # Errors
+    /// Rejects invalid identities, a missing project or catalog entry and database failures.
+    pub async fn repository_readiness(
+        &self,
+        workspace: &str,
+        project: &str,
+        repository: &str,
+    ) -> Result<RepositoryReadiness, StoreError> {
+        validate_id(workspace, "workspace_id")?;
+        validate_id(project, "project_id")?;
+        validate_id(repository, "repository_id")?;
+        let (mut client, driver) = crate::connect(&self.database_url).await?;
+        let tx = client
+            .build_transaction()
+            .isolation_level(IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .await?;
+        require_project(&tx, workspace, project).await?;
+        let row = tx
+            .query_opt(
+                "SELECT r.full_name, w.repository_id IS NOT NULL AS available,
+                        p.repository_id IS NOT NULL AS associated,
+                        c.enabled AND c.capability='source_control' AND c.provider='github'
+                        AND c.status='ready' AND c.active_credential_revision<>'' AS source_ready
+                 FROM workflow_repositories r
+                 JOIN workflow_connections c ON c.id=r.connection_id
+                 LEFT JOIN workflow_workspace_repositories w ON w.workspace_id=$1 AND w.repository_id=r.id
+                 LEFT JOIN workflow_project_repositories p ON p.workspace_id=w.workspace_id
+                    AND p.repository_id=w.repository_id AND p.project_id=$2
+                 WHERE r.id=$3",
+                &[&workspace, &project, &repository],
+            )
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        let workspace_available = row.get("available");
+        let source_ready = workspace_available && row.get("source_ready");
+        let preparation_id = if source_ready {
+            super::runtime_preparations::verified_selection(&tx, repository).await?
+        } else {
+            None
+        };
+        tx.commit().await?;
+        driver.abort();
+        Ok(RepositoryReadiness {
+            workspace_available,
+            project_associated: row.get("associated"),
+            source_ready,
+            preparation_id,
+            repository_url: format!("https://github.com/{}.git", row.get::<_, &str>("full_name")),
+        })
+    }
+
+    /// Identify the project's currently associated repository before source access.
     /// # Errors
     /// Fails closed if membership or the reviewed GitHub URL differs.
     pub async fn publication_repository(
         &self,
         workspace: &str,
+        project: &str,
         id: &str,
         url: &str,
     ) -> Result<(Repository, u64), StoreError> {
@@ -184,10 +249,11 @@ impl WorkflowStore {
             .query_opt(
                 "SELECT r.*, c.revision AS source_revision FROM workflow_repositories r
              JOIN workflow_workspace_repositories a ON a.repository_id=r.id
+             JOIN workflow_project_repositories p ON p.workspace_id=a.workspace_id AND p.repository_id=a.repository_id
              JOIN workflow_connections c ON c.id=r.connection_id
-             WHERE r.id=$1 AND a.workspace_id=$2 AND c.enabled AND c.capability='source_control'
+             WHERE r.id=$1 AND a.workspace_id=$2 AND p.project_id=$3 AND c.enabled AND c.capability='source_control'
              AND c.provider='github' AND c.status='ready'",
-                &[&id, &workspace],
+                &[&id, &workspace, &project],
             )
             .await?
             .ok_or(StoreError::NotFound)?;
@@ -553,4 +619,56 @@ pub(super) async fn lock_workspace_repository(
     )
     .await?;
     Ok(())
+}
+
+/// A trusted helper can supply a repository outside the catalog. A catalog
+/// repository always requires its current project grant, even for that path.
+/// Admission rechecks the grant after serializing with workspace removal.
+pub(super) async fn task_repository(
+    tx: &Transaction<'_>,
+    workspace: &str,
+    project: &str,
+    url: &str,
+    admit: bool,
+) -> Result<Option<String>, StoreError> {
+    let Some(canonical) = ayni_orchestrator_events::task_publication::github_repository(url) else {
+        return Ok(None);
+    };
+    let candidates = tx
+        .query(
+            "SELECT r.id, p.repository_id IS NOT NULL AS associated
+             FROM workflow_repositories r
+             LEFT JOIN workflow_project_repositories p ON p.repository_id=r.id
+                AND p.workspace_id=$1 AND p.project_id=$2
+             WHERE lower('https://github.com/'||r.full_name||'.git')=lower($3)
+             ORDER BY associated DESC LIMIT 2",
+            &[&workspace, &project, &canonical],
+        )
+        .await?;
+    let Some(first) = candidates.first() else {
+        return Ok(None);
+    };
+    if !first.get::<_, bool>("associated")
+        || candidates.get(1).is_some_and(|row| row.get("associated"))
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    let id: String = first.get("id");
+    if admit {
+        lock_workspace_repository(tx, workspace, &id).await?;
+    }
+    let current = tx
+        .query_opt(
+            "SELECT 1 FROM workflow_project_repositories p
+             JOIN workflow_repositories r ON r.id=p.repository_id
+             JOIN workflow_connections c ON c.id=r.connection_id
+             WHERE p.workspace_id=$1 AND p.project_id=$2 AND p.repository_id=$3
+             AND ('https://github.com/'||r.full_name||'.git')=$4
+             AND c.enabled AND c.capability='source_control' AND c.provider='github'
+             AND c.status='ready' AND c.active_credential_revision<>''",
+            &[&workspace, &project, &id, &canonical],
+        )
+        .await?;
+    current.ok_or(StoreError::TaskExecutionConflict)?;
+    Ok(Some(id))
 }

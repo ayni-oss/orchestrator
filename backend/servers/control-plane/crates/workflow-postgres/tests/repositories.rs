@@ -203,9 +203,86 @@ async fn workspace_memberships(
             .await,
         Err(StoreError::NotFound)
     ));
+    assert!(matches!(
+        store
+            .repository_readiness(workspace_a, project_b, &repo.id)
+            .await,
+        Err(StoreError::NotFound)
+    ));
     store
         .set_workspace_repository(&key(), workspace_b, &repo.id, true)
         .await?;
+    Ok(())
+}
+
+async fn revoke_membership(
+    store: &WorkflowStore,
+    repo: &Repository,
+    workspace: &str,
+    project: &str,
+) -> TestResult {
+    let url = format!("https://github.com/{}.git", repo.full_name);
+    let available = store
+        .repository_readiness(workspace, project, &repo.id)
+        .await?;
+    assert!(available.workspace_available && available.source_ready);
+    assert!(!available.project_associated && available.preparation_id.is_none());
+    assert_eq!(available.repository_url, url);
+
+    let command = key();
+    let first = store
+        .associate_repository(&command, workspace, project, &repo.id)
+        .await?;
+    let associated = store
+        .repository_readiness(workspace, project, &repo.id)
+        .await?;
+    assert!(associated.project_associated);
+    store
+        .publication_repository(workspace, project, &repo.id, &url)
+        .await?;
+
+    let removal = key();
+    let receipt = store
+        .set_workspace_repository(&removal, workspace, &repo.id, false)
+        .await?;
+    let removed = store
+        .repository_readiness(workspace, project, &repo.id)
+        .await?;
+    assert!(!removed.workspace_available && !removed.source_ready && !removed.project_associated);
+    assert!(
+        store
+            .list_repositories(Some((workspace, project)), "", 50)
+            .await?
+            .0
+            .is_empty()
+    );
+
+    store
+        .set_workspace_repository(&key(), workspace, &repo.id, true)
+        .await?;
+    assert_eq!(
+        store
+            .set_workspace_repository(&removal, workspace, &repo.id, false)
+            .await?,
+        receipt
+    );
+    assert_eq!(
+        store
+            .associate_repository(&command, workspace, project, &repo.id)
+            .await?,
+        first
+    );
+    let restored = store
+        .repository_readiness(workspace, project, &repo.id)
+        .await?;
+    assert!(restored.workspace_available && restored.source_ready);
+    assert!(!restored.project_associated);
+    assert!(matches!(
+        store
+            .publication_repository(workspace, project, &repo.id, &url)
+            .await,
+        Err(StoreError::NotFound)
+    ));
     Ok(())
 }
 
@@ -221,6 +298,7 @@ async fn associations(store: &WorkflowStore, repo: &Repository, connection: &str
         .await?
         .resource;
     workspace_memberships(store, repo, &a.id, &b.id, &pa.id, &pb.id).await?;
+    revoke_membership(store, repo, &a.id, &pa.id).await?;
     let command = key();
     let first = store
         .associate_repository(&command, &a.id, &pa.id, &repo.id)
@@ -229,19 +307,6 @@ async fn associations(store: &WorkflowStore, repo: &Repository, connection: &str
         .associate_repository(&command, &a.id, &pa.id, &repo.id)
         .await?;
     assert_eq!(first, retry);
-    store
-        .set_workspace_repository(&key(), &a.id, &repo.id, false)
-        .await?;
-    assert!(
-        store
-            .list_repositories(Some((&a.id, &pa.id)), "", 50)
-            .await?
-            .0
-            .is_empty()
-    );
-    store
-        .set_workspace_repository(&key(), &a.id, &repo.id, true)
-        .await?;
     assert!(matches!(
         store
             .associate_repository(&command, &b.id, &pb.id, &repo.id)
@@ -274,6 +339,9 @@ async fn associations(store: &WorkflowStore, repo: &Repository, connection: &str
     store
         .set_connection_enabled(&key(), connection, 1, false)
         .await?;
+    let disabled = store.repository_readiness(&a.id, &pa.id, &repo.id).await?;
+    assert!(disabled.workspace_available && disabled.project_associated);
+    assert!(!disabled.source_ready);
     let fenced = store
         .finish_repository_connect(&pending, Ok(observed(id)))
         .await?;

@@ -11,6 +11,8 @@ use ayni_orchestrator_workflow_postgres::WorkflowStore;
 use tonic::{Code, transport::Channel};
 use uuid::Uuid;
 
+#[path = "run_snapshots.rs"]
+mod snapshots;
 #[path = "same_pr_workers.rs"]
 mod workers;
 
@@ -20,7 +22,11 @@ const PR_NUMBER: u64 = 7;
 
 type Client = ProjectConversationServiceClient<Channel>;
 
-pub async fn exercise(channel: Channel, store: &WorkflowStore) -> TestResult {
+pub async fn exercise(
+    address: std::net::SocketAddr,
+    channel: Channel,
+    store: &WorkflowStore,
+) -> TestResult {
     let mut projects = ProjectServiceClient::new(channel.clone());
     let mut client = Client::new(channel);
     let workspace = projects
@@ -70,6 +76,7 @@ pub async fn exercise(channel: Channel, store: &WorkflowStore) -> TestResult {
         &"a".repeat(40),
     )
     .await?;
+    snapshots::queued(&mut client, &first_attempt, &plan).await?;
     let pending = v1::ReviewTaskPublicationRequest {
         attempt: Some(first_attempt.clone()),
         idempotency_key: key(),
@@ -81,9 +88,12 @@ pub async fn exercise(channel: Channel, store: &WorkflowStore) -> TestResult {
         .ok_or("unfinished attempt was eligible for publication")?;
     assert_eq!(error.code(), Code::FailedPrecondition);
     workers::complete_task(store, &first_attempt, "Example").await?;
+    drop(client);
+    let mut client = Client::new(super::connect(address).await?);
+    snapshots::completed(&mut client, &first_attempt, &plan).await?;
     let first = publish(&mut client, store, first_attempt, &"b".repeat(40), None).await?;
 
-    let (_, follow_up) = prepare_task(
+    let (revision, follow_up) = prepare_task(
         &mut client,
         &scope,
         &plan,
@@ -92,8 +102,19 @@ pub async fn exercise(channel: Channel, store: &WorkflowStore) -> TestResult {
         &first.commit_sha,
     )
     .await?;
+    snapshots::pages(&mut client, &follow_up, &revision).await?;
     workers::complete_task(store, &follow_up, "Clearer example").await?;
-    let updated = publish(&mut client, store, follow_up, &"c".repeat(40), Some(&first)).await?;
+    let updated = publish(
+        &mut client,
+        store,
+        follow_up.clone(),
+        &"c".repeat(40),
+        Some(&first),
+    )
+    .await?;
+    let observed = snapshots::read(&mut client, &follow_up, &revision).await?;
+    assert_eq!(observed.tasks[0].commit_sha, updated.commit_sha);
+    assert_eq!(observed.tasks[0].pr_url, updated.pr_url);
     assert_ne!(updated.publication_id, first.publication_id);
     assert_eq!(updated.pr_number, first.pr_number);
     assert_eq!(updated.pr_url, first.pr_url);
@@ -104,6 +125,74 @@ pub async fn exercise(channel: Channel, store: &WorkflowStore) -> TestResult {
     Ok(())
 }
 
+async fn approve_task(
+    client: &mut Client,
+    scope: &v1::GetTaskAttemptRequest,
+    follows_plan_id: &str,
+    objective: &str,
+    source_ref: &str,
+) -> TestResult<(String, String)> {
+    let allowance = v1::TaskExecutionAllowance {
+        max_seconds: 600,
+        max_tokens: 10_000,
+    };
+    let command = v1::CreatePlanRequest {
+        workspace_id: scope.workspace_id.clone(),
+        project_id: scope.project_id.clone(),
+        conversation_id: scope.conversation_id.clone(),
+        idempotency_key: key(),
+        follows_plan_id: follows_plan_id.into(),
+        content: Some(v1::PlanContent {
+            title: objective.into(),
+            objective: objective.into(),
+            scope: "README.md".into(),
+            tasks: vec![v1::PlanTaskSpecification {
+                key: "readme".into(),
+                allowance: Some(allowance),
+                objective: objective.into(),
+                scope: "README.md".into(),
+                acceptance_criteria: vec![objective.into()],
+                repository: REPOSITORY.into(),
+                source_ref: source_ref.into(),
+                source_paths: vec!["README.md".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+    };
+    let receipt = client.create_plan(command.clone()).await?.into_inner();
+    assert_eq!(client.create_plan(command).await?.into_inner(), receipt);
+    let plan = receipt.version.ok_or("plan version missing")?;
+    assert_eq!(
+        plan.content.as_ref().ok_or("content missing")?.tasks[0].allowance,
+        Some(allowance)
+    );
+    let command = v1::ApprovePlanRequest {
+        workspace_id: scope.workspace_id.clone(),
+        project_id: scope.project_id.clone(),
+        conversation_id: scope.conversation_id.clone(),
+        idempotency_key: key(),
+        plan_id: plan.plan_id.clone(),
+        expected_version_id: plan.id,
+        content_digest: plan.content_digest,
+    };
+    let receipt = client.approve_plan(command.clone()).await?.into_inner();
+    assert_eq!(client.approve_plan(command).await?.into_inner(), receipt);
+    let task = receipt
+        .tasks
+        .into_iter()
+        .next()
+        .ok_or("approved task missing")?;
+    assert_eq!(
+        task.specification
+            .as_ref()
+            .ok_or("task spec missing")?
+            .allowance,
+        Some(allowance)
+    );
+    Ok((plan.plan_id, task.id))
+}
+
 async fn prepare_task(
     client: &mut Client,
     scope: &v1::GetTaskAttemptRequest,
@@ -112,92 +201,60 @@ async fn prepare_task(
     source_ref: &str,
     source_commit: &str,
 ) -> TestResult<(String, v1::GetTaskAttemptRequest)> {
-    let plan = client
-        .create_plan(v1::CreatePlanRequest {
-            workspace_id: scope.workspace_id.clone(),
-            project_id: scope.project_id.clone(),
-            conversation_id: scope.conversation_id.clone(),
-            idempotency_key: key(),
-            follows_plan_id: follows_plan_id.into(),
-            content: Some(v1::PlanContent {
-                title: objective.into(),
-                objective: objective.into(),
-                scope: "README.md".into(),
-                tasks: vec![v1::PlanTaskSpecification {
-                    key: "readme".into(),
-                    objective: objective.into(),
-                    scope: "README.md".into(),
-                    acceptance_criteria: vec![objective.into()],
-                    repository: REPOSITORY.into(),
-                    source_ref: source_ref.into(),
-                    source_paths: vec!["README.md".into()],
-                    ..Default::default()
-                }],
-                ..Default::default()
-            }),
-        })
-        .await?
-        .into_inner()
-        .version
-        .ok_or("plan version missing")?;
-    let task = client
-        .approve_plan(v1::ApprovePlanRequest {
-            workspace_id: scope.workspace_id.clone(),
-            project_id: scope.project_id.clone(),
-            conversation_id: scope.conversation_id.clone(),
-            idempotency_key: key(),
-            plan_id: plan.plan_id.clone(),
-            expected_version_id: plan.id,
-            content_digest: plan.content_digest,
-        })
-        .await?
-        .into_inner()
-        .tasks
-        .into_iter()
-        .next()
-        .ok_or("approved task missing")?;
+    let (plan_id, task_id) =
+        approve_task(client, scope, follows_plan_id, objective, source_ref).await?;
     // The test supplies trusted source evidence. ReviewTaskRun acquires real
     // GitHub source and is outside this deterministic publication fixture.
-    let prepared = client
-        .prepare_task_execution(v1::PrepareTaskExecutionRequest {
-            workspace_id: scope.workspace_id.clone(),
-            project_id: scope.project_id.clone(),
-            conversation_id: scope.conversation_id.clone(),
-            task_id: task.id.clone(),
-            idempotency_key: key(),
-            inputs: Some(v1::TaskExecutionInputs {
-                repository: REPOSITORY.into(),
-                source_ref: source_ref.into(),
-                source_commit: source_commit.into(),
-                lock_digest: digest(b"fixture lock"),
-                runtime_image: format!("fixture/runtime@{}", digest(b"fixture image")),
-                max_seconds: 600,
-                max_tokens: 10_000,
-                upstream_selections: vec![],
-            }),
-        })
+    let command = v1::PrepareTaskExecutionRequest {
+        workspace_id: scope.workspace_id.clone(),
+        project_id: scope.project_id.clone(),
+        conversation_id: scope.conversation_id.clone(),
+        task_id: task_id.clone(),
+        idempotency_key: key(),
+        inputs: Some(v1::TaskExecutionInputs {
+            repository: REPOSITORY.into(),
+            source_ref: source_ref.into(),
+            source_commit: source_commit.into(),
+            lock_digest: digest(b"fixture lock"),
+            runtime_image: format!("fixture/runtime@{}", digest(b"fixture image")),
+            max_seconds: 600,
+            max_tokens: 10_000,
+            upstream_selections: vec![],
+        }),
+    };
+    let receipt = client
+        .prepare_task_execution(command.clone())
         .await?
-        .into_inner()
-        .preparation
-        .ok_or("coding preparation missing")?;
+        .into_inner();
+    assert_eq!(
+        client.prepare_task_execution(command).await?.into_inner(),
+        receipt
+    );
+    let prepared = receipt.preparation.ok_or("coding preparation missing")?;
     assert!(prepared.blockers.is_empty(), "{:?}", prepared.blockers);
     let attempt = v1::GetTaskAttemptRequest {
-        task_id: task.id,
+        task_id,
         attempt_id: prepared.attempt_id,
         ..scope.clone()
     };
-    client
-        .start_task_execution(v1::StartTaskExecutionRequest {
-            workspace_id: scope.workspace_id.clone(),
-            project_id: scope.project_id.clone(),
-            conversation_id: scope.conversation_id.clone(),
-            task_id: attempt.task_id.clone(),
-            attempt_id: attempt.attempt_id.clone(),
-            idempotency_key: key(),
-            source_pack: b"publication fixture pack".to_vec(),
-        })
-        .await?;
-    Ok((plan.plan_id, attempt))
+    let command = v1::StartTaskExecutionRequest {
+        workspace_id: scope.workspace_id.clone(),
+        project_id: scope.project_id.clone(),
+        conversation_id: scope.conversation_id.clone(),
+        task_id: attempt.task_id.clone(),
+        attempt_id: attempt.attempt_id.clone(),
+        idempotency_key: key(),
+        source_pack: b"publication fixture pack".to_vec(),
+    };
+    let receipt = client
+        .start_task_execution(command.clone())
+        .await?
+        .into_inner();
+    assert_eq!(
+        client.start_task_execution(command).await?.into_inner(),
+        receipt
+    );
+    Ok((plan_id, attempt))
 }
 
 async fn publish(

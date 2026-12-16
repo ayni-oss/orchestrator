@@ -151,8 +151,48 @@ impl WorkflowStore {
 }
 /// Current desired selection and all capability references must still equal their frozen values.
 pub(super) async fn current(tx: &Transaction<'_>, op: &Operation) -> Result<bool, StoreError> {
+    selection_matches(tx, op, true).await
+}
+
+// Read-only snapshots use the same predicates without taking admission locks.
+pub(super) async fn selection_matches(
+    tx: &Transaction<'_>,
+    op: &Operation,
+    lock: bool,
+) -> Result<bool, StoreError> {
     let f = &op.frozen;
-    let row=tx.query_opt("SELECT 1 FROM workflow_runtime_preparation_selections s JOIN workflow_connections src ON src.id=$3 JOIN workflow_connections reg ON reg.id=$5 JOIN workflow_runtime_signers signer ON signer.id=$7 WHERE s.repository_id=$1 AND s.operation_id=$2 AND src.enabled AND src.revision=$4 AND src.active_credential_revision=$9 AND reg.enabled AND reg.revision=$6 AND reg.active_credential_revision=$10 AND signer.enabled AND signer.revision=$8 AND signer.active_revision=$11 AND signer.secret_uid=$12 FOR SHARE OF s,src,reg,signer",&[&op.repository_id,&op.id,&f.source_connection_id,&integer(f.source_connection_revision)?,&f.registry_connection_id,&integer(f.registry_connection_revision)?,&f.signer_id,&integer(f.signer_revision)?,&f.source_credential_revision,&f.registry_credential_revision,&f.signer_active_revision,&f.signer_secret_uid]).await?;
+    let mut query = String::from(
+        "SELECT 1 FROM workflow_runtime_preparation_selections s
+         JOIN workflow_connections src ON src.id=$3
+         JOIN workflow_connections reg ON reg.id=$5
+         JOIN workflow_runtime_signers signer ON signer.id=$7
+         WHERE s.repository_id=$1 AND s.operation_id=$2
+         AND src.enabled AND src.revision=$4 AND src.active_credential_revision=$9
+         AND reg.enabled AND reg.revision=$6 AND reg.active_credential_revision=$10
+         AND signer.enabled AND signer.revision=$8 AND signer.active_revision=$11 AND signer.secret_uid=$12",
+    );
+    if lock {
+        query.push_str(" FOR SHARE OF s,src,reg,signer");
+    }
+    let row = tx
+        .query_opt(
+            &query,
+            &[
+                &op.repository_id,
+                &op.id,
+                &f.source_connection_id,
+                &integer(f.source_connection_revision)?,
+                &f.registry_connection_id,
+                &integer(f.registry_connection_revision)?,
+                &f.signer_id,
+                &integer(f.signer_revision)?,
+                &f.source_credential_revision,
+                &f.registry_credential_revision,
+                &f.signer_active_revision,
+                &f.signer_secret_uid,
+            ],
+        )
+        .await?;
     Ok(row.is_some())
 }
 

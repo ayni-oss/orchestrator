@@ -5,6 +5,27 @@ use std::collections::BTreeSet;
 pub const MAX_PLAN_BYTES: usize = 32_768;
 pub const MAX_PROPOSAL_BYTES: usize = 40_960;
 
+/// Proposed limits for the initial task attempt. Recovery requires its own approval.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskExecutionAllowance {
+    pub max_seconds: u32,
+    pub max_tokens: u32,
+}
+
+impl TaskExecutionAllowance {
+    pub const MAX_SECONDS: u32 = 3_600;
+    pub const MAX_TOKENS: u32 = 200_000;
+
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        self.max_seconds > 0
+            && self.max_seconds <= Self::MAX_SECONDS
+            && self.max_tokens > 0
+            && self.max_tokens <= Self::MAX_TOKENS
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalContent {
@@ -41,6 +62,8 @@ pub struct PlanTaskSpecification {
     pub depends_on: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowance: Option<TaskExecutionAllowance>,
 }
 
 fn text(value: &str, max: usize, required: bool) -> Result<(), &'static str> {
@@ -104,6 +127,9 @@ fn validate_tasks(tasks: &[PlanTaskSpecification]) -> Result<(), &'static str> {
         text(&task.repository, 1024, false)?;
         text(&task.source_ref, 256, false)?;
         text(&task.execution_limits, 2048, false)?;
+        if task.allowance.is_some_and(|limits| !limits.is_valid()) {
+            return Err("task_allowance");
+        }
         items(&task.acceptance_criteria)?;
         items(&task.unresolved_inputs)?;
         if !crate::task_execution::valid_source_paths(&task.source_paths) {
@@ -170,6 +196,42 @@ mod tests {
 
     fn proposal() -> serde_json::Value {
         json!({"content":{"title":"Bounded draft","objective":"Define work","scope":"This project","out_of_scope":"Deployment","constraints":[],"unresolved_questions":["Which source revision?"],"tasks":[]},"assumptions":["Source is unverified"],"evidence":["Originating conversation supplied the objective"]})
+    }
+
+    #[test]
+    fn task_allowances_are_optional_bounded_pairs() {
+        let mut draft = proposal();
+        draft["content"]["tasks"] = json!([{
+            "key":"task", "objective":"Change", "scope":"One file", "out_of_scope":"",
+            "acceptance_criteria":[], "repository":"", "source_ref":"",
+            "execution_limits":"", "unresolved_inputs":[], "source_paths":[], "depends_on":[]
+        }]);
+        let parse =
+            |value: &serde_json::Value| validate_proposal(&serde_json::to_vec(value).unwrap());
+        let original = parse(&draft).unwrap();
+        draft["content"]["tasks"][0]["allowance"] = serde_json::Value::Null;
+        assert_eq!(parse(&draft).unwrap(), original);
+        for invalid in [
+            json!({"max_seconds":90}),
+            json!({"max_tokens":500}),
+            json!({"max_seconds":0, "max_tokens":100}),
+            json!({"max_seconds":1, "max_tokens":200_001}),
+            json!({"max_seconds":3601, "max_tokens":1}),
+            json!({"max_seconds":1, "max_tokens":0}),
+            json!({"max_seconds":1, "max_tokens":1, "approved":true}),
+        ] {
+            draft["content"]["tasks"][0]["allowance"] = invalid;
+            assert!(parse(&draft).is_err());
+        }
+        let allowance = TaskExecutionAllowance {
+            max_seconds: 3_600,
+            max_tokens: 200_000,
+        };
+        draft["content"]["tasks"][0]["allowance"] = json!(allowance);
+        assert_eq!(
+            parse(&draft).unwrap().content.tasks[0].allowance,
+            Some(allowance)
+        );
     }
 
     #[test]

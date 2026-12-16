@@ -257,15 +257,17 @@ async fn build_command(
             .ok_or(StoreError::InvalidInput("provider_connection"))?
     };
     let preparation: TaskExecutionPreparation = decode(row.get("preparation"))?;
+    // Validate the immutable revision target before locking repository membership.
+    let revision_target = crate::store::publications::revision_target(
+        tx,
+        scope,
+        &inputs.repository,
+        &inputs.source_ref,
+    )
+    .await?;
     let runtime_preparation_id = runtime_binding(tx, scope, &inputs, &preparation, runtime).await?;
     Ok(TaskCommand {
-        revision_target: crate::store::publications::revision_target(
-            tx,
-            scope,
-            &inputs.repository,
-            &inputs.source_ref,
-        )
-        .await?,
+        revision_target,
         runtime_preparation_id,
         provider_credential_revision,
         attempt_id: attempt.to_owned(),
@@ -312,44 +314,18 @@ async fn runtime_binding(
     if preparation.reviewed_runtime.is_some() && preparation.reviewed_runtime.as_ref() != reviewed {
         return Err(StoreError::TaskExecutionConflict);
     }
-    if let Some(expected) = reviewed {
-        crate::store::repositories::lock_workspace_repository(
-            tx,
-            scope.workspace,
-            &expected.repository_id,
-        )
-        .await?;
-        let op = crate::store::runtime_preparations::project_runtime(
-            tx,
-            scope.workspace,
-            scope.project,
-            &inputs.repository,
-        )
-        .await
-        .map_err(|error| match error {
-            StoreError::NotFound => StoreError::TaskExecutionConflict,
-            error => error,
-        })?;
-        let same_runtime =
-            (&expected.repository_id, &expected.preparation_id) == (&op.repository_id, &op.id);
-        if !same_runtime
-            || inputs.runtime_image != op.evidence.candidate_image
-            || inputs.lock_digest != op.frozen.lock_digest
-        {
-            return Err(StoreError::TaskExecutionConflict);
-        }
-        return Ok(op.id);
+    let selected = crate::store::runtime_preparations::task_runtime(
+        tx,
+        scope,
+        &inputs.repository,
+        &inputs.runtime_image,
+        &inputs.lock_digest,
+    )
+    .await?;
+    if reviewed.is_some() && selected.as_ref() != reviewed {
+        return Err(StoreError::TaskExecutionConflict);
     }
-    let selected = tx
-        .query_opt(
-            "SELECT p.id FROM workflow_runtime_preparation_selections s
-             JOIN workflow_runtime_preparations p ON p.id=s.operation_id AND p.repository_id=s.repository_id
-             JOIN workflow_repositories r ON r.id=p.repository_id
-             JOIN workflow_workspace_repositories w ON w.repository_id=r.id AND w.workspace_id=$1
-             WHERE p.state='ready' AND ('https://github.com/' || r.full_name || '.git')=$2
-               AND p.evidence::jsonb->>'candidate_image'=$3 AND p.frozen::jsonb->>'lock_digest'=$4",
-            &[&scope.workspace, &inputs.repository, &inputs.runtime_image, &inputs.lock_digest],
-        )
-        .await?;
-    Ok(selected.map(|row| row.get(0)).unwrap_or_default())
+    Ok(selected
+        .map(|runtime| runtime.preparation_id)
+        .unwrap_or_default())
 }

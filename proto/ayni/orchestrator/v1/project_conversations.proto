@@ -21,6 +21,8 @@ service ProjectConversationService {
   rpc StartReviewedTask(StartReviewedTaskRequest) returns (StartReviewedTaskResponse);
   rpc GetTaskExecution(GetTaskExecutionRequest) returns (GetTaskExecutionResponse);
   rpc ApprovePlan(ApprovePlanRequest) returns (ApprovePlanResponse);
+  rpc GetPlanRun(GetPlanRunRequest) returns (GetPlanRunResponse);
+  rpc GetProjectExecutionSnapshot(GetProjectExecutionSnapshotRequest) returns (GetProjectExecutionSnapshotResponse);
   rpc GetPlanApproval(GetPlanApprovalRequest) returns (GetPlanApprovalResponse);
   rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
   rpc ConfirmTaskRecovery(ConfirmTaskRecoveryRequest) returns (ConfirmTaskRecoveryResponse);

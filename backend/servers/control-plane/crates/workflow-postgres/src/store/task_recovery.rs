@@ -189,6 +189,7 @@ impl WorkflowStore {
         let bytes = encode(&content)?;
         let row=tx.query_one("WITH inserted AS (INSERT INTO workflow_task_recovery(id,workspace_id,project_id,conversation_id,task_id,attempt_id,idempotency_key,request_digest,kind,question_id,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *) SELECT id,workspace_id,project_id,conversation_id,task_id,attempt_id,kind,content,workflow_ts_seconds(created_at),workflow_ts_nanos(created_at),idempotency_key FROM inserted", &[&support::new_id(),&scope.workspace,&scope.project,&scope.conversation,&task,&attempt,&key,&request_digest.as_bytes(),&kind,&question_id,&bytes]).await?;
         let result = projection(&row)?;
+        super::task_runs::update(&tx, scope, task, attempt, "task_recovery_recorded").await?;
         tx.commit().await?;
         driver.abort();
         Ok(result)

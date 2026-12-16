@@ -1,7 +1,7 @@
 //! Scoped preparation receipts and frozen attempts. No broker or worker side effects.
 use super::{StoreError, WorkflowStore, observation, support};
 use crate::{
-    execution::{ExecutionInputs, ReviewedRuntime, TaskExecutionPreparation, validate_inputs},
+    execution::{ExecutionInputs, ReviewedRuntime, TaskExecutionPreparation},
     plans::PlanScope,
 };
 use tokio_postgres::GenericClient;
@@ -84,7 +84,7 @@ impl WorkflowStore {
         let command = &result.command_id;
         let attempt = &result.attempt_id;
         let configuration = &result.configuration_revision_id;
-        let result_bytes = serde_json::to_vec(&result).map_err(|_| StoreError::CorruptState)?;
+        let result_bytes = result.encode()?;
         tx.execute("INSERT INTO workflow_task_preparations (command_id,workspace_id,project_id,conversation_id,task_id,idempotency_key,request_digest,result) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", &[&command,&scope.workspace,&scope.project,&scope.conversation,&task,&key,&&digest[..],&result_bytes]).await?;
         if !attempt.is_empty() {
             tx.execute("INSERT INTO workflow_task_attempts (id,workspace_id,project_id,conversation_id,plan_id,version_id,content_digest,approval_id,task_id,preparation_command_id,configuration_revision_id,inputs,state) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'prepared')", &[&attempt,&scope.workspace,&scope.project,&scope.conversation,&row.get::<_,String>(1),&row.get::<_,String>(2),&row.get::<_,String>(3),&row.get::<_,String>(4),&task,&command,&configuration,&bytes]).await?;
@@ -106,9 +106,9 @@ impl WorkflowStore {
     ) -> Result<Option<TaskExecutionPreparation>, StoreError> {
         self.get_task(scope, task).await?;
         let (client, driver) = crate::connect(&self.database_url).await?;
-        let mut result: Option<TaskExecutionPreparation> = client.query_opt("SELECT result FROM workflow_task_preparations WHERE workspace_id=$1 AND project_id=$2 AND conversation_id=$3 AND task_id=$4 ORDER BY command_id DESC LIMIT 1", &[&scope.workspace,&scope.project,&scope.conversation,&task]).await?.map(|row| decode(&row.get::<_,Vec<u8>>(0))).transpose()?;
+        let mut result: Option<TaskExecutionPreparation> = client.query_opt("SELECT result FROM workflow_task_preparations WHERE workspace_id=$1 AND project_id=$2 AND conversation_id=$3 AND task_id=$4 ORDER BY (convert_from(result,'UTF8')::json->>'conversation_revision')::bigint DESC LIMIT 1", &[&scope.workspace,&scope.project,&scope.conversation,&task]).await?.map(|row| decode(&row.get::<_,Vec<u8>>(0))).transpose()?;
         if let Some(ref mut preparation) = result
-            && let Some(row) = client.query_opt("SELECT c.result,a.inputs,a.configuration_revision_id,workflow_ts_seconds(r.created_at),workflow_ts_nanos(r.created_at) FROM workflow_task_recovery_confirmations c JOIN workflow_task_runs r ON r.attempt_id=c.attempt_id JOIN workflow_task_attempts a ON a.id=r.attempt_id WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.conversation_id=$3 AND r.task_id=$4 ORDER BY r.created_at DESC,r.attempt_id DESC LIMIT 1", &[&scope.workspace,&scope.project,&scope.conversation,&task]).await? {
+            && let Some(row) = client.query_opt("SELECT c.result,a.inputs,a.configuration_revision_id,workflow_ts_seconds(r.created_at),workflow_ts_nanos(r.created_at) FROM workflow_task_recovery_confirmations c JOIN workflow_task_runs r ON r.attempt_id=c.attempt_id JOIN workflow_task_attempts a ON a.id=r.attempt_id WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.conversation_id=$3 AND r.task_id=$4 AND NOT EXISTS (SELECT 1 FROM workflow_task_recovery_confirmations next WHERE next.parent_attempt_id=c.attempt_id)", &[&scope.workspace,&scope.project,&scope.conversation,&task]).await? {
                 let confirmation: super::task_recovery::RecoveryConfirmation = serde_json::from_slice(&row.get::<_,Vec<u8>>(0)).map_err(|_|StoreError::CorruptState)?;
                 preparation.command_id=confirmation.command_id;preparation.attempt_id=confirmation.attempt_id;
                 preparation.inputs=serde_json::from_slice(&row.get::<_,Vec<u8>>(1)).map_err(|_|StoreError::CorruptState)?;
@@ -128,6 +128,10 @@ fn blockers(
 ) -> Result<Vec<String>, StoreError> {
     if (!inputs.repository.is_empty() && inputs.repository != task.repository)
         || (!inputs.source_ref.is_empty() && inputs.source_ref != task.source_ref)
+        || task.allowance.is_some_and(|limits| {
+            (inputs.max_seconds != 0 && inputs.max_seconds != limits.max_seconds)
+                || (inputs.max_tokens != 0 && inputs.max_tokens != limits.max_tokens)
+        })
     {
         return Err(StoreError::InvalidInput("approved_execution_inputs"));
     }

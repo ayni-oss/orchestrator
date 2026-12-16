@@ -145,6 +145,63 @@ export function errorReasonToJSON(object: ErrorReason): string {
   }
 }
 
+export enum RecoveryHint {
+  RECOVERY_HINT_UNSPECIFIED = 0,
+  RECOVERY_HINT_RETRY_SAME_COMMAND = 1,
+  RECOVERY_HINT_REFRESH_SNAPSHOT = 2,
+  RECOVERY_HINT_REVIEW_AGAIN = 3,
+  RECOVERY_HINT_INSPECT_RECEIPT = 4,
+  RECOVERY_HINT_CORRECT_INPUT = 5,
+  UNRECOGNIZED = -1,
+}
+
+export function recoveryHintFromJSON(object: any): RecoveryHint {
+  switch (object) {
+    case 0:
+    case "RECOVERY_HINT_UNSPECIFIED":
+      return RecoveryHint.RECOVERY_HINT_UNSPECIFIED;
+    case 1:
+    case "RECOVERY_HINT_RETRY_SAME_COMMAND":
+      return RecoveryHint.RECOVERY_HINT_RETRY_SAME_COMMAND;
+    case 2:
+    case "RECOVERY_HINT_REFRESH_SNAPSHOT":
+      return RecoveryHint.RECOVERY_HINT_REFRESH_SNAPSHOT;
+    case 3:
+    case "RECOVERY_HINT_REVIEW_AGAIN":
+      return RecoveryHint.RECOVERY_HINT_REVIEW_AGAIN;
+    case 4:
+    case "RECOVERY_HINT_INSPECT_RECEIPT":
+      return RecoveryHint.RECOVERY_HINT_INSPECT_RECEIPT;
+    case 5:
+    case "RECOVERY_HINT_CORRECT_INPUT":
+      return RecoveryHint.RECOVERY_HINT_CORRECT_INPUT;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return RecoveryHint.UNRECOGNIZED;
+  }
+}
+
+export function recoveryHintToJSON(object: RecoveryHint): string {
+  switch (object) {
+    case RecoveryHint.RECOVERY_HINT_UNSPECIFIED:
+      return "RECOVERY_HINT_UNSPECIFIED";
+    case RecoveryHint.RECOVERY_HINT_RETRY_SAME_COMMAND:
+      return "RECOVERY_HINT_RETRY_SAME_COMMAND";
+    case RecoveryHint.RECOVERY_HINT_REFRESH_SNAPSHOT:
+      return "RECOVERY_HINT_REFRESH_SNAPSHOT";
+    case RecoveryHint.RECOVERY_HINT_REVIEW_AGAIN:
+      return "RECOVERY_HINT_REVIEW_AGAIN";
+    case RecoveryHint.RECOVERY_HINT_INSPECT_RECEIPT:
+      return "RECOVERY_HINT_INSPECT_RECEIPT";
+    case RecoveryHint.RECOVERY_HINT_CORRECT_INPUT:
+      return "RECOVERY_HINT_CORRECT_INPUT";
+    case RecoveryHint.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
 /** ErrorDetail is packed into the standard rich gRPC status details list. */
 export interface ErrorDetail {
   reason: ErrorReason;
@@ -162,6 +219,7 @@ export interface ErrorDetail {
   metadata: ErrorMetadata[];
   /** request_id is the accepted correlation metadata value, at most 64 ASCII bytes. */
   requestId?: string | undefined;
+  recoveryHint: RecoveryHint;
 }
 
 /** ErrorMetadata carries one bounded, non-secret error attribute. */
@@ -173,7 +231,15 @@ export interface ErrorMetadata {
 }
 
 function createBaseErrorDetail(): ErrorDetail {
-  return { reason: 0, message: "", resourceType: undefined, resourceId: undefined, metadata: [], requestId: undefined };
+  return {
+    reason: 0,
+    message: "",
+    resourceType: undefined,
+    resourceId: undefined,
+    metadata: [],
+    requestId: undefined,
+    recoveryHint: 0,
+  };
 }
 
 export const ErrorDetail: MessageFns<ErrorDetail> = {
@@ -195,6 +261,9 @@ export const ErrorDetail: MessageFns<ErrorDetail> = {
     }
     if (message.requestId !== undefined) {
       writer.uint32(50).string(message.requestId);
+    }
+    if (message.recoveryHint !== 0) {
+      writer.uint32(56).int32(message.recoveryHint);
     }
     return writer;
   },
@@ -260,6 +329,14 @@ export const ErrorDetail: MessageFns<ErrorDetail> = {
             message.requestId = reader.string();
             continue;
           }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.recoveryHint = reader.int32() as any;
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -294,6 +371,11 @@ export const ErrorDetail: MessageFns<ErrorDetail> = {
         : isSet(object.request_id)
         ? globalThis.String(object.request_id)
         : undefined,
+      recoveryHint: isSet(object.recoveryHint)
+        ? recoveryHintFromJSON(object.recoveryHint)
+        : isSet(object.recovery_hint)
+        ? recoveryHintFromJSON(object.recovery_hint)
+        : 0,
     };
   },
 
@@ -317,6 +399,9 @@ export const ErrorDetail: MessageFns<ErrorDetail> = {
     if (message.requestId !== undefined) {
       obj.requestId = message.requestId;
     }
+    if (message.recoveryHint !== 0) {
+      obj.recoveryHint = recoveryHintToJSON(message.recoveryHint);
+    }
     return obj;
   },
 
@@ -331,6 +416,7 @@ export const ErrorDetail: MessageFns<ErrorDetail> = {
     message.resourceId = object.resourceId ?? undefined;
     message.metadata = object.metadata?.map((e) => ErrorMetadata.fromPartial(e)) || [];
     message.requestId = object.requestId ?? undefined;
+    message.recoveryHint = object.recoveryHint ?? 0;
     return message;
   },
 };

@@ -17,6 +17,8 @@ use ayni_orchestrator_workflow_postgres::{
 };
 use std::error::Error;
 use uuid::Uuid;
+#[path = "support/publication_membership.rs"]
+mod publication_membership;
 #[path = "support/source_retention.rs"]
 mod source_retention;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
@@ -46,7 +48,7 @@ impl Fixture {
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL with separate runtime role"]
 async fn publication_freezes_reviewed_evidence_and_never_reissues_create_authority() -> Result {
-    let f = fixture()
+    let f = fixture(4, Some(1), REPOSITORY)
         .await
         .map_err(|e| format!("publication fixture: {e}"))?;
     deny_ineligible_and_rollback(&f)
@@ -115,13 +117,21 @@ async fn publication_freezes_reviewed_evidence_and_never_reissues_create_authori
     cancel_and_expire(&f)
         .await
         .map_err(|e| format!("publication cancellation/expiry: {e}"))?;
-    accepted_multi_dependency_selections_are_exact_and_survive_restart(&fixture().await?).await?;
+    maximum_upstream_selections_are_exact_and_survive_restart(
+        &fixture(31, None, REPOSITORY).await?,
+    )
+    .await?;
+    publication_membership::prove().await?;
     println!(
         "publication-authority: reviewed-quality=pass immutable-inputs=pass receipt-retry=pass rollback=pass consumed-create-permit=pass lease-fence=pass uncertain-recovery=pass cancellation=pass expiry=pass"
     );
     Ok(())
 }
-async fn fixture() -> Result<Fixture> {
+async fn fixture(
+    upstream_count: usize,
+    failing_task: Option<usize>,
+    repository: &str,
+) -> Result<Fixture> {
     let admin = std::env::var("AYNI_POSTGRES_FEASIBILITY_URL")?;
     let runtime = std::env::var("AYNI_POSTGRES_RUNTIME_FEASIBILITY_URL")?;
     migrate_for_runtime(
@@ -154,16 +164,16 @@ async fn fixture() -> Result<Fixture> {
         title: "Reviewable changes".into(),
         objective: "Publish reviewed changes".into(),
         scope: "Only selected repository".into(),
-        tasks: (0..6)
+        tasks: (0..=upstream_count)
             .map(|n| PlanTaskSpecification {
                 key: format!("task{n}"),
                 objective: "Improve the fixture".into(),
                 scope: "A single file".into(),
                 acceptance_criteria: vec!["Managed quality passes".into()],
-                repository: REPOSITORY.into(),
+                repository: repository.into(),
                 source_ref: "refs/heads/alpha".into(),
-                depends_on: if n >= 4 {
-                    vec!["task0".into(), "task2".into()]
+                depends_on: if n == upstream_count {
+                    (0..n).map(|i| format!("task{i}")).collect()
                 } else {
                     vec![]
                 },
@@ -186,7 +196,7 @@ async fn fixture() -> Result<Fixture> {
         )
         .await?;
     let inputs = ExecutionInputs {
-        repository: REPOSITORY.into(),
+        repository: repository.into(),
         source_ref: "refs/heads/alpha".into(),
         source_commit: "a".repeat(40),
         lock_digest: digest(b"lock"),
@@ -197,11 +207,11 @@ async fn fixture() -> Result<Fixture> {
     };
     let mut attempts = Vec::new();
     let mut quality = QualityOutcome::default();
-    for (n, task) in approved.tasks.iter().take(4).enumerate() {
+    for (n, task) in approved.tasks.iter().take(upstream_count).enumerate() {
         let a = store
             .prepare_task_execution(scope, &key(), &task.id, &inputs)
             .await?;
-        let q = complete(&store, scope, &a, n != 1)
+        let q = complete(&store, scope, &a, Some(n) != failing_task)
             .await
             .map_err(|e| format!("fixture coding {n}: {e}"))?;
         if n == 0 {
@@ -382,7 +392,12 @@ async fn deny_ineligible_and_rollback(f: &Fixture) -> Result {
     driver.abort();
     Ok(())
 }
-async fn recover_ambiguous_create(f: &Fixture, id: &str, old_uid: &str, commit: &str) -> Result {
+async fn reject_inconsistent_completion(
+    f: &Fixture,
+    id: &str,
+    old_uid: &str,
+    commit: &str,
+) -> Result {
     let blocked = Worker::Report {
         outcome: PublicationOutcome {
             state: "blocked".into(),
@@ -409,7 +424,15 @@ async fn recover_ambiguous_create(f: &Fixture, id: &str, old_uid: &str, commit: 
             .await
             .is_err()
     );
+    Ok(())
+}
+
+async fn recover_ambiguous_create(f: &Fixture, id: &str, old_uid: &str, commit: &str) -> Result {
+    reject_inconsistent_completion(f, id, old_uid, commit).await?;
     let (db, driver) = connect(&f.admin).await?;
+    let task = f.store.get_task(f.scope(), &f.attempts[0].task_id).await?;
+    let before = f.store.get_plan_run(f.scope(), &task.plan_id).await?;
+    assert_eq!(before.tasks[0].publication_state, "creating");
     db.execute("UPDATE workflow_task_publications SET lease_until=clock_timestamp()-interval '1 second' WHERE publication_id=$1",&[&id]).await?;
     let uid = key();
     let poll = Supervisor::Poll {
@@ -424,6 +447,21 @@ async fn recover_ambiguous_create(f: &Fixture, id: &str, old_uid: &str, commit: 
         .ok_or("recovered claim")?;
     assert_eq!(run.generation, 2);
     assert_eq!(run.state, "uncertain");
+    let repeated = Worker::Prepared {
+        commit_sha: run.commit_sha,
+        tree_sha: run.tree_sha,
+    };
+    assert!(matches!(
+        f.store
+            .publication_worker((&f.workspace, REPOSITORY), id, 2, &uid, &repeated)
+            .await,
+        Err(StoreError::TaskExecutionConflict)
+    ));
+    let after = f.store.get_plan_run(f.scope(), &task.plan_id).await?;
+    assert_eq!(after.revision, before.revision + 1);
+    assert_ne!(before.cursor, after.cursor);
+    assert_eq!(after.tasks[0].publication_state, "uncertain");
+    assert!(!after.tasks[0].can_recheck_publication);
     assert!(
         f.store
             .publication_worker(
@@ -717,26 +755,22 @@ async fn verify_retained_outcome(
     clippy::too_many_lines,
     reason = "one integration scenario binds exact reviewed edges, accepted commits and replay"
 )]
-async fn accepted_multi_dependency_selections_are_exact_and_survive_restart(f: &Fixture) -> Result {
+async fn maximum_upstream_selections_are_exact_and_survive_restart(f: &Fixture) -> Result {
     use ayni_orchestrator_workflow_postgres::execution::UpstreamSelection;
     let tasks = f.store.list_tasks(f.scope(), "", 32).await?.tasks;
     let dependent = tasks
         .iter()
-        .find(|task| task.proposed_task_key == "task4")
+        .find(|task| task.proposed_task_key == "task31")
         .ok_or("dependent")?;
-    let second = tasks
-        .iter()
-        .find(|task| task.proposed_task_key == "task5")
-        .ok_or("second dependent")?;
     let mut inputs = f.attempts[0].inputs.clone();
     let blocked = f
         .store
         .prepare_task_execution(f.scope(), &key(), &dependent.id, &inputs)
         .await?;
     assert!(blocked.attempt_id.is_empty());
-    assert_eq!(blocked.blockers.len(), 2);
-    for (index, commit) in [(0, "c".repeat(40)), (2, "d".repeat(40))] {
-        let a = &f.attempts[index];
+    assert_eq!(blocked.blockers.len(), 31);
+    for (index, a) in f.attempts.iter().enumerate() {
+        let commit = format!("{:040x}", index + 1);
         let run = f
             .store
             .get_task_run(f.scope(), &a.task_id, &a.attempt_id)
@@ -837,15 +871,29 @@ async fn accepted_multi_dependency_selections_are_exact_and_survive_restart(f: &
         Err(StoreError::InvalidInput("upstream_selection"))
     ));
     wrong = inputs.clone();
-    wrong.upstream_selections[0].task_id.clone_from(&second.id);
+    wrong.upstream_selections[0]
+        .task_id
+        .clone_from(&dependent.id);
     assert!(
         f.store
             .prepare_task_execution(f.scope(), &key(), &dependent.id, &wrong)
             .await
             .is_err()
     );
-    // The helper separately proves ancestry; here an explicit integrated source
-    // commit is retained together with both accepted upstream identities.
+    let mut excessive = inputs.clone();
+    excessive.upstream_selections.push(UpstreamSelection {
+        task_id: key(),
+        attempt_id: key(),
+        commit_sha: "e".repeat(40),
+    });
+    assert!(matches!(
+        f.store
+            .prepare_task_execution(f.scope(), &key(), &dependent.id, &excessive)
+            .await,
+        Err(StoreError::Capacity("upstream_selections"))
+    ));
+    // The helper separately proves ancestry. Retain every accepted identity
+    // together with the integrated source commit in the attempt and its receipt.
     inputs.source_commit = "f".repeat(40);
     let receipt_key = key();
     let prepared = f
@@ -854,6 +902,15 @@ async fn accepted_multi_dependency_selections_are_exact_and_survive_restart(f: &
         .await?;
     assert!(!prepared.attempt_id.is_empty());
     assert_eq!(prepared.inputs, inputs);
+    let (reader, driver) = connect(&f.runtime).await?;
+    let row = reader
+        .query_one(
+            "SELECT inputs FROM workflow_task_attempts WHERE id=$1",
+            &[&prepared.attempt_id],
+        )
+        .await?;
+    assert_eq!(row.get::<_, Vec<u8>>(0), serde_json::to_vec(&inputs)?);
+    driver.abort();
     let reopened = WorkflowStore::new(f.runtime.clone());
     assert_eq!(
         reopened

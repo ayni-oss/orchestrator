@@ -34,8 +34,12 @@ import {
   CreatePlanResponse,
   GetPlanApprovalRequest,
   GetPlanApprovalResponse,
+  GetPlanRunRequest,
+  GetPlanRunResponse,
   GetPlanVersionRequest,
   GetPlanVersionResponse,
+  GetProjectExecutionSnapshotRequest,
+  GetProjectExecutionSnapshotResponse,
   GetTaskAttemptRequest,
   GetTaskAttemptResponse,
   GetTaskExecutionRequest,
@@ -5390,6 +5394,28 @@ export const ProjectConversationServiceService = {
     responseSerialize: (value: ApprovePlanResponse): Buffer => Buffer.from(ApprovePlanResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): ApprovePlanResponse => ApprovePlanResponse.decode(value),
   },
+  getPlanRun: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/GetPlanRun" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetPlanRunRequest): Buffer => Buffer.from(GetPlanRunRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetPlanRunRequest => GetPlanRunRequest.decode(value),
+    responseSerialize: (value: GetPlanRunResponse): Buffer => Buffer.from(GetPlanRunResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetPlanRunResponse => GetPlanRunResponse.decode(value),
+  },
+  getProjectExecutionSnapshot: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/GetProjectExecutionSnapshot" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetProjectExecutionSnapshotRequest): Buffer =>
+      Buffer.from(GetProjectExecutionSnapshotRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetProjectExecutionSnapshotRequest =>
+      GetProjectExecutionSnapshotRequest.decode(value),
+    responseSerialize: (value: GetProjectExecutionSnapshotResponse): Buffer =>
+      Buffer.from(GetProjectExecutionSnapshotResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetProjectExecutionSnapshotResponse =>
+      GetProjectExecutionSnapshotResponse.decode(value),
+  },
   getPlanApproval: {
     path: "/ayni.orchestrator.v1.ProjectConversationService/GetPlanApproval" as const,
     requestStream: false as const,
@@ -5675,6 +5701,8 @@ export interface ProjectConversationServiceServer extends UntypedServiceImplemen
   startReviewedTask: handleUnaryCall<StartReviewedTaskRequest, StartReviewedTaskResponse>;
   getTaskExecution: handleUnaryCall<GetTaskExecutionRequest, GetTaskExecutionResponse>;
   approvePlan: handleUnaryCall<ApprovePlanRequest, ApprovePlanResponse>;
+  getPlanRun: handleUnaryCall<GetPlanRunRequest, GetPlanRunResponse>;
+  getProjectExecutionSnapshot: handleUnaryCall<GetProjectExecutionSnapshotRequest, GetProjectExecutionSnapshotResponse>;
   getPlanApproval: handleUnaryCall<GetPlanApprovalRequest, GetPlanApprovalResponse>;
   listTasks: handleUnaryCall<ListTasksRequest, ListTasksResponse>;
   confirmTaskRecovery: handleUnaryCall<ConfirmTaskRecoveryRequest, ConfirmTaskRecoveryResponse>;
@@ -5900,6 +5928,36 @@ export interface ProjectConversationServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: ApprovePlanResponse) => void,
+  ): ClientUnaryCall;
+  getPlanRun(
+    request: GetPlanRunRequest,
+    callback: (error: ServiceError | null, response: GetPlanRunResponse) => void,
+  ): ClientUnaryCall;
+  getPlanRun(
+    request: GetPlanRunRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: GetPlanRunResponse) => void,
+  ): ClientUnaryCall;
+  getPlanRun(
+    request: GetPlanRunRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: GetPlanRunResponse) => void,
+  ): ClientUnaryCall;
+  getProjectExecutionSnapshot(
+    request: GetProjectExecutionSnapshotRequest,
+    callback: (error: ServiceError | null, response: GetProjectExecutionSnapshotResponse) => void,
+  ): ClientUnaryCall;
+  getProjectExecutionSnapshot(
+    request: GetProjectExecutionSnapshotRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: GetProjectExecutionSnapshotResponse) => void,
+  ): ClientUnaryCall;
+  getProjectExecutionSnapshot(
+    request: GetProjectExecutionSnapshotRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: GetProjectExecutionSnapshotResponse) => void,
   ): ClientUnaryCall;
   getPlanApproval(
     request: GetPlanApprovalRequest,

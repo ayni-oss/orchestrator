@@ -51,7 +51,8 @@ The create-only fields are empty in revise commands; server-assigned IDs do not 
 | Constraints, questions, acceptance criteria, unresolved inputs | At most 16 nonblank items per list; 2,048 UTF-8 bytes per item. |
 | Task key | 1–64 ASCII letters, digits, underscore or hyphen; unique within a version. |
 | Declared repository/source | 1,024/256 UTF-8 bytes; empty means unspecified. |
-| Execution limits | 2,048 UTF-8 bytes of declared constraints; empty means unspecified, never unlimited authority. |
+| Execution limits | Up to 2,048 UTF-8 bytes of descriptive constraints. The server never derives numeric budgets from prose. |
+| Initial task allowance | Optional `allowance` with both `max_seconds` (1–3,600) and `max_tokens` (1–200,000). The pair is part of the reviewed content digest. Omitting it preserves existing plan bytes and [review defaults](task-execution.md#reviewed-repository-tasks). |
 | Version-history page | Default 10, maximum 20 summary records; exclusive descending ordinal cursor. |
 | List/snapshot | At most 32 plan heads; full content is fetched separately. |
 
