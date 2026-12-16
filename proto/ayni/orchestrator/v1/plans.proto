@@ -190,6 +190,50 @@ message AdmittedTask {
   repeated string execution_blockers = 12;
   google.protobuf.Timestamp created_at = 13;
 }
+// Read-only check of the exact current head. Never grants authority or contacts a provider.
+message ValidatePlanVersionRequest {
+  string workspace_id = 1;
+  string project_id = 2;
+  string conversation_id = 3;
+  string plan_id = 4;
+  string expected_version_id = 5;
+  string content_digest = 6;
+}
+enum PlanApprovalBlocker {
+  PLAN_APPROVAL_BLOCKER_UNSPECIFIED = 0;
+  PLAN_APPROVAL_BLOCKER_UNRESOLVED_QUESTIONS = 1;
+  PLAN_APPROVAL_BLOCKER_NO_TASKS = 2;
+  PLAN_APPROVAL_BLOCKER_MISSING_ACCEPTANCE_CRITERIA = 3;
+  PLAN_APPROVAL_BLOCKER_ALREADY_APPROVED = 4;
+}
+// Local prerequisites for a catalog-backed run, separate from plan approval.
+enum TaskReviewBlocker {
+  TASK_REVIEW_BLOCKER_UNSPECIFIED = 0;
+  TASK_REVIEW_BLOCKER_UNRESOLVED_INPUTS = 1;
+  TASK_REVIEW_BLOCKER_REPOSITORY_REQUIRED = 2;
+  TASK_REVIEW_BLOCKER_BRANCH_REQUIRED = 3;
+  TASK_REVIEW_BLOCKER_UPSTREAM_SELECTION_REQUIRED = 4;
+  TASK_REVIEW_BLOCKER_WORKSPACE_ACCESS_REQUIRED = 5;
+  TASK_REVIEW_BLOCKER_SOURCE_UNAVAILABLE = 6;
+  TASK_REVIEW_BLOCKER_PROJECT_ASSOCIATION_REQUIRED = 7;
+  TASK_REVIEW_BLOCKER_VERIFIED_RUNTIME_REQUIRED = 8;
+}
+message PlanTaskValidation {
+  string task_key = 1;
+  bool missing_acceptance_criteria = 2;
+  // An empty list still requires live source and lock checks at run review.
+  repeated TaskReviewBlocker review_blockers = 3;
+  // Effective time and token limits for the initial reviewed run.
+  TaskExecutionAllowance allowance = 4;
+}
+message ValidatePlanVersionResponse {
+  string plan_id = 1;
+  string version_id = 2;
+  string content_digest = 3;
+  // Empty when a fresh approval could proceed at the time of this read.
+  repeated PlanApprovalBlocker approval_blockers = 4;
+  repeated PlanTaskValidation tasks = 5; // In reviewed order.
+}
 message ApprovePlanRequest {
   string workspace_id = 1;
   string project_id = 2;

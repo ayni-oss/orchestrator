@@ -104,6 +104,15 @@ async fn plan_review(app: &axum::Router, scope: &Value) -> Result {
     let (status, current) = call(app, "GetPlanVersion", read.clone()).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(current["version"], created["version"]);
+    let mut check = read.clone();
+    check["expectedVersionId"] = current["version"]["id"].clone();
+    check["contentDigest"] = current["version"]["contentDigest"].clone();
+    let (status, report) = call(app, "ValidatePlanVersion", check.clone()).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        report["approvalBlockers"],
+        json!(["PLAN_APPROVAL_BLOCKER_NO_TASKS"])
+    );
     let mut revise = read.clone();
     revise["idempotencyKey"] = json!(Uuid::now_v7().to_string());
     revise["expectedVersionId"] = created["version"]["id"].clone();
@@ -113,6 +122,9 @@ async fn plan_review(app: &axum::Router, scope: &Value) -> Result {
     let (status, updated) = call(app, "RevisePlan", revise.clone()).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(updated["version"]["ordinal"], "2");
+    let (status, stale) = call(app, "ValidatePlanVersion", check).await?;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(stale["reason"], "ERROR_REASON_PLAN_VERSION_CONFLICT");
     revise["idempotencyKey"] = json!(Uuid::now_v7().to_string());
     let (status, error) = call(app, "RevisePlan", revise).await?;
     assert_eq!(status, StatusCode::CONFLICT);

@@ -200,6 +200,64 @@ pub(super) fn task(v: model::AdmittedTask) -> v1::AdmittedTask {
     }
 }
 
+fn approval_blocker(value: model::PlanApprovalBlocker) -> i32 {
+    use model::PlanApprovalBlocker as Source;
+    use v1::PlanApprovalBlocker as Target;
+    match value {
+        Source::UnresolvedQuestions => Target::UnresolvedQuestions,
+        Source::NoTasks => Target::NoTasks,
+        Source::MissingAcceptanceCriteria => Target::MissingAcceptanceCriteria,
+        Source::AlreadyApproved => Target::AlreadyApproved,
+    }
+    .into()
+}
+
+fn review_blocker(value: model::TaskReviewBlocker) -> i32 {
+    use model::TaskReviewBlocker as Source;
+    use v1::TaskReviewBlocker as Target;
+    match value {
+        Source::UnresolvedInputs => Target::UnresolvedInputs,
+        Source::RepositoryRequired => Target::RepositoryRequired,
+        Source::BranchRequired => Target::BranchRequired,
+        Source::UpstreamSelectionRequired => Target::UpstreamSelectionRequired,
+        Source::WorkspaceAccessRequired => Target::WorkspaceAccessRequired,
+        Source::SourceUnavailable => Target::SourceUnavailable,
+        Source::ProjectAssociationRequired => Target::ProjectAssociationRequired,
+        Source::VerifiedRuntimeRequired => Target::VerifiedRuntimeRequired,
+    }
+    .into()
+}
+
+pub(super) fn validation(report: model::PlanValidation) -> v1::ValidatePlanVersionResponse {
+    v1::ValidatePlanVersionResponse {
+        plan_id: report.plan_id,
+        version_id: report.version_id,
+        content_digest: report.content_digest,
+        approval_blockers: report
+            .approval_blockers
+            .into_iter()
+            .map(approval_blocker)
+            .collect(),
+        tasks: report
+            .tasks
+            .into_iter()
+            .map(|task| v1::PlanTaskValidation {
+                task_key: task.task_key,
+                missing_acceptance_criteria: task.missing_acceptance_criteria,
+                review_blockers: task
+                    .review_blockers
+                    .into_iter()
+                    .map(review_blocker)
+                    .collect(),
+                allowance: Some(v1::TaskExecutionAllowance {
+                    max_seconds: task.allowance.max_seconds,
+                    max_tokens: task.allowance.max_tokens,
+                }),
+            })
+            .collect(),
+    }
+}
+
 pub(super) fn approved(v: model::ApprovedPlan) -> v1::ApprovePlanResponse {
     v1::ApprovePlanResponse {
         approval: Some(approval(v.approval)),

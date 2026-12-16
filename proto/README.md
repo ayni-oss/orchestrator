@@ -21,6 +21,13 @@ reflection and query their serving status through gRPC health checks.
 worker listener. The local contributor gateway forwards an allowlist of workflow
 RPCs using Rust ProtoJSON and SSE. [Telemetry definitions](ayni/orchestrator/v1/telemetry.proto)
 
+Before `ApprovePlan`, call `ValidatePlanVersion` with the workspace, project,
+conversation, plan ID, expected version ID and content digest from `GetPlanVersion`.
+Resolve any `approval_blockers` before a new approval. Each task also reports
+its effective reviewed allowance and local `review_blockers`. A missing runtime
+can block the run while the plan remains reviewable. The read grants no
+permissions and performs no external checks. See [plan validation](../docs/technical/architecture/plan-review.md#validation-before-approval).
+
 `ReviewTaskRun` previews the scoped repository, source commit, verified runtime
 and limits. `StartReviewedTask` accepts the reviewed inputs and an idempotency
 key. After execution and managed quality pass, `ReviewTaskPublication` previews

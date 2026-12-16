@@ -8,6 +8,133 @@
 import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf/wire";
 import { Timestamp } from "../../../google/protobuf/timestamp";
 
+export enum PlanApprovalBlocker {
+  PLAN_APPROVAL_BLOCKER_UNSPECIFIED = 0,
+  PLAN_APPROVAL_BLOCKER_UNRESOLVED_QUESTIONS = 1,
+  PLAN_APPROVAL_BLOCKER_NO_TASKS = 2,
+  PLAN_APPROVAL_BLOCKER_MISSING_ACCEPTANCE_CRITERIA = 3,
+  PLAN_APPROVAL_BLOCKER_ALREADY_APPROVED = 4,
+  UNRECOGNIZED = -1,
+}
+
+export function planApprovalBlockerFromJSON(object: any): PlanApprovalBlocker {
+  switch (object) {
+    case 0:
+    case "PLAN_APPROVAL_BLOCKER_UNSPECIFIED":
+      return PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_UNSPECIFIED;
+    case 1:
+    case "PLAN_APPROVAL_BLOCKER_UNRESOLVED_QUESTIONS":
+      return PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_UNRESOLVED_QUESTIONS;
+    case 2:
+    case "PLAN_APPROVAL_BLOCKER_NO_TASKS":
+      return PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_NO_TASKS;
+    case 3:
+    case "PLAN_APPROVAL_BLOCKER_MISSING_ACCEPTANCE_CRITERIA":
+      return PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_MISSING_ACCEPTANCE_CRITERIA;
+    case 4:
+    case "PLAN_APPROVAL_BLOCKER_ALREADY_APPROVED":
+      return PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_ALREADY_APPROVED;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return PlanApprovalBlocker.UNRECOGNIZED;
+  }
+}
+
+export function planApprovalBlockerToJSON(object: PlanApprovalBlocker): string {
+  switch (object) {
+    case PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_UNSPECIFIED:
+      return "PLAN_APPROVAL_BLOCKER_UNSPECIFIED";
+    case PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_UNRESOLVED_QUESTIONS:
+      return "PLAN_APPROVAL_BLOCKER_UNRESOLVED_QUESTIONS";
+    case PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_NO_TASKS:
+      return "PLAN_APPROVAL_BLOCKER_NO_TASKS";
+    case PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_MISSING_ACCEPTANCE_CRITERIA:
+      return "PLAN_APPROVAL_BLOCKER_MISSING_ACCEPTANCE_CRITERIA";
+    case PlanApprovalBlocker.PLAN_APPROVAL_BLOCKER_ALREADY_APPROVED:
+      return "PLAN_APPROVAL_BLOCKER_ALREADY_APPROVED";
+    case PlanApprovalBlocker.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
+/** Local prerequisites for a catalog-backed run, separate from plan approval. */
+export enum TaskReviewBlocker {
+  TASK_REVIEW_BLOCKER_UNSPECIFIED = 0,
+  TASK_REVIEW_BLOCKER_UNRESOLVED_INPUTS = 1,
+  TASK_REVIEW_BLOCKER_REPOSITORY_REQUIRED = 2,
+  TASK_REVIEW_BLOCKER_BRANCH_REQUIRED = 3,
+  TASK_REVIEW_BLOCKER_UPSTREAM_SELECTION_REQUIRED = 4,
+  TASK_REVIEW_BLOCKER_WORKSPACE_ACCESS_REQUIRED = 5,
+  TASK_REVIEW_BLOCKER_SOURCE_UNAVAILABLE = 6,
+  TASK_REVIEW_BLOCKER_PROJECT_ASSOCIATION_REQUIRED = 7,
+  TASK_REVIEW_BLOCKER_VERIFIED_RUNTIME_REQUIRED = 8,
+  UNRECOGNIZED = -1,
+}
+
+export function taskReviewBlockerFromJSON(object: any): TaskReviewBlocker {
+  switch (object) {
+    case 0:
+    case "TASK_REVIEW_BLOCKER_UNSPECIFIED":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_UNSPECIFIED;
+    case 1:
+    case "TASK_REVIEW_BLOCKER_UNRESOLVED_INPUTS":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_UNRESOLVED_INPUTS;
+    case 2:
+    case "TASK_REVIEW_BLOCKER_REPOSITORY_REQUIRED":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_REPOSITORY_REQUIRED;
+    case 3:
+    case "TASK_REVIEW_BLOCKER_BRANCH_REQUIRED":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_BRANCH_REQUIRED;
+    case 4:
+    case "TASK_REVIEW_BLOCKER_UPSTREAM_SELECTION_REQUIRED":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_UPSTREAM_SELECTION_REQUIRED;
+    case 5:
+    case "TASK_REVIEW_BLOCKER_WORKSPACE_ACCESS_REQUIRED":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_WORKSPACE_ACCESS_REQUIRED;
+    case 6:
+    case "TASK_REVIEW_BLOCKER_SOURCE_UNAVAILABLE":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_SOURCE_UNAVAILABLE;
+    case 7:
+    case "TASK_REVIEW_BLOCKER_PROJECT_ASSOCIATION_REQUIRED":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_PROJECT_ASSOCIATION_REQUIRED;
+    case 8:
+    case "TASK_REVIEW_BLOCKER_VERIFIED_RUNTIME_REQUIRED":
+      return TaskReviewBlocker.TASK_REVIEW_BLOCKER_VERIFIED_RUNTIME_REQUIRED;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return TaskReviewBlocker.UNRECOGNIZED;
+  }
+}
+
+export function taskReviewBlockerToJSON(object: TaskReviewBlocker): string {
+  switch (object) {
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_UNSPECIFIED:
+      return "TASK_REVIEW_BLOCKER_UNSPECIFIED";
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_UNRESOLVED_INPUTS:
+      return "TASK_REVIEW_BLOCKER_UNRESOLVED_INPUTS";
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_REPOSITORY_REQUIRED:
+      return "TASK_REVIEW_BLOCKER_REPOSITORY_REQUIRED";
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_BRANCH_REQUIRED:
+      return "TASK_REVIEW_BLOCKER_BRANCH_REQUIRED";
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_UPSTREAM_SELECTION_REQUIRED:
+      return "TASK_REVIEW_BLOCKER_UPSTREAM_SELECTION_REQUIRED";
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_WORKSPACE_ACCESS_REQUIRED:
+      return "TASK_REVIEW_BLOCKER_WORKSPACE_ACCESS_REQUIRED";
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_SOURCE_UNAVAILABLE:
+      return "TASK_REVIEW_BLOCKER_SOURCE_UNAVAILABLE";
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_PROJECT_ASSOCIATION_REQUIRED:
+      return "TASK_REVIEW_BLOCKER_PROJECT_ASSOCIATION_REQUIRED";
+    case TaskReviewBlocker.TASK_REVIEW_BLOCKER_VERIFIED_RUNTIME_REQUIRED:
+      return "TASK_REVIEW_BLOCKER_VERIFIED_RUNTIME_REQUIRED";
+    case TaskReviewBlocker.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
 /**
  * A snapshot is an observation, never a permit. The matching command checks
  * authority again. UNOBSERVED explicitly means no retained evidence.
@@ -528,6 +655,35 @@ export interface AdmittedTask {
   state: string;
   executionBlockers: string[];
   createdAt?: Date | undefined;
+}
+
+/** Read-only check of the exact current head. Never grants authority or contacts a provider. */
+export interface ValidatePlanVersionRequest {
+  workspaceId: string;
+  projectId: string;
+  conversationId: string;
+  planId: string;
+  expectedVersionId: string;
+  contentDigest: string;
+}
+
+export interface PlanTaskValidation {
+  taskKey: string;
+  missingAcceptanceCriteria: boolean;
+  /** An empty list still requires live source and lock checks at run review. */
+  reviewBlockers: TaskReviewBlocker[];
+  /** Effective time and token limits for the initial reviewed run. */
+  allowance?: TaskExecutionAllowance | undefined;
+}
+
+export interface ValidatePlanVersionResponse {
+  planId: string;
+  versionId: string;
+  contentDigest: string;
+  /** Empty when a fresh approval could proceed at the time of this read. */
+  approvalBlockers: PlanApprovalBlocker[];
+  /** In reviewed order. */
+  tasks: PlanTaskValidation[];
 }
 
 export interface ApprovePlanRequest {
@@ -4685,6 +4841,485 @@ export const AdmittedTask: MessageFns<AdmittedTask> = {
     message.state = object.state ?? "";
     message.executionBlockers = object.executionBlockers?.map((e) => e) || [];
     message.createdAt = object.createdAt ?? undefined;
+    return message;
+  },
+};
+
+function createBaseValidatePlanVersionRequest(): ValidatePlanVersionRequest {
+  return { workspaceId: "", projectId: "", conversationId: "", planId: "", expectedVersionId: "", contentDigest: "" };
+}
+
+export const ValidatePlanVersionRequest: MessageFns<ValidatePlanVersionRequest> = {
+  encode(message: ValidatePlanVersionRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.workspaceId !== "") {
+      writer.uint32(10).string(message.workspaceId);
+    }
+    if (message.projectId !== "") {
+      writer.uint32(18).string(message.projectId);
+    }
+    if (message.conversationId !== "") {
+      writer.uint32(26).string(message.conversationId);
+    }
+    if (message.planId !== "") {
+      writer.uint32(34).string(message.planId);
+    }
+    if (message.expectedVersionId !== "") {
+      writer.uint32(42).string(message.expectedVersionId);
+    }
+    if (message.contentDigest !== "") {
+      writer.uint32(50).string(message.contentDigest);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ValidatePlanVersionRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseValidatePlanVersionRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.workspaceId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.projectId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.conversationId = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.planId = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.expectedVersionId = reader.string();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.contentDigest = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ValidatePlanVersionRequest {
+    return {
+      workspaceId: isSet(object.workspaceId)
+        ? globalThis.String(object.workspaceId)
+        : isSet(object.workspace_id)
+        ? globalThis.String(object.workspace_id)
+        : "",
+      projectId: isSet(object.projectId)
+        ? globalThis.String(object.projectId)
+        : isSet(object.project_id)
+        ? globalThis.String(object.project_id)
+        : "",
+      conversationId: isSet(object.conversationId)
+        ? globalThis.String(object.conversationId)
+        : isSet(object.conversation_id)
+        ? globalThis.String(object.conversation_id)
+        : "",
+      planId: isSet(object.planId)
+        ? globalThis.String(object.planId)
+        : isSet(object.plan_id)
+        ? globalThis.String(object.plan_id)
+        : "",
+      expectedVersionId: isSet(object.expectedVersionId)
+        ? globalThis.String(object.expectedVersionId)
+        : isSet(object.expected_version_id)
+        ? globalThis.String(object.expected_version_id)
+        : "",
+      contentDigest: isSet(object.contentDigest)
+        ? globalThis.String(object.contentDigest)
+        : isSet(object.content_digest)
+        ? globalThis.String(object.content_digest)
+        : "",
+    };
+  },
+
+  toJSON(message: ValidatePlanVersionRequest): unknown {
+    const obj: any = {};
+    if (message.workspaceId !== "") {
+      obj.workspaceId = message.workspaceId;
+    }
+    if (message.projectId !== "") {
+      obj.projectId = message.projectId;
+    }
+    if (message.conversationId !== "") {
+      obj.conversationId = message.conversationId;
+    }
+    if (message.planId !== "") {
+      obj.planId = message.planId;
+    }
+    if (message.expectedVersionId !== "") {
+      obj.expectedVersionId = message.expectedVersionId;
+    }
+    if (message.contentDigest !== "") {
+      obj.contentDigest = message.contentDigest;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ValidatePlanVersionRequest>): ValidatePlanVersionRequest {
+    return ValidatePlanVersionRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ValidatePlanVersionRequest>): ValidatePlanVersionRequest {
+    const message = createBaseValidatePlanVersionRequest();
+    message.workspaceId = object.workspaceId ?? "";
+    message.projectId = object.projectId ?? "";
+    message.conversationId = object.conversationId ?? "";
+    message.planId = object.planId ?? "";
+    message.expectedVersionId = object.expectedVersionId ?? "";
+    message.contentDigest = object.contentDigest ?? "";
+    return message;
+  },
+};
+
+function createBasePlanTaskValidation(): PlanTaskValidation {
+  return { taskKey: "", missingAcceptanceCriteria: false, reviewBlockers: [], allowance: undefined };
+}
+
+export const PlanTaskValidation: MessageFns<PlanTaskValidation> = {
+  encode(message: PlanTaskValidation, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.taskKey !== "") {
+      writer.uint32(10).string(message.taskKey);
+    }
+    if (message.missingAcceptanceCriteria !== false) {
+      writer.uint32(16).bool(message.missingAcceptanceCriteria);
+    }
+    writer.uint32(26).fork();
+    for (const v of message.reviewBlockers) {
+      writer.int32(v);
+    }
+    writer.join();
+    if (message.allowance !== undefined) {
+      TaskExecutionAllowance.encode(message.allowance, writer.uint32(34).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): PlanTaskValidation {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBasePlanTaskValidation();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.taskKey = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.missingAcceptanceCriteria = reader.bool();
+            continue;
+          }
+          case 3: {
+            if (tag === 24) {
+              message.reviewBlockers.push(reader.int32() as any);
+
+              continue;
+            }
+
+            if (tag === 26) {
+              const end2 = reader.uint32() + reader.pos;
+              while (reader.pos < end2) {
+                message.reviewBlockers.push(reader.int32() as any);
+              }
+
+              continue;
+            }
+
+            break;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.allowance = TaskExecutionAllowance.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): PlanTaskValidation {
+    return {
+      taskKey: isSet(object.taskKey)
+        ? globalThis.String(object.taskKey)
+        : isSet(object.task_key)
+        ? globalThis.String(object.task_key)
+        : "",
+      missingAcceptanceCriteria: isSet(object.missingAcceptanceCriteria)
+        ? globalThis.Boolean(object.missingAcceptanceCriteria)
+        : isSet(object.missing_acceptance_criteria)
+        ? globalThis.Boolean(object.missing_acceptance_criteria)
+        : false,
+      reviewBlockers: globalThis.Array.isArray(object?.reviewBlockers)
+        ? object.reviewBlockers.map((e: any) => taskReviewBlockerFromJSON(e))
+        : globalThis.Array.isArray(object?.review_blockers)
+        ? object.review_blockers.map((e: any) => taskReviewBlockerFromJSON(e))
+        : [],
+      allowance: isSet(object.allowance) ? TaskExecutionAllowance.fromJSON(object.allowance) : undefined,
+    };
+  },
+
+  toJSON(message: PlanTaskValidation): unknown {
+    const obj: any = {};
+    if (message.taskKey !== "") {
+      obj.taskKey = message.taskKey;
+    }
+    if (message.missingAcceptanceCriteria !== false) {
+      obj.missingAcceptanceCriteria = message.missingAcceptanceCriteria;
+    }
+    if (message.reviewBlockers?.length) {
+      obj.reviewBlockers = message.reviewBlockers.map((e) => taskReviewBlockerToJSON(e));
+    }
+    if (message.allowance !== undefined) {
+      obj.allowance = TaskExecutionAllowance.toJSON(message.allowance);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<PlanTaskValidation>): PlanTaskValidation {
+    return PlanTaskValidation.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<PlanTaskValidation>): PlanTaskValidation {
+    const message = createBasePlanTaskValidation();
+    message.taskKey = object.taskKey ?? "";
+    message.missingAcceptanceCriteria = object.missingAcceptanceCriteria ?? false;
+    message.reviewBlockers = object.reviewBlockers?.map((e) => e) || [];
+    message.allowance = (object.allowance !== undefined && object.allowance !== null)
+      ? TaskExecutionAllowance.fromPartial(object.allowance)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseValidatePlanVersionResponse(): ValidatePlanVersionResponse {
+  return { planId: "", versionId: "", contentDigest: "", approvalBlockers: [], tasks: [] };
+}
+
+export const ValidatePlanVersionResponse: MessageFns<ValidatePlanVersionResponse> = {
+  encode(message: ValidatePlanVersionResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.planId !== "") {
+      writer.uint32(10).string(message.planId);
+    }
+    if (message.versionId !== "") {
+      writer.uint32(18).string(message.versionId);
+    }
+    if (message.contentDigest !== "") {
+      writer.uint32(26).string(message.contentDigest);
+    }
+    writer.uint32(34).fork();
+    for (const v of message.approvalBlockers) {
+      writer.int32(v);
+    }
+    writer.join();
+    for (const v of message.tasks) {
+      PlanTaskValidation.encode(v!, writer.uint32(42).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ValidatePlanVersionResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseValidatePlanVersionResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.planId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.versionId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.contentDigest = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag === 32) {
+              message.approvalBlockers.push(reader.int32() as any);
+
+              continue;
+            }
+
+            if (tag === 34) {
+              const end2 = reader.uint32() + reader.pos;
+              while (reader.pos < end2) {
+                message.approvalBlockers.push(reader.int32() as any);
+              }
+
+              continue;
+            }
+
+            break;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.tasks.push(PlanTaskValidation.decode(reader, reader.uint32()));
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ValidatePlanVersionResponse {
+    return {
+      planId: isSet(object.planId)
+        ? globalThis.String(object.planId)
+        : isSet(object.plan_id)
+        ? globalThis.String(object.plan_id)
+        : "",
+      versionId: isSet(object.versionId)
+        ? globalThis.String(object.versionId)
+        : isSet(object.version_id)
+        ? globalThis.String(object.version_id)
+        : "",
+      contentDigest: isSet(object.contentDigest)
+        ? globalThis.String(object.contentDigest)
+        : isSet(object.content_digest)
+        ? globalThis.String(object.content_digest)
+        : "",
+      approvalBlockers: globalThis.Array.isArray(object?.approvalBlockers)
+        ? object.approvalBlockers.map((e: any) => planApprovalBlockerFromJSON(e))
+        : globalThis.Array.isArray(object?.approval_blockers)
+        ? object.approval_blockers.map((e: any) => planApprovalBlockerFromJSON(e))
+        : [],
+      tasks: globalThis.Array.isArray(object?.tasks)
+        ? object.tasks.map((e: any) => PlanTaskValidation.fromJSON(e))
+        : [],
+    };
+  },
+
+  toJSON(message: ValidatePlanVersionResponse): unknown {
+    const obj: any = {};
+    if (message.planId !== "") {
+      obj.planId = message.planId;
+    }
+    if (message.versionId !== "") {
+      obj.versionId = message.versionId;
+    }
+    if (message.contentDigest !== "") {
+      obj.contentDigest = message.contentDigest;
+    }
+    if (message.approvalBlockers?.length) {
+      obj.approvalBlockers = message.approvalBlockers.map((e) => planApprovalBlockerToJSON(e));
+    }
+    if (message.tasks?.length) {
+      obj.tasks = message.tasks.map((e) => PlanTaskValidation.toJSON(e));
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ValidatePlanVersionResponse>): ValidatePlanVersionResponse {
+    return ValidatePlanVersionResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ValidatePlanVersionResponse>): ValidatePlanVersionResponse {
+    const message = createBaseValidatePlanVersionResponse();
+    message.planId = object.planId ?? "";
+    message.versionId = object.versionId ?? "";
+    message.contentDigest = object.contentDigest ?? "";
+    message.approvalBlockers = object.approvalBlockers?.map((e) => e) || [];
+    message.tasks = object.tasks?.map((e) => PlanTaskValidation.fromPartial(e)) || [];
     return message;
   },
 };

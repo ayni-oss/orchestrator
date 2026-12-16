@@ -7,14 +7,15 @@ Status: shared repository discovery, catalog connection and project associations
 - Repository integrations form a shared catalog. Workspace settings selects available catalog entries, and projects can attach only repositories available to their workspace.
 - Onboarding produces verified, immutable runtime artifacts through explicit source, tooling, trust, registry and execution gates.
 - PostgreSQL owns commands, receipts, generations and accepted evidence. Scoped workers perform external operations under trusted supervision.
-- The new UI ships with each backend slice. Maintainers can inspect and exercise each delivered journey locally.
+- Preserve existing web workflows. New UI work follows [backend qualification](../../../ROADMAP.md#backend-qualification-gate).
 - Historical `main` behavior informs the contract; its persistence, workers, API and UI are not restored as compatibility layers.
 
 ## Why now
 
 The product journey needs a trusted way to prepare repositories and runtime images before tasks can use them.
-Current local task preparation asks an operator to supply those inputs manually.
-The [roadmap](../../../ROADMAP.md#a-workspace-scope-and-execution-ready-repositories) makes replacing that manual gap the next focus.
+Reviewed single-repository tasks acquire source on the server. Dependent tasks
+still need a trusted local helper. The [roadmap](../../../ROADMAP.md#a-workspace-scope-and-execution-ready-repositories)
+requires server-side preparation for both paths.
 
 ## Current boundary
 

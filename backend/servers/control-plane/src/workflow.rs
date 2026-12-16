@@ -200,6 +200,30 @@ impl v1::project_conversation_service_server::ProjectConversationService for Wor
         }))
     }
 
+    async fn validate_plan_version(
+        &self,
+        request: Request<v1::ValidatePlanVersionRequest>,
+    ) -> Result<Response<v1::ValidatePlanVersionResponse>, Status> {
+        let context = RequestContext::new(&request);
+        let value = request.into_inner();
+        let scope = plans::scope(
+            &value.workspace_id,
+            &value.project_id,
+            &value.conversation_id,
+        );
+        let result = self
+            .store
+            .validate_plan_version(
+                scope,
+                &value.plan_id,
+                &value.expected_version_id,
+                &value.content_digest,
+            )
+            .await
+            .map_err(|error| context.store(&error))?;
+        Ok(context.response(plans::validation(result)))
+    }
+
     async fn approve_plan(
         &self,
         request: Request<v1::ApprovePlanRequest>,

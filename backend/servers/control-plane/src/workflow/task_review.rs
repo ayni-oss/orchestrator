@@ -4,7 +4,7 @@ use ayni_orchestrator_events::task_execution::digest;
 use ayni_orchestrator_workflow_postgres::{
     StoreError,
     execution::{ReviewedRuntime, ReviewedTaskReceipt, TaskExecutionPreparation},
-    plans::{PlanScope, PlanTaskSpecification, TaskExecutionAllowance},
+    plans::{PlanScope, PlanTaskSpecification},
     store::repositories::{Repository, SourceCredential},
 };
 use tonic::{Code, Request, Response, Status};
@@ -16,19 +16,13 @@ struct Reviewed {
     read_token: Zeroizing<String>,
 }
 
-// Preserve the existing review for plans that omitted numeric limits.
-const DEFAULT_REVIEW_ALLOWANCE: TaskExecutionAllowance = TaskExecutionAllowance {
-    max_seconds: 1_200,
-    max_tokens: 10_240,
-};
-
 fn reviewed_inputs(
     spec: PlanTaskSpecification,
     source_commit: String,
     lock_digest: String,
     runtime_image: String,
 ) -> v1::TaskExecutionInputs {
-    let limits = spec.allowance.unwrap_or(DEFAULT_REVIEW_ALLOWANCE);
+    let limits = spec.reviewed_allowance();
     v1::TaskExecutionInputs {
         repository: spec.repository,
         source_ref: spec.source_ref,
@@ -250,6 +244,7 @@ pub(super) async fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ayni_orchestrator_workflow_postgres::plans::TaskExecutionAllowance;
 
     #[test]
     fn review_uses_exact_numeric_allowance_and_never_interprets_prose() {
