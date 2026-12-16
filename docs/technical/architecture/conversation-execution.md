@@ -179,9 +179,11 @@ provider recovery or latency.
 
 ## Repository research and task scope
 
-All projects automatically inherit their workspace's available connected repositories.
-There is no project repository attachment step. Workspace membership bounds discovery;
-removing membership changes future availability without rewriting historical receipts.
+Every project inherits discovery of the workspace's available repositories.
+Execution and publication require an explicit project association. Removing a
+repository from the workspace also retires these associations. Adding it back
+restores discovery only. Use a fresh association command to restore project
+access. Earlier command receipts and frozen attempts remain readable in scope.
 Project settings choose the model, provider connection, instructions and budgets.
 Migration 41 seeds each existing project with its previous workspace configuration;
 subsequent changes are independent and prior turn inputs remain immutable.

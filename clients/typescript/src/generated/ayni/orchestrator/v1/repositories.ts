@@ -19,6 +19,69 @@ import {
   type UntypedServiceImplementation,
 } from "@grpc/grpc-js";
 
+export enum RepositoryReadinessState {
+  REPOSITORY_READINESS_STATE_UNSPECIFIED = 0,
+  REPOSITORY_READINESS_STATE_READY = 1,
+  REPOSITORY_READINESS_STATE_WORKSPACE_ACCESS_REQUIRED = 2,
+  REPOSITORY_READINESS_STATE_SOURCE_UNAVAILABLE = 3,
+  REPOSITORY_READINESS_STATE_PROJECT_ASSOCIATION_REQUIRED = 4,
+  REPOSITORY_READINESS_STATE_VERIFIED_RUNTIME_REQUIRED = 5,
+  REPOSITORY_READINESS_STATE_PUBLISHER_UNAVAILABLE = 6,
+  UNRECOGNIZED = -1,
+}
+
+export function repositoryReadinessStateFromJSON(object: any): RepositoryReadinessState {
+  switch (object) {
+    case 0:
+    case "REPOSITORY_READINESS_STATE_UNSPECIFIED":
+      return RepositoryReadinessState.REPOSITORY_READINESS_STATE_UNSPECIFIED;
+    case 1:
+    case "REPOSITORY_READINESS_STATE_READY":
+      return RepositoryReadinessState.REPOSITORY_READINESS_STATE_READY;
+    case 2:
+    case "REPOSITORY_READINESS_STATE_WORKSPACE_ACCESS_REQUIRED":
+      return RepositoryReadinessState.REPOSITORY_READINESS_STATE_WORKSPACE_ACCESS_REQUIRED;
+    case 3:
+    case "REPOSITORY_READINESS_STATE_SOURCE_UNAVAILABLE":
+      return RepositoryReadinessState.REPOSITORY_READINESS_STATE_SOURCE_UNAVAILABLE;
+    case 4:
+    case "REPOSITORY_READINESS_STATE_PROJECT_ASSOCIATION_REQUIRED":
+      return RepositoryReadinessState.REPOSITORY_READINESS_STATE_PROJECT_ASSOCIATION_REQUIRED;
+    case 5:
+    case "REPOSITORY_READINESS_STATE_VERIFIED_RUNTIME_REQUIRED":
+      return RepositoryReadinessState.REPOSITORY_READINESS_STATE_VERIFIED_RUNTIME_REQUIRED;
+    case 6:
+    case "REPOSITORY_READINESS_STATE_PUBLISHER_UNAVAILABLE":
+      return RepositoryReadinessState.REPOSITORY_READINESS_STATE_PUBLISHER_UNAVAILABLE;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return RepositoryReadinessState.UNRECOGNIZED;
+  }
+}
+
+export function repositoryReadinessStateToJSON(object: RepositoryReadinessState): string {
+  switch (object) {
+    case RepositoryReadinessState.REPOSITORY_READINESS_STATE_UNSPECIFIED:
+      return "REPOSITORY_READINESS_STATE_UNSPECIFIED";
+    case RepositoryReadinessState.REPOSITORY_READINESS_STATE_READY:
+      return "REPOSITORY_READINESS_STATE_READY";
+    case RepositoryReadinessState.REPOSITORY_READINESS_STATE_WORKSPACE_ACCESS_REQUIRED:
+      return "REPOSITORY_READINESS_STATE_WORKSPACE_ACCESS_REQUIRED";
+    case RepositoryReadinessState.REPOSITORY_READINESS_STATE_SOURCE_UNAVAILABLE:
+      return "REPOSITORY_READINESS_STATE_SOURCE_UNAVAILABLE";
+    case RepositoryReadinessState.REPOSITORY_READINESS_STATE_PROJECT_ASSOCIATION_REQUIRED:
+      return "REPOSITORY_READINESS_STATE_PROJECT_ASSOCIATION_REQUIRED";
+    case RepositoryReadinessState.REPOSITORY_READINESS_STATE_VERIFIED_RUNTIME_REQUIRED:
+      return "REPOSITORY_READINESS_STATE_VERIFIED_RUNTIME_REQUIRED";
+    case RepositoryReadinessState.REPOSITORY_READINESS_STATE_PUBLISHER_UNAVAILABLE:
+      return "REPOSITORY_READINESS_STATE_PUBLISHER_UNAVAILABLE";
+    case RepositoryReadinessState.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
 export interface GithubInstallation {
   installationId: string;
   accountLogin: string;
@@ -138,7 +201,11 @@ export interface SetWorkspaceRepositoryRequest {
   idempotencyKey: string;
   workspaceId: string;
   repositoryId: string;
-  /** Removal is rejected while a project in the workspace uses the repository. */
+  /**
+   * Removal revokes workspace discovery and all project associations in this
+   * workspace. Frozen attempts and receipts survive. Re-adding a repository
+   * requires a fresh association command before new reviewed execution.
+   */
   available: boolean;
 }
 
@@ -166,8 +233,34 @@ export interface ListProjectRepositoriesRequest {
 }
 
 export interface ListProjectRepositoriesResponse {
+  /** Every project inherits workspace discovery, regardless of execution association. */
   repositories: Repository[];
   nextAfterId: string;
+}
+
+export interface GetRepositoryReadinessRequest {
+  workspaceId: string;
+  projectId: string;
+  repositoryId: string;
+}
+
+/**
+ * Advisory local eligibility only. This read contacts no provider and grants
+ * no authority. Task review still checks the exact source, lock and approvals.
+ */
+export interface GetRepositoryReadinessResponse {
+  workspaceAvailable: boolean;
+  projectAssociated: boolean;
+  research: RepositoryReadinessState;
+  runtime: RepositoryReadinessState;
+  execution: RepositoryReadinessState;
+  /**
+   * Whether a publisher is configured for this destination. Task-specific
+   * evidence and forge permissions remain subject to publication review.
+   */
+  publication: RepositoryReadinessState;
+  /** Only present for a current verified runtime selection. */
+  preparationId: string;
 }
 
 /** Explicit, read-only static inspection. This never enables preparation or execution. */
@@ -3031,6 +3124,304 @@ export const ListProjectRepositoriesResponse: MessageFns<ListProjectRepositories
   },
 };
 
+function createBaseGetRepositoryReadinessRequest(): GetRepositoryReadinessRequest {
+  return { workspaceId: "", projectId: "", repositoryId: "" };
+}
+
+export const GetRepositoryReadinessRequest: MessageFns<GetRepositoryReadinessRequest> = {
+  encode(message: GetRepositoryReadinessRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.workspaceId !== "") {
+      writer.uint32(10).string(message.workspaceId);
+    }
+    if (message.projectId !== "") {
+      writer.uint32(18).string(message.projectId);
+    }
+    if (message.repositoryId !== "") {
+      writer.uint32(26).string(message.repositoryId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetRepositoryReadinessRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetRepositoryReadinessRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.workspaceId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.projectId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.repositoryId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetRepositoryReadinessRequest {
+    return {
+      workspaceId: isSet(object.workspaceId)
+        ? globalThis.String(object.workspaceId)
+        : isSet(object.workspace_id)
+        ? globalThis.String(object.workspace_id)
+        : "",
+      projectId: isSet(object.projectId)
+        ? globalThis.String(object.projectId)
+        : isSet(object.project_id)
+        ? globalThis.String(object.project_id)
+        : "",
+      repositoryId: isSet(object.repositoryId)
+        ? globalThis.String(object.repositoryId)
+        : isSet(object.repository_id)
+        ? globalThis.String(object.repository_id)
+        : "",
+    };
+  },
+
+  toJSON(message: GetRepositoryReadinessRequest): unknown {
+    const obj: any = {};
+    if (message.workspaceId !== "") {
+      obj.workspaceId = message.workspaceId;
+    }
+    if (message.projectId !== "") {
+      obj.projectId = message.projectId;
+    }
+    if (message.repositoryId !== "") {
+      obj.repositoryId = message.repositoryId;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<GetRepositoryReadinessRequest>): GetRepositoryReadinessRequest {
+    return GetRepositoryReadinessRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<GetRepositoryReadinessRequest>): GetRepositoryReadinessRequest {
+    const message = createBaseGetRepositoryReadinessRequest();
+    message.workspaceId = object.workspaceId ?? "";
+    message.projectId = object.projectId ?? "";
+    message.repositoryId = object.repositoryId ?? "";
+    return message;
+  },
+};
+
+function createBaseGetRepositoryReadinessResponse(): GetRepositoryReadinessResponse {
+  return {
+    workspaceAvailable: false,
+    projectAssociated: false,
+    research: 0,
+    runtime: 0,
+    execution: 0,
+    publication: 0,
+    preparationId: "",
+  };
+}
+
+export const GetRepositoryReadinessResponse: MessageFns<GetRepositoryReadinessResponse> = {
+  encode(message: GetRepositoryReadinessResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.workspaceAvailable !== false) {
+      writer.uint32(8).bool(message.workspaceAvailable);
+    }
+    if (message.projectAssociated !== false) {
+      writer.uint32(16).bool(message.projectAssociated);
+    }
+    if (message.research !== 0) {
+      writer.uint32(24).int32(message.research);
+    }
+    if (message.runtime !== 0) {
+      writer.uint32(32).int32(message.runtime);
+    }
+    if (message.execution !== 0) {
+      writer.uint32(40).int32(message.execution);
+    }
+    if (message.publication !== 0) {
+      writer.uint32(48).int32(message.publication);
+    }
+    if (message.preparationId !== "") {
+      writer.uint32(58).string(message.preparationId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetRepositoryReadinessResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetRepositoryReadinessResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.workspaceAvailable = reader.bool();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.projectAssociated = reader.bool();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.research = reader.int32() as any;
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.runtime = reader.int32() as any;
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.execution = reader.int32() as any;
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.publication = reader.int32() as any;
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.preparationId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetRepositoryReadinessResponse {
+    return {
+      workspaceAvailable: isSet(object.workspaceAvailable)
+        ? globalThis.Boolean(object.workspaceAvailable)
+        : isSet(object.workspace_available)
+        ? globalThis.Boolean(object.workspace_available)
+        : false,
+      projectAssociated: isSet(object.projectAssociated)
+        ? globalThis.Boolean(object.projectAssociated)
+        : isSet(object.project_associated)
+        ? globalThis.Boolean(object.project_associated)
+        : false,
+      research: isSet(object.research) ? repositoryReadinessStateFromJSON(object.research) : 0,
+      runtime: isSet(object.runtime) ? repositoryReadinessStateFromJSON(object.runtime) : 0,
+      execution: isSet(object.execution) ? repositoryReadinessStateFromJSON(object.execution) : 0,
+      publication: isSet(object.publication) ? repositoryReadinessStateFromJSON(object.publication) : 0,
+      preparationId: isSet(object.preparationId)
+        ? globalThis.String(object.preparationId)
+        : isSet(object.preparation_id)
+        ? globalThis.String(object.preparation_id)
+        : "",
+    };
+  },
+
+  toJSON(message: GetRepositoryReadinessResponse): unknown {
+    const obj: any = {};
+    if (message.workspaceAvailable !== false) {
+      obj.workspaceAvailable = message.workspaceAvailable;
+    }
+    if (message.projectAssociated !== false) {
+      obj.projectAssociated = message.projectAssociated;
+    }
+    if (message.research !== 0) {
+      obj.research = repositoryReadinessStateToJSON(message.research);
+    }
+    if (message.runtime !== 0) {
+      obj.runtime = repositoryReadinessStateToJSON(message.runtime);
+    }
+    if (message.execution !== 0) {
+      obj.execution = repositoryReadinessStateToJSON(message.execution);
+    }
+    if (message.publication !== 0) {
+      obj.publication = repositoryReadinessStateToJSON(message.publication);
+    }
+    if (message.preparationId !== "") {
+      obj.preparationId = message.preparationId;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<GetRepositoryReadinessResponse>): GetRepositoryReadinessResponse {
+    return GetRepositoryReadinessResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<GetRepositoryReadinessResponse>): GetRepositoryReadinessResponse {
+    const message = createBaseGetRepositoryReadinessResponse();
+    message.workspaceAvailable = object.workspaceAvailable ?? false;
+    message.projectAssociated = object.projectAssociated ?? false;
+    message.research = object.research ?? 0;
+    message.runtime = object.runtime ?? 0;
+    message.execution = object.execution ?? 0;
+    message.publication = object.publication ?? 0;
+    message.preparationId = object.preparationId ?? "";
+    return message;
+  },
+};
+
 function createBaseInspectRepositoryRequest(): InspectRepositoryRequest {
   return { idempotencyKey: "", repositoryId: "", expectedConnectionRevision: "0", commitSha: "" };
 }
@@ -4865,6 +5256,18 @@ export const RepositoryServiceService = {
     responseDeserialize: (value: Buffer): ListProjectRepositoriesResponse =>
       ListProjectRepositoriesResponse.decode(value),
   },
+  getRepositoryReadiness: {
+    path: "/ayni.orchestrator.v1.RepositoryService/GetRepositoryReadiness" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetRepositoryReadinessRequest): Buffer =>
+      Buffer.from(GetRepositoryReadinessRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetRepositoryReadinessRequest => GetRepositoryReadinessRequest.decode(value),
+    responseSerialize: (value: GetRepositoryReadinessResponse): Buffer =>
+      Buffer.from(GetRepositoryReadinessResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetRepositoryReadinessResponse =>
+      GetRepositoryReadinessResponse.decode(value),
+  },
   listRepositoryBranches: {
     path: "/ayni.orchestrator.v1.RepositoryService/ListRepositoryBranches" as const,
     requestStream: false as const,
@@ -4939,6 +5342,7 @@ export interface RepositoryServiceServer extends UntypedServiceImplementation {
   setWorkspaceRepository: handleUnaryCall<SetWorkspaceRepositoryRequest, SetWorkspaceRepositoryResponse>;
   associateProjectRepository: handleUnaryCall<AssociateProjectRepositoryRequest, AssociateProjectRepositoryResponse>;
   listProjectRepositories: handleUnaryCall<ListProjectRepositoriesRequest, ListProjectRepositoriesResponse>;
+  getRepositoryReadiness: handleUnaryCall<GetRepositoryReadinessRequest, GetRepositoryReadinessResponse>;
   listRepositoryBranches: handleUnaryCall<ListRepositoryBranchesRequest, ListRepositoryBranchesResponse>;
   resolveRepositoryDefaultCommit: handleUnaryCall<
     ResolveRepositoryDefaultCommitRequest,
@@ -5099,6 +5503,21 @@ export interface RepositoryServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: ListProjectRepositoriesResponse) => void,
+  ): ClientUnaryCall;
+  getRepositoryReadiness(
+    request: GetRepositoryReadinessRequest,
+    callback: (error: ServiceError | null, response: GetRepositoryReadinessResponse) => void,
+  ): ClientUnaryCall;
+  getRepositoryReadiness(
+    request: GetRepositoryReadinessRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: GetRepositoryReadinessResponse) => void,
+  ): ClientUnaryCall;
+  getRepositoryReadiness(
+    request: GetRepositoryReadinessRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: GetRepositoryReadinessResponse) => void,
   ): ClientUnaryCall;
   listRepositoryBranches(
     request: ListRepositoryBranchesRequest,

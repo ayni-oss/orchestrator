@@ -31,7 +31,7 @@
     const files = [...new Set(paths.split('\n').map(p => p.trim()).filter(Boolean))];
     if (!repo || !objective.trim() || !files.length) throw Error('Choose a repository and enter the change and file paths.');
     const title = objective.trim().split('\n')[0].slice(0, 120);
-    await rpc('AssociateProjectRepository', {...data.scope, repositoryId:repo.id, idempotencyKey:'select-'+data.scope.projectId+'-'+repo.id});
+    await rpc('AssociateProjectRepository', {...data.scope, repositoryId:repo.id, idempotencyKey:'select-'+key+'-'+repo.id});
     const id = data.conversationId || (await rpc('CreateConversation', {...data.scope, title, idempotencyKey:'conversation-'+key})).conversation.id;
     const scope = 'Only the listed files may change.';
     const task = { key:'change', objective:objective.trim(), scope, outOfScope:'Other files and incoming events.', acceptanceCriteria:[objective.trim()], repository:'https://github.com/'+repo.fullName+'.git', sourceRef:'refs/heads/'+(prior?.branch ?? repo.defaultBranch), sourcePaths:files, executionLimits:'One coding run subject to separate approval.' };
