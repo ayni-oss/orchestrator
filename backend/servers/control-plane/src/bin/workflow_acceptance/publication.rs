@@ -101,7 +101,16 @@ async fn request(
 pub async fn start_stdin(client: &mut Client, wait: bool) -> Result {
     let coding: CodingEvidence = input()?;
     let start = v1::StartTaskExecutionRequest::decode(coding.request.as_slice())?;
-    let publication = request(client, &start).await?;
+    let publication = client
+        .clone()
+        .review_task_publication(v1::ReviewTaskPublicationRequest {
+            attempt: Some(read_request(&start)),
+            idempotency_key: format!("publish-{}", start.attempt_id),
+        })
+        .await?
+        .into_inner()
+        .request
+        .ok_or("review omitted the publication request")?;
     let receipt = client
         .start_task_publication(publication.clone())
         .await?

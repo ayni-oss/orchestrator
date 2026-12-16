@@ -33,7 +33,7 @@ mod tests {
     use prost_types::FileDescriptorSet;
     use std::collections::{BTreeMap, BTreeSet};
 
-    const REPOSITORY_METHODS: [&str; 15] = [
+    const REPOSITORY_METHODS: [&str; 16] = [
         "ListGithubInstallations",
         "ListGithubRepositories",
         "ConnectRepository",
@@ -44,6 +44,7 @@ mod tests {
         "SetWorkspaceRepository",
         "AssociateProjectRepository",
         "ListProjectRepositories",
+        "GetRepositoryReadiness",
         "ListRepositoryBranches",
         "ResolveRepositoryDefaultCommit",
         "InspectRepository",
@@ -140,6 +141,8 @@ mod tests {
                         "GetOutcomeAssessmentStatus",
                         "ApprovePlan",
                         "GetPlanApproval",
+                        "GetPlanRun",
+                        "GetProjectExecutionSnapshot",
                         "ListTasks",
                         "ConfirmTaskRecovery",
                         "RecordTaskRecovery",

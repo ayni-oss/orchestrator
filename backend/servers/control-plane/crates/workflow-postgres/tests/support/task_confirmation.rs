@@ -1,4 +1,4 @@
-use super::{Result, key};
+use super::{Result, key, recovery::snapshot};
 use ayni_orchestrator_events::task_execution::{SupervisorRequest, WorkerRequest};
 use ayni_orchestrator_workflow_postgres::store::task_recovery::{
     ConfirmRecovery, ProposalInput, RecoveryInput, RecoveryRecord,
@@ -116,8 +116,8 @@ async fn prove_child(
     assert_eq!(child.state, "queued");
     prove_quality_context(before, &child)?;
     assert_eq!(child.provider_state, "not_started");
-    assert_eq!(child.command.max_seconds, 300);
-    assert_eq!(child.command.max_tokens, 4096);
+    assert_eq!(child.command.max_seconds, 86_400);
+    assert_eq!(child.command.max_tokens, 1_000_000);
     assert_eq!(
         child.command.source_pack_digest,
         before.command.source_pack_digest
@@ -176,9 +176,14 @@ async fn prove_child(
         .await?;
     assert_eq!(after.confirmations, vec![receipt.clone()]);
     prove_resolution(store, scope, task, receipt, &after).await?;
-    store
+    let cancelled = store
         .cancel_task_execution(scope, &task.task_id, &receipt.attempt_id, &key())
         .await?;
+    let boundary = child_snapshot(store, scope, task, &receipt.attempt_id, "cancelled").await?;
+    assert_eq!(
+        boundary,
+        (cancelled.conversation_revision, cancelled.resume_cursor)
+    );
     let feedback = store
         .list_task_feedback(scope.workspace, scope.project, scope.conversation, "", 32)
         .await?;
@@ -199,6 +204,32 @@ async fn prove_child(
     );
     Ok(())
 }
+
+async fn child_snapshot(
+    store: &WorkflowStore,
+    scope: PlanScope<'_>,
+    parent: &TaskExecutionPreparation,
+    child: &str,
+    state: &str,
+) -> std::result::Result<(u64, String), Box<dyn std::error::Error + Send + Sync>> {
+    let mut inputs = parent.inputs.clone();
+    inputs.max_seconds = 86_400;
+    inputs.max_tokens = 1_000_000;
+    snapshot(store, scope, &parent.task_id, |row| {
+        assert_eq!(row.attempt_id, child);
+        assert_eq!(row.parent_attempt_id, parent.attempt_id);
+        assert_eq!(row.state, state);
+        assert_eq!(row.inputs.as_ref(), Some(&inputs));
+        assert!(!row.provider_uncertain);
+        assert!(row.outcome.is_none());
+        assert!(row.quality_state.is_empty());
+        assert!(row.quality_digest.is_empty());
+        assert_eq!(row.unanswered_questions, 0);
+        assert_eq!(row.recovery_proposals, 0);
+    })
+    .await
+}
+
 async fn prove_resolution(
     store: &WorkflowStore,
     scope: PlanScope<'_>,
@@ -206,6 +237,9 @@ async fn prove_resolution(
     receipt: &ayni_orchestrator_workflow_postgres::store::task_recovery::RecoveryConfirmation,
     after: &ayni_orchestrator_workflow_postgres::store::task_recovery::RecoveryPage,
 ) -> Result {
+    let boundary = child_snapshot(store, scope, task, &receipt.attempt_id, "queued").await?;
+    assert_eq!(boundary.0, receipt.conversation_revision);
+    assert_eq!(boundary.1, receipt.resume_cursor);
     let last_page = store
         .list_task_recovery(
             scope,

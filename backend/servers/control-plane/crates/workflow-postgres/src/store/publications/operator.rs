@@ -29,7 +29,7 @@ impl WorkflowStore {
             .read_only(true)
             .start()
             .await?;
-        let result = build_preview(&tx, s, task, attempt, None).await;
+        let result = build_preview(&tx, self.catalog_publisher, s, task, attempt, None).await;
         tx.commit().await?;
         driver.abort();
         result
@@ -66,9 +66,16 @@ impl WorkflowStore {
             driver.abort();
             return Ok(result);
         }
-        let command = build_preview(&tx, s, task, attempt, Some((patch, quality)))
-            .await?
-            .command;
+        let command = build_preview(
+            &tx,
+            self.catalog_publisher,
+            s,
+            task,
+            attempt,
+            Some((patch, quality)),
+        )
+        .await?
+        .command;
         if let Some(record) = tx
             .query_opt(
                 &format!("{SELECT} WHERE attempt_id=$1 FOR UPDATE"),
@@ -77,14 +84,12 @@ impl WorkflowStore {
             .await?
         {
             let previous = row(&record)?;
-            if previous.command.revision_target.is_none()
-                || previous.state != "blocked"
-                || previous.commit_sha.is_empty()
-                || previous
-                    .outcome
-                    .as_ref()
-                    .is_none_or(|o| o.safe_reason != "publication_identity_conflict")
-            {
+            if !super::can_recheck(
+                &previous.state,
+                previous.command.revision_target.is_some(),
+                &previous.commit_sha,
+                previous.outcome.as_ref(),
+            ) {
                 return Err(StoreError::TaskExecutionConflict);
             }
             // Only observe the original immutable commit and PR again. A consumed state cannot push.
@@ -205,6 +210,7 @@ async fn retain(
 }
 async fn build_preview(
     tx: &Transaction<'_>,
+    publisher: fn(&str, &str, &str) -> bool,
     s: PlanScope<'_>,
     task: &str,
     attempt: &str,
@@ -242,7 +248,19 @@ async fn build_preview(
     {
         return Err(StoreError::TaskExecutionConflict);
     }
-    preview(&row, s, task, attempt, expected_digests)
+    let result = preview(&row, s, task, attempt, expected_digests)?;
+    let catalog = crate::store::repositories::task_repository(
+        tx,
+        s.workspace,
+        s.project,
+        &result.command.repository,
+        expected_digests.is_some(),
+    )
+    .await?;
+    if catalog.is_some_and(|id| !publisher(s.workspace, &result.command.repository, &id)) {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    Ok(result)
 }
 
 fn preview(

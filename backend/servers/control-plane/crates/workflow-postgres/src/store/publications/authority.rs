@@ -70,6 +70,7 @@ impl WorkflowStore {
             driver.abort();
             return Ok(result);
         }
+        require_membership(&tx, &run, request).await?;
         match request {
             PublicationWorkerRequest::Input => {
                 result.command = Some(run.command.clone());
@@ -91,6 +92,9 @@ impl WorkflowStore {
             }
             PublicationWorkerRequest::BeginCreate => {
                 result.authorized=tx.execute("UPDATE workflow_task_publications SET state='creating' WHERE publication_id=$1 AND state='prepared'",&[&id]).await?==1;
+                if result.authorized {
+                    update(&tx, &run.command, "publication_creating").await?;
+                }
                 if !matches!(run.state.as_str(), "prepared" | "creating" | "uncertain") {
                     return Err(StoreError::TaskExecutionConflict);
                 }
@@ -108,6 +112,32 @@ impl WorkflowStore {
         Ok(result)
     }
 }
+async fn require_membership(
+    tx: &Transaction<'_>,
+    run: &PublicationRun,
+    request: &PublicationWorkerRequest,
+) -> Result<(), StoreError> {
+    // The publisher repeats Prepared immediately before its Git push.
+    // A retained commit identity alone cannot renew a revoked grant.
+    let check = match request {
+        PublicationWorkerRequest::Input | PublicationWorkerRequest::Prepared { .. } => true,
+        PublicationWorkerRequest::BeginCreate => run.state == "prepared",
+        PublicationWorkerRequest::Report { .. } => false,
+    };
+    if check {
+        let command = &run.command;
+        crate::store::repositories::task_repository(
+            tx,
+            &command.workspace_id,
+            &command.project_id,
+            &command.repository,
+            true,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn retain_publication_diagnostic(
     tx: &Transaction<'_>,
     run: &PublicationRun,
@@ -180,6 +210,9 @@ async fn poll(
         }
         if run.pod_uid != uid {
             tx.execute("UPDATE workflow_task_publications SET generation=generation+1,pod_uid=$2,state=CASE WHEN state='creating' THEN 'uncertain' ELSE state END WHERE publication_id=$1",&[&run.command.publication_id,&uid]).await?;
+            if run.state == "creating" {
+                update(tx, &run.command, "publication_create_uncertain").await?;
+            }
         }
         renew(tx, &run.command.publication_id).await?;
         return Ok(Some(by_id(tx, &run.command.publication_id).await?));
@@ -207,6 +240,9 @@ async fn prepared(
     commit: &str,
     tree: &str,
 ) -> Result<(), StoreError> {
+    if !matches!(run.state.as_str(), "claimed" | "prepared") {
+        return Err(StoreError::TaskExecutionConflict);
+    }
     if !oid(commit) || !oid(tree) {
         return Err(StoreError::InvalidInput("publication_commit"));
     }

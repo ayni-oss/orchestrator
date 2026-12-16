@@ -26,6 +26,48 @@ struct Authority {
     repository: Arc<str>,
     catalog_id: Option<String>,
 }
+
+struct Binding {
+    workspace: String,
+    repository: String,
+    catalog_id: Option<String>,
+}
+
+impl Binding {
+    fn from_environment() -> io::Result<Self> {
+        let workspace = std::env::var("ORCHESTRATOR_PUBLICATION_WORKSPACE_ID")
+            .map_err(|_| io::Error::other("publication workspace missing"))?;
+        uuid::Uuid::parse_str(&workspace)
+            .map_err(|_| io::Error::other("publication workspace invalid"))?;
+        let repository = std::env::var("ORCHESTRATOR_PUBLICATION_REPOSITORY")
+            .ok()
+            .and_then(|s| github_repository(&s))
+            .ok_or_else(|| io::Error::other("publication repository invalid"))?;
+        let catalog_id = std::env::var("ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY").ok();
+        if let Some(id) = &catalog_id {
+            uuid::Uuid::parse_str(id)
+                .map_err(|_| io::Error::other("invalid publication catalog ID"))?;
+        }
+        Ok(Self {
+            workspace,
+            repository,
+            catalog_id,
+        })
+    }
+
+    fn matches(&self, workspace: &str, repository: &str, id: &str) -> bool {
+        self.workspace == workspace
+            && self.repository == repository
+            && self.catalog_id.as_deref().is_none_or(|bound| bound == id)
+    }
+}
+
+/// Check the destination enabled at server startup without opening any credential.
+pub(crate) fn configured_for(workspace: &str, repository: &str, id: &str) -> bool {
+    std::env::var_os("ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH").is_some()
+        && Binding::from_environment().is_ok_and(|b| b.matches(workspace, repository, id))
+}
+
 /// Install publication only when a separate configured credential and binding exist.
 /// # Errors
 /// Rejects incomplete configuration or invalid repository identity.
@@ -40,19 +82,11 @@ pub fn router(store: WorkflowStore) -> Result<Router, io::Error> {
     if !(32..=256).contains(&token.len()) {
         return Err(io::Error::other("publication authority invalid"));
     }
-    let workspace = std::env::var("ORCHESTRATOR_PUBLICATION_WORKSPACE_ID")
-        .map_err(|_| io::Error::other("publication workspace missing"))?;
-    uuid::Uuid::parse_str(&workspace)
-        .map_err(|_| io::Error::other("publication workspace invalid"))?;
-    let repository = std::env::var("ORCHESTRATOR_PUBLICATION_REPOSITORY")
-        .ok()
-        .and_then(|s| github_repository(&s))
-        .ok_or_else(|| io::Error::other("publication repository invalid"))?;
-    let catalog_id = std::env::var("ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY").ok();
-    if let Some(id) = &catalog_id {
-        uuid::Uuid::parse_str(id)
-            .map_err(|_| io::Error::other("invalid publication catalog ID"))?;
-    }
+    let Binding {
+        workspace,
+        repository,
+        catalog_id,
+    } = Binding::from_environment()?;
     Ok(Router::new()
         .route(
             "/v1/publication-worker/{publication}/{generation}/github",
@@ -164,12 +198,13 @@ async fn github_access(
         )
         .await
         .map_err(|_| StatusCode::CONFLICT)?;
-    if !access.authorized || access.command.is_none() {
+    let command = access.command.as_ref().ok_or(StatusCode::CONFLICT)?;
+    if !access.authorized {
         return Err(StatusCode::CONFLICT);
     }
     let (repo, revision) = s
         .store
-        .publication_repository(&s.workspace, catalog, &s.repository)
+        .publication_repository(&s.workspace, &command.project_id, catalog, &s.repository)
         .await
         .map_err(|_| StatusCode::FORBIDDEN)?;
     let credential = s
@@ -194,6 +229,26 @@ async fn github_access(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn readiness_requires_the_configured_publication_destination() {
+        let mut binding = Binding {
+            workspace: "workspace".into(),
+            repository: "https://github.com/fixture/project.git".into(),
+            catalog_id: Some("selected".into()),
+        };
+        let url = &binding.repository;
+        assert!(binding.matches("workspace", url, "selected"));
+        assert!(!binding.matches("other", url, "selected"));
+        assert!(!binding.matches(
+            "workspace",
+            "https://github.com/fixture/other.git",
+            "selected"
+        ));
+        assert!(!binding.matches("workspace", url, "other"));
+        binding.catalog_id = None;
+        assert!(binding.matches("workspace", url, "selected"));
+    }
+
     #[test]
     fn other_capabilities_cannot_publish() {
         let mut headers = HeaderMap::new();

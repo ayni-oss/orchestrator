@@ -72,7 +72,7 @@ async fn trusted_listener_and_readiness_cover_private_workflow_boundary() -> Tes
     let (address, shutdown, server) = start_server(&database_url)?;
     let channel = connect(address).await?;
     exercise_hierarchy_and_admission(channel.clone()).await?;
-    same_pr::exercise(channel, &WorkflowStore::new(database_url)).await?;
+    same_pr::exercise(address, channel, &WorkflowStore::new(database_url)).await?;
     gateway::exercise(address).await?;
     shutdown.send(true)?;
     server.await??;

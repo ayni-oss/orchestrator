@@ -124,6 +124,48 @@ fn repository(value: repositories::Repository) -> v1::Repository {
         connected_at_unix_ms: value.connected_at_unix_ms,
     }
 }
+fn readiness(
+    snapshot: repositories::RepositoryReadiness,
+    publisher_available: bool,
+) -> v1::GetRepositoryReadinessResponse {
+    use v1::RepositoryReadinessState as State;
+    let research = if !snapshot.workspace_available {
+        State::WorkspaceAccessRequired
+    } else if !snapshot.source_ready {
+        State::SourceUnavailable
+    } else {
+        State::Ready
+    };
+    let runtime = if research == State::Ready && snapshot.preparation_id.is_none() {
+        State::VerifiedRuntimeRequired
+    } else {
+        research
+    };
+    let association = if research == State::Ready && !snapshot.project_associated {
+        State::ProjectAssociationRequired
+    } else {
+        research
+    };
+    let execution = if association == State::Ready {
+        runtime
+    } else {
+        association
+    };
+    let publication = if association == State::Ready && !publisher_available {
+        State::PublisherUnavailable
+    } else {
+        association
+    };
+    v1::GetRepositoryReadinessResponse {
+        workspace_available: snapshot.workspace_available,
+        project_associated: snapshot.project_associated,
+        research: research.into(),
+        runtime: runtime.into(),
+        execution: execution.into(),
+        publication: publication.into(),
+        preparation_id: snapshot.preparation_id.unwrap_or_default(),
+    }
+}
 fn operation(value: Operation) -> v1::RepositoryOperation {
     v1::RepositoryOperation {
         id: value.id,
@@ -189,6 +231,25 @@ fn inspected(
 }
 #[tonic::async_trait]
 impl v1::repository_service_server::RepositoryService for WorkflowGrpc {
+    async fn get_repository_readiness(
+        &self,
+        request: Request<v1::GetRepositoryReadinessRequest>,
+    ) -> Result<Response<v1::GetRepositoryReadinessResponse>, Status> {
+        let context = RequestContext::new(&request);
+        let value = request.into_inner();
+        let snapshot = self
+            .store
+            .repository_readiness(&value.workspace_id, &value.project_id, &value.repository_id)
+            .await
+            .map_err(|error| context.store(&error))?;
+        let configured = crate::publication_authority::configured_for(
+            &value.workspace_id,
+            &snapshot.repository_url,
+            &value.repository_id,
+        );
+        Ok(context.response(readiness(snapshot, configured)))
+    }
+
     async fn list_repository_branches(
         &self,
         request: Request<v1::ListRepositoryBranchesRequest>,
@@ -624,5 +685,65 @@ impl v1::repository_service_server::RepositoryService for WorkflowGrpc {
             repositories: items.into_iter().map(repository).collect(),
             next_after_id: next,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        readiness, repositories::RepositoryReadiness, v1::RepositoryReadinessState as State,
+    };
+
+    fn available() -> RepositoryReadiness {
+        RepositoryReadiness {
+            workspace_available: true,
+            project_associated: false,
+            source_ready: true,
+            preparation_id: None,
+            repository_url: "https://github.com/fixture/project.git".into(),
+        }
+    }
+
+    #[test]
+    fn source_unavailability_blocks_all_capabilities() {
+        for (workspace_available, reason) in [
+            (false, State::WorkspaceAccessRequired),
+            (true, State::SourceUnavailable),
+        ] {
+            let snapshot = RepositoryReadiness {
+                workspace_available,
+                source_ready: false,
+                ..available()
+            };
+            let view = readiness(snapshot, true);
+            assert_eq!(view.research(), reason);
+            assert_eq!(view.execution(), reason);
+            assert_eq!(view.runtime(), reason);
+            assert_eq!(view.publication(), reason);
+        }
+    }
+
+    #[test]
+    fn discovery_execution_and_publisher_configuration_are_separate() {
+        let view = readiness(available(), true);
+        assert_eq!(view.research(), State::Ready);
+        assert_eq!(view.execution(), State::ProjectAssociationRequired);
+        assert_eq!(view.runtime(), State::VerifiedRuntimeRequired);
+        assert_eq!(view.publication(), State::ProjectAssociationRequired);
+
+        let mut pending = available();
+        pending.project_associated = true;
+        let view = readiness(pending, true);
+        assert_eq!(view.execution(), State::VerifiedRuntimeRequired);
+        assert_eq!(view.publication(), State::Ready);
+
+        let mut verified = available();
+        verified.project_associated = true;
+        verified.preparation_id = Some("verified".into());
+        let view = readiness(verified, false);
+        assert_eq!(view.execution(), State::Ready);
+        assert_eq!(view.runtime(), State::Ready);
+        assert_eq!(view.preparation_id, "verified");
+        assert_eq!(view.publication(), State::PublisherUnavailable);
     }
 }

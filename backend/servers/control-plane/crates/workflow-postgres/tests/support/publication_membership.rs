@@ -1,0 +1,212 @@
+use super::{
+    Fixture, PublicationOutcome, Result, StoreError, Supervisor, Uuid, Worker, fixture, key,
+};
+use ayni_orchestrator_workflow_postgres::store::{
+    connections::SaveGithub,
+    repositories::{Connect, ObservedRepository},
+};
+
+async fn connect_catalog(f: &Fixture, full_name: &str) -> Result<String> {
+    let source = f
+        .store
+        .save_github_connection(SaveGithub {
+            key: &key(),
+            id: "",
+            expected: 0,
+            name: "Publication access",
+            app_id: "123",
+            private_key_pem: "publication-fixture-not-a-real-key",
+        })
+        .await?;
+    f.store.finish_github_validation(&source.id, "").await?;
+    let command = key();
+    let provider_repository_id = u64::try_from(Uuid::new_v4().as_u128() % 1_000_000_000_000)? + 1;
+    f.store
+        .begin_repository_connect(Connect {
+            key: &command,
+            connection_id: &source.connection_id,
+            expected_revision: 1,
+            installation_id: 123,
+            provider_repository_id,
+        })
+        .await?;
+    let result = f
+        .store
+        .finish_repository_connect(
+            &command,
+            Ok(ObservedRepository {
+                provider_repository_id,
+                full_name: full_name.into(),
+                default_branch: "alpha".into(),
+                private: true,
+            }),
+        )
+        .await?;
+    Ok(result.repository.ok_or("catalog repository missing")?.id)
+}
+
+async fn grant(f: &Fixture, repository: &str) -> Result {
+    f.store
+        .set_workspace_repository(&key(), &f.workspace, repository, true)
+        .await?;
+    f.store
+        .associate_repository(&key(), &f.workspace, &f.project, repository)
+        .await?;
+    Ok(())
+}
+
+async fn claim(f: &Fixture, url: &str, uid: &str) -> Result<String> {
+    let a = &f.attempts[0];
+    let preview = f
+        .store
+        .review_task_publication(f.scope(), &a.task_id, &a.attempt_id)
+        .await?;
+    let unbound = f.store.clone().with_catalog_publisher(|_, _, _| false);
+    let command = key();
+    let patch = &preview.command.patch_digest;
+    let quality = &preview.command.quality_digest;
+    assert!(matches!(
+        unbound
+            .start_task_publication(
+                f.scope(),
+                &a.task_id,
+                &a.attempt_id,
+                &command,
+                patch,
+                quality
+            )
+            .await,
+        Err(StoreError::TaskExecutionConflict)
+    ));
+    let receipt = f
+        .store
+        .start_task_publication(
+            f.scope(),
+            &a.task_id,
+            &a.attempt_id,
+            &command,
+            patch,
+            quality,
+        )
+        .await?;
+    assert_eq!(
+        unbound
+            .start_task_publication(
+                f.scope(),
+                &a.task_id,
+                &a.attempt_id,
+                &command,
+                patch,
+                quality
+            )
+            .await?,
+        receipt
+    );
+    let claimed = f
+        .store
+        .publication_supervisor(
+            &f.workspace,
+            url,
+            &Supervisor::Poll {
+                workspace_id: f.workspace.clone(),
+                repository: url.into(),
+                pod_uid: uid.into(),
+            },
+        )
+        .await?
+        .ok_or("claim missing")?;
+    assert_eq!(claimed.command.publication_id, receipt.publication_id);
+    Ok(receipt.publication_id)
+}
+
+pub async fn prove() -> Result {
+    // The completed helper task becomes catalog-backed before publication review.
+    let full_name = format!("example/membership-{}", key());
+    let url = format!("https://github.com/{full_name}.git");
+    let mut f = fixture(1, None, &url).await?;
+    let repository = connect_catalog(&f, &full_name).await?;
+    grant(&f, &repository).await?;
+    let attempt = &f.attempts[0];
+    assert!(matches!(
+        f.store
+            .review_task_publication(f.scope(), &attempt.task_id, &attempt.attempt_id)
+            .await,
+        Err(StoreError::TaskExecutionConflict)
+    ));
+    f.store = f.store.with_catalog_publisher(|_, _, _| true);
+    let uid = key();
+    let id = &claim(&f, &url, &uid).await?;
+    let binding = (f.workspace.as_str(), url.as_str());
+    let a = &f.attempts[0];
+    assert!(
+        f.store
+            .publication_worker(binding, id, 1, &uid, &Worker::Input)
+            .await?
+            .authorized
+    );
+    let prepared = Worker::Prepared {
+        commit_sha: "b".repeat(40),
+        tree_sha: "c".repeat(40),
+    };
+    // The first request retains the commit. The identical second request is
+    // the last permission check before pushing a branch or updating a PR.
+    for expected in ["claimed", "prepared"] {
+        f.store
+            .set_workspace_repository(&key(), &f.workspace, &repository, false)
+            .await?;
+        assert!(matches!(
+            f.store
+                .publication_worker(binding, id, 1, &uid, &prepared)
+                .await,
+            Err(StoreError::TaskExecutionConflict)
+        ));
+        let run = f
+            .store
+            .get_task_publication(f.scope(), &a.task_id, &a.attempt_id)
+            .await?
+            .ok_or("publication missing")?;
+        assert_eq!(run.state, expected);
+        grant(&f, &repository).await?;
+        assert!(
+            f.store
+                .publication_worker(binding, id, 1, &uid, &prepared)
+                .await?
+                .authorized
+        );
+    }
+    assert!(
+        f.store
+            .publication_worker(binding, id, 1, &uid, &Worker::BeginCreate)
+            .await?
+            .authorized
+    );
+    assert!(matches!(
+        f.store
+            .publication_worker(binding, id, 1, &uid, &prepared)
+            .await,
+        Err(StoreError::TaskExecutionConflict)
+    ));
+    // Revocation cannot discard an external result or its exact report replay.
+    f.store
+        .set_workspace_repository(&key(), &f.workspace, &repository, false)
+        .await?;
+    let report = Worker::Report {
+        outcome: PublicationOutcome {
+            state: "draft".into(),
+            commit_sha: "b".repeat(40),
+            pr_number: 1,
+            pr_url: format!("https://github.com/{full_name}/pull/1"),
+            pr_state: "draft".into(),
+            ..Default::default()
+        },
+    };
+    for _ in 0..2 {
+        assert!(
+            f.store
+                .publication_worker(binding, id, 1, &uid, &report)
+                .await?
+                .authorized
+        );
+    }
+    Ok(())
+}

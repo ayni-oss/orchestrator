@@ -126,6 +126,7 @@ impl RequestContext {
 
     pub(super) fn status(&self, code: Code, reason: v1::ErrorReason, message: &str) -> Status {
         let detail = v1::ErrorDetail {
+            recovery_hint: recovery_hint(reason, code).into(),
             reason: reason as i32,
             message: message.to_owned(),
             resource_type: None,
@@ -157,4 +158,24 @@ pub(super) struct RichStatus {
     pub(super) message: String,
     #[prost(message, repeated, tag = "3")]
     pub(super) details: Vec<Any>,
+}
+
+const fn recovery_hint(reason: v1::ErrorReason, code: Code) -> v1::RecoveryHint {
+    use v1::{ErrorReason as Reason, RecoveryHint as Hint};
+    match reason {
+        Reason::WatchCursorExpired | Reason::HistorySnapshotExpired => Hint::RefreshSnapshot,
+        Reason::PlanVersionConflict | Reason::PlanDigestMismatch | Reason::TaskReviewChanged => {
+            Hint::ReviewAgain
+        }
+        Reason::IdempotencyConflict
+        | Reason::PlanAlreadyApproved
+        | Reason::TaskAlreadyPrepared
+        | Reason::TaskExecutionConflict => Hint::InspectReceipt,
+        Reason::InvalidInput | Reason::InvalidIdentifier | Reason::PlanUnresolvedScope => {
+            Hint::CorrectInput
+        }
+        Reason::RepositorySourceUnavailable => Hint::RetrySameCommand,
+        Reason::Internal if matches!(code, Code::Unavailable) => Hint::RetrySameCommand,
+        _ => Hint::Unspecified,
+    }
 }

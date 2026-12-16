@@ -1,6 +1,7 @@
 mod admission;
 mod assessments;
 mod connections;
+mod plan_runs;
 mod plans;
 mod projections;
 mod projects;
@@ -48,7 +49,9 @@ pub struct WorkflowGrpc {
 impl WorkflowGrpc {
     #[must_use]
     pub const fn new(store: WorkflowStore) -> Self {
-        Self { store }
+        Self {
+            store: store.with_catalog_publisher(crate::publication_authority::configured_for),
+        }
     }
 }
 
@@ -220,6 +223,20 @@ impl v1::project_conversation_service_server::ProjectConversationService for Wor
             .await
             .map_err(|error| context.store(&error))?;
         Ok(context.response(plans::approved(result)))
+    }
+
+    async fn get_plan_run(
+        &self,
+        request: Request<v1::GetPlanRunRequest>,
+    ) -> Result<Response<v1::GetPlanRunResponse>, Status> {
+        plan_runs::get(&self.store, request).await
+    }
+
+    async fn get_project_execution_snapshot(
+        &self,
+        request: Request<v1::GetProjectExecutionSnapshotRequest>,
+    ) -> Result<Response<v1::GetProjectExecutionSnapshotResponse>, Status> {
+        plan_runs::project(&self.store, request).await
     }
 
     async fn get_plan_approval(

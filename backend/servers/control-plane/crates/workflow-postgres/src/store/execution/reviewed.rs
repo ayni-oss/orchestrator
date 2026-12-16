@@ -1,8 +1,8 @@
 use super::{
     ExecutionInputs, GenericClient, PlanScope, ReviewedRuntime, StoreError,
-    TaskExecutionPreparation, WorkflowStore, decode, support, validate_inputs,
+    TaskExecutionPreparation, WorkflowStore, decode, support,
 };
-use crate::execution::ReviewedTaskReceipt;
+use crate::execution::{ReviewedTaskReceipt, validate_inputs};
 
 impl ReviewedRuntime {
     pub(in crate::store) fn validate(&self) -> Result<(), StoreError> {
@@ -25,7 +25,7 @@ pub(super) fn request(
     if let Some(runtime) = runtime {
         runtime.validate()?;
     }
-    let bytes = serde_json::to_vec(inputs).map_err(|_| StoreError::CorruptState)?;
+    let bytes = inputs.encode()?;
     let digest = support::request_digest(
         "PrepareTaskExecution",
         &[

@@ -74,8 +74,24 @@ async fn retained_pre_baseline_history_is_rejected_without_changes() -> TestResu
         "preflight must not apply pending forward migrations"
     );
     client.batch_execute("DROP TABLE retained_evidence").await?;
+    retain_repository_grants(&client).await?;
     migrate_client(&mut client).await?;
     migrate_client(&mut client).await?;
+    let rows = client
+        .query(
+            "SELECT workspace_id FROM workflow_project_repositories",
+            &[],
+        )
+        .await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].get::<_, String>(0), "available");
+    let receipt = client
+        .query_one(
+            "SELECT command_id FROM workflow_repository_association_receipts",
+            &[],
+        )
+        .await?;
+    assert_eq!(receipt.get::<_, String>(0), "prior-attachment");
     let count: i64 = client
         .query_one("SELECT count(*) FROM workflow_schema_migrations", &[])
         .await?
@@ -87,5 +103,43 @@ async fn retained_pre_baseline_history_is_rejected_without_changes() -> TestResu
         .batch_execute(&format!("DROP DATABASE {database}"))
         .await?;
     admin_driver.abort();
+    Ok(())
+}
+
+// Model two projects that attached the same catalog repository before workspace
+// removal revoked project grants. Only one workspace still has membership.
+async fn retain_repository_grants(client: &tokio_postgres::Client) -> TestResult {
+    for (version, description, sql) in [
+        (
+            2_i64,
+            "Connections",
+            include_str!("../migrations/002_connections.sql"),
+        ),
+        (
+            3,
+            "Repositories",
+            include_str!("../migrations/003_repositories.sql"),
+        ),
+    ] {
+        client.batch_execute(sql).await?;
+        let checksum = format!("sha256:{:x}", Sha256::digest(sql.as_bytes()));
+        client.execute(
+            "INSERT INTO workflow_schema_migrations(version,description,checksum) VALUES ($1,$2,$3)",
+            &[&version, &description, &checksum],
+        ).await?;
+    }
+    client.batch_execute(
+        "INSERT INTO workflow_workspaces (id,display_name) VALUES ('available','Current'),('removed','Prior');
+         INSERT INTO workflow_projects (id,workspace_id,display_name,goal)
+            VALUES ('one','available','First',''),('two','removed','Second','');
+         INSERT INTO workflow_connections (id,display_name,provider,capability,revision,enabled,app_id,status)
+            VALUES ('source','Fixture','github','source_control',1,true,'1','pending');
+         INSERT INTO workflow_repositories (id,connection_id,installation_id,provider_repository_id,full_name,default_branch,private)
+            VALUES ('repository','source',1,1,'example/project','main',false);
+         INSERT INTO workflow_workspace_repositories VALUES ('available','repository');
+         INSERT INTO workflow_project_repositories VALUES ('available','one','repository'),('removed','two','repository');
+         INSERT INTO workflow_repository_association_receipts
+            VALUES ('attach','prior-attachment','removed','repository');",
+    ).await?;
     Ok(())
 }

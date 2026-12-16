@@ -13,23 +13,59 @@ mod execution;
 mod tests;
 mod validation;
 
+fn verified(op: &Operation) -> bool {
+    op.state == "ready" && op.evidence.managed_compatible && op.evidence.content_verified
+}
+
+pub(super) async fn verified_selection(
+    tx: &Transaction<'_>,
+    repository: &str,
+) -> Result<Option<String>, StoreError> {
+    let Some(row) = tx
+        .query_opt(
+            "SELECT p.* FROM workflow_runtime_preparation_selections s
+             JOIN workflow_runtime_preparations p ON p.repository_id=s.repository_id AND p.id=s.operation_id
+             WHERE s.repository_id=$1",
+            &[&repository],
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
+    let op = operation(&row)?;
+    if verified(&op) && admission::selection_matches(tx, &op, false).await? {
+        Ok(Some(op.id))
+    } else {
+        Ok(None)
+    }
+}
+
 pub(super) async fn task_pull_config(
     tx: &Transaction<'_>,
     command: &ayni_orchestrator_events::task_execution::TaskCommand,
 ) -> Result<String, StoreError> {
     let op = locked(tx, &command.runtime_preparation_id).await?;
-    if op.state != "ready"
-        || !op.evidence.managed_compatible
-        || !op.evidence.content_verified
+    if !verified(&op)
         || op.evidence.candidate_image != command.runtime_image
         || op.frozen.lock_digest != command.lock_digest
         || !admission::current(tx, &op).await?
     {
         return Err(StoreError::TaskExecutionConflict);
     }
-    let member=tx.query_opt("SELECT 1 FROM workflow_workspace_repositories w JOIN workflow_repositories r ON w.repository_id=r.id
-        WHERE w.workspace_id=$1 AND r.id=$2 AND ('https://github.com/'||r.full_name||'.git')=$3",
-        &[&command.workspace_id,&op.repository_id,&command.repository]).await?;
+    let member = tx
+        .query_opt(
+            "SELECT 1 FROM workflow_project_repositories p
+             JOIN workflow_repositories r ON p.repository_id=r.id
+             WHERE p.workspace_id=$1 AND p.project_id=$2 AND r.id=$3
+             AND ('https://github.com/'||r.full_name||'.git')=$4",
+            &[
+                &command.workspace_id,
+                &command.project_id,
+                &op.repository_id,
+                &command.repository,
+            ],
+        )
+        .await?;
     if member.is_none() {
         return Err(StoreError::TaskExecutionConflict);
     }
@@ -164,7 +200,41 @@ async fn save_receipt(
     tx.execute("INSERT INTO workflow_runtime_preparation_receipts(idempotency_key,command_id,operation_id,kind,request_digest,result) VALUES($1,$2,$3,$4,$5,$6)",&[&key,&new_id(),&op.id,&kind,&request_digest,&json(op)?]).await?;
     Ok(())
 }
-pub(super) async fn project_runtime(
+/// Initial dispatch and confirmed recovery both recheck the selected catalog
+/// runtime under the same membership and capability locks. Only a trusted
+/// helper's noncatalog input may have no selection.
+pub(super) async fn task_runtime(
+    tx: &Transaction<'_>,
+    scope: crate::plans::PlanScope<'_>,
+    repository: &str,
+    image: &str,
+    lock_digest: &str,
+) -> Result<Option<crate::execution::ReviewedRuntime>, StoreError> {
+    let Some(repository_id) =
+        super::repositories::task_repository(tx, scope.workspace, scope.project, repository, true)
+            .await?
+    else {
+        return Ok(None);
+    };
+    let op = project_runtime(tx, scope.workspace, scope.project, repository)
+        .await
+        .map_err(|error| match error {
+            StoreError::NotFound => StoreError::TaskExecutionConflict,
+            error => error,
+        })?;
+    if repository_id != op.repository_id
+        || image != op.evidence.candidate_image
+        || lock_digest != op.frozen.lock_digest
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    Ok(Some(crate::execution::ReviewedRuntime {
+        repository_id,
+        preparation_id: op.id,
+    }))
+}
+
+async fn project_runtime(
     tx: &Transaction<'_>,
     workspace: &str,
     project: &str,
@@ -182,11 +252,7 @@ pub(super) async fn project_runtime(
         .await?
         .ok_or(StoreError::NotFound)?;
     let op = locked(tx, row.get::<_, &str>(0)).await?;
-    if op.state != "ready"
-        || !op.evidence.managed_compatible
-        || !op.evidence.content_verified
-        || !admission::current(tx, &op).await?
-    {
+    if !verified(&op) || !admission::current(tx, &op).await? {
         return Err(StoreError::TaskExecutionConflict);
     }
     Ok(op)

@@ -1,10 +1,44 @@
 use super::{Result, key};
+use ayni_orchestrator_workflow_postgres::store::plan_runs::TaskRunFacts;
 use ayni_orchestrator_workflow_postgres::store::task_recovery::{
     ProposalInput, RecoveryContent as C, RecoveryInput as I,
 };
 use ayni_orchestrator_workflow_postgres::{
     StoreError, WorkflowStore, connect, execution::TaskExecutionPreparation, plans::PlanScope,
 };
+
+// Both reads must select one and the same attempt at this conversation boundary.
+pub async fn snapshot(
+    store: &WorkflowStore,
+    scope: PlanScope<'_>,
+    task: &str,
+    check: impl Fn(&TaskRunFacts),
+) -> std::result::Result<(u64, String), Box<dyn std::error::Error + Send + Sync>> {
+    let admitted = store.get_task(scope, task).await?;
+    let plan = store.get_plan_run(scope, &admitted.plan_id).await?;
+    let page = store
+        .project_execution_snapshot(scope.workspace, scope.project, "", 8)
+        .await?;
+    let project_run = page
+        .runs
+        .iter()
+        .find(|run| run.plan_id == admitted.plan_id)
+        .ok_or("missing project run")?;
+    for run in [&plan, project_run] {
+        assert_eq!(run.conversation_id, scope.conversation);
+        assert_eq!(run.approval_id, admitted.approval_id);
+        assert_eq!(run.version_id, admitted.version_id);
+        assert_eq!(run.revision, plan.revision);
+        assert_eq!(run.cursor, plan.cursor);
+        let mut rows = run.tasks.iter().filter(|row| row.id == task);
+        check(rows.next().ok_or("task missing from execution snapshot")?);
+        assert!(
+            rows.next().is_none(),
+            "multiple attempts projected as current"
+        );
+    }
+    Ok((plan.revision, plan.cursor))
+}
 
 pub async fn prove(
     store: &WorkflowStore,
@@ -42,6 +76,12 @@ pub async fn prove(
     );
     let q = a?;
     assert_eq!(q, b?);
+    let waiting = snapshot(store, scope, task, |row| {
+        assert_eq!(row.attempt_id, *attempt);
+        assert_eq!(row.unanswered_questions, 1);
+        assert_eq!(row.recovery_proposals, 1);
+    })
+    .await?;
     assert!(matches!(
         store
             .record_task_recovery(
@@ -66,7 +106,27 @@ pub async fn prove(
         store.record_task_recovery(scope, task, attempt, &first_key, &answer),
         store.record_task_recovery(scope, task, attempt, &second_key, &answer)
     );
-    assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
+    let (record, winner) = match (a, b) {
+        (Ok(record), Err(StoreError::TaskExecutionConflict)) => (record, first_key),
+        (Err(StoreError::TaskExecutionConflict), Ok(record)) => (record, second_key),
+        other => return Err(format!("unexpected answer race: {other:?}").into()),
+    };
+    let answered = |row: &TaskRunFacts| {
+        assert_eq!(row.attempt_id, *attempt);
+        assert_eq!(row.unanswered_questions, 0);
+        assert_eq!(row.recovery_proposals, 1);
+    };
+    let resolved = snapshot(store, scope, task, answered).await?;
+    assert_eq!(resolved.0, waiting.0 + 1);
+    assert_ne!(resolved.1, waiting.1);
+    let reopened = WorkflowStore::new(runtime.to_owned());
+    assert_eq!(
+        reopened
+            .record_task_recovery(scope, task, attempt, &winner, &answer)
+            .await?,
+        record
+    );
+    assert_eq!(snapshot(&reopened, scope, task, answered).await?, resolved);
     assert!(matches!(
         store
             .record_task_recovery(
@@ -170,8 +230,8 @@ async fn proposal(
         feedback_id: feedback.id,
         explanation: "Inspect retained work before a bounded recovery.".into(),
         action: "continue".into(),
-        additional_seconds: 300,
-        additional_tokens: 4096,
+        additional_seconds: 86_400,
+        additional_tokens: 1_000_000,
     };
     let command = key();
     let request = I::Proposal(input.clone());
@@ -188,6 +248,18 @@ async fn proposal(
         return Err("proposal missing".into());
     };
     assert_eq!(p.evidence.provider_uncertain, uncertain);
+    snapshot(store, scope, &task.task_id, |row| {
+        assert_eq!(row.attempt_id, task.attempt_id);
+        assert!(row.parent_attempt_id.is_empty());
+        assert_eq!(row.inputs.as_ref(), Some(&task.inputs));
+        assert_eq!(row.provider_uncertain, uncertain);
+        assert_eq!(row.state, if uncertain { "cancelled" } else { "completed" });
+        assert_eq!(row.quality_state, p.evidence.quality_state);
+        assert_eq!(row.quality_digest, p.evidence.quality_digest);
+        assert_eq!(row.unanswered_questions, 0);
+        assert_eq!(row.recovery_proposals, 1);
+    })
+    .await?;
     assert_eq!(
         p.evidence.patch_available,
         before.outcome.as_ref().is_some_and(|o| !o.patch.is_empty())

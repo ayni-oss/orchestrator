@@ -3,7 +3,7 @@ use thiserror::Error;
 use tokio_postgres::{Client, Row, Transaction};
 
 pub const MIGRATION_LOCK_ID: i64 = 4_702_199_126_064_921;
-pub const CURRENT_SCHEMA_VERSION: i64 = 18;
+pub const CURRENT_SCHEMA_VERSION: i64 = 20;
 
 // Ordered, immutable layer migrations. Each table is defined in its owning layer.
 const MIGRATIONS: &[(i64, &str, &str)] = &[
@@ -92,6 +92,16 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         18,
         "Execution log capture",
         include_str!("../migrations/018_execution_logs.sql"),
+    ),
+    (
+        19,
+        "Task preparation bounds",
+        include_str!("../migrations/019_task_preparation_bounds.sql"),
+    ),
+    (
+        20,
+        "Project repository membership",
+        include_str!("../migrations/020_project_repository_membership.sql"),
     ),
 ];
 
@@ -409,7 +419,7 @@ fn validate_role_name(runtime_role: &str) -> Result<(), MigrationError> {
 }
 
 const SCHEMA_MANIFEST_CHECKSUM: &str =
-    "sha256:041c2eab21c64e54dc8d058e28ef5062b5f3bb522d9d785411501bab300ff858";
+    "sha256:5f381cc8afe9626a029261b6141d240b2a430c367271eb5ebaa567f6a24f5641";
 
 async fn validate_schema(transaction: &Transaction<'_>) -> Result<(), MigrationError> {
     let manifest: String = transaction
