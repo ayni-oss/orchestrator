@@ -91,13 +91,7 @@ impl WorkflowStore {
                 result.authorized = true;
             }
             PublicationWorkerRequest::BeginCreate => {
-                result.authorized=tx.execute("UPDATE workflow_task_publications SET state='creating' WHERE publication_id=$1 AND state='prepared'",&[&id]).await?==1;
-                if result.authorized {
-                    update(&tx, &run.command, "publication_creating").await?;
-                }
-                if !matches!(run.state.as_str(), "prepared" | "creating" | "uncertain") {
-                    return Err(StoreError::TaskExecutionConflict);
-                }
+                result.authorized = begin_create(&tx, &run).await?;
             }
             PublicationWorkerRequest::Report { outcome } => {
                 report(&tx, &run, outcome).await?;
@@ -112,6 +106,29 @@ impl WorkflowStore {
         Ok(result)
     }
 }
+
+// Only the transition from prepared consumes the single draft-creation permit.
+// A repeated call after a lost response may observe the run but cannot send again.
+async fn begin_create(tx: &Transaction<'_>, run: &PublicationRun) -> Result<bool, StoreError> {
+    match run.state.as_str() {
+        "creating" | "uncertain" => return Ok(false),
+        "prepared" => {}
+        _ => return Err(StoreError::TaskExecutionConflict),
+    }
+    let consumed = tx
+        .execute(
+            "UPDATE workflow_task_publications SET state='creating'
+         WHERE publication_id=$1 AND state='prepared'",
+            &[&run.command.publication_id],
+        )
+        .await?
+        == 1;
+    if consumed {
+        update(tx, &run.command, "publication_creating").await?;
+    }
+    Ok(consumed)
+}
+
 async fn require_membership(
     tx: &Transaction<'_>,
     run: &PublicationRun,
