@@ -21,9 +21,7 @@ impl WorkflowStore {
     ) -> Result<ApprovedPlan, StoreError> {
         validate_scope(scope)?;
         support::validate_key(key)?;
-        support::validate_id(plan, "plan_id")?;
-        support::validate_id(expected, "expected_version_id")?;
-        validate_digest(digest)?;
+        validate_review_target(plan, expected, digest)?;
         let request = support::request_digest(
             "ApprovePlan",
             &[
@@ -244,8 +242,14 @@ async fn approved(
     Ok(Some(ApprovedPlan { approval, tasks }))
 }
 
-pub(super) fn validate_digest(value: &str) -> Result<(), StoreError> {
-    let Some(hex) = value.strip_prefix("sha256:") else {
+pub(super) fn validate_review_target(
+    plan: &str,
+    expected: &str,
+    digest: &str,
+) -> Result<(), StoreError> {
+    support::validate_id(plan, "plan_id")?;
+    support::validate_id(expected, "expected_version_id")?;
+    let Some(hex) = digest.strip_prefix("sha256:") else {
         return Err(StoreError::InvalidInput("content_digest"));
     };
     if hex.len() != 64

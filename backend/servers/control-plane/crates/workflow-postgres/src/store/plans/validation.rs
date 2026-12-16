@@ -1,4 +1,4 @@
-use super::{StoreError, WorkflowStore, approval, reads, support, validate_scope};
+use super::{StoreError, WorkflowStore, approval, reads, validate_scope};
 use crate::{
     plans::{PlanApprovalBlocker, PlanScope, PlanValidation},
     store::repositories::plan_repository_readiness,
@@ -20,9 +20,7 @@ impl WorkflowStore {
         digest: &str,
     ) -> Result<PlanValidation, StoreError> {
         validate_scope(scope)?;
-        support::validate_id(plan, "plan_id")?;
-        support::validate_id(expected, "expected_version_id")?;
-        approval::validate_digest(digest)?;
+        approval::validate_review_target(plan, expected, digest)?;
         let (mut client, driver) = crate::connect(&self.database_url).await?;
         let tx = client
             .build_transaction()
