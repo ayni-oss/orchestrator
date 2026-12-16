@@ -10,7 +10,7 @@ through autonomous coding, testing and repair to reviewable pull requests. Tasks
 can run alone, in sequence or as a dependency graph. The plan chooses their PR
 layout. Humans retain merge authority.
 
-The [backend roadmap](ROADMAP.md#backend-increments) starts with one independently
+The [alpha roadmap](ROADMAP.md#delivery-sequence) starts with one independently
 verified task in one repository. A generated Rust gRPC client must demonstrate the
 complete workflow, including recovery and multi-repository delivery, before new
 UI work begins. The [alpha product contract](docs/technical/architecture/alpha-product.md)
@@ -53,8 +53,10 @@ for the exact tested envelope, released CLI prerequisites and live integration g
 Canonical v1 backend APIs implement durable conversations, isolated sessions,
 immutable plan approval, frozen task attempts, managed quality, recovery,
 dependency selections, draft publication and execution timelines.
-`GetRepositoryReadiness` reports local eligibility. `GetPlanRun` and the paged
-`GetProjectExecutionSnapshot` expose retained progress, blockers and next actions.
+`ValidatePlanVersion` separates approval blockers from each task’s run
+prerequisites. `GetRepositoryReadiness` reports local repository eligibility.
+`GetPlanRun` and the paged `GetProjectExecutionSnapshot` expose retained progress,
+blockers and next actions.
 These reads grant no authority.
 
 `ReviewTaskPublication` exposes the destination and request before a separate

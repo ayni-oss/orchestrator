@@ -17,6 +17,19 @@ pub(super) async fn require_plan(
     Ok(())
 }
 
+pub(super) async fn has_approval(
+    client: &(impl GenericClient + Sync),
+    plan: &str,
+) -> Result<bool, StoreError> {
+    Ok(client
+        .query_opt(
+            "SELECT 1 FROM workflow_plan_approvals WHERE plan_id=$1",
+            &[&plan],
+        )
+        .await?
+        .is_some())
+}
+
 pub(super) async fn version(
     client: &(impl GenericClient + Sync),
     scope: PlanScope<'_>,

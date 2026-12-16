@@ -139,6 +139,7 @@ mod tests {
                     BTreeSet::from([
                         "AuthorizeOutcomeAssessments",
                         "GetOutcomeAssessmentStatus",
+                        "ValidatePlanVersion",
                         "ApprovePlan",
                         "GetPlanApproval",
                         "GetPlanRun",

@@ -20,6 +20,7 @@ service ProjectConversationService {
   rpc ReviewTaskRun(ReviewTaskRunRequest) returns (ReviewTaskRunResponse);
   rpc StartReviewedTask(StartReviewedTaskRequest) returns (StartReviewedTaskResponse);
   rpc GetTaskExecution(GetTaskExecutionRequest) returns (GetTaskExecutionResponse);
+  rpc ValidatePlanVersion(ValidatePlanVersionRequest) returns (ValidatePlanVersionResponse);
   rpc ApprovePlan(ApprovePlanRequest) returns (ApprovePlanResponse);
   rpc GetPlanRun(GetPlanRunRequest) returns (GetPlanRunResponse);
   rpc GetProjectExecutionSnapshot(GetProjectExecutionSnapshotRequest) returns (GetProjectExecutionSnapshotResponse);

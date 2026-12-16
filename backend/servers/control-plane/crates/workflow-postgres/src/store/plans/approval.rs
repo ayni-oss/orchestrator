@@ -47,10 +47,13 @@ impl WorkflowStore {
             return Ok(result);
         }
         let version = reads::version(&tx, scope, plan, "").await?;
-        if approved(&tx, scope, plan).await?.is_some() {
+        if reads::has_approval(&tx, plan).await? {
             return Err(StoreError::PlanAlreadyApproved);
         }
-        require_reviewed_scope(&version, expected, digest)?;
+        require_reviewed_head(&version, expected, digest)?;
+        if !version.content.scope_blockers().is_empty() {
+            return Err(StoreError::PlanUnresolvedScope);
+        }
         let revision = row
             .get::<_, i64>(0)
             .checked_add(1)
@@ -241,7 +244,7 @@ async fn approved(
     Ok(Some(ApprovedPlan { approval, tasks }))
 }
 
-fn validate_digest(value: &str) -> Result<(), StoreError> {
+pub(super) fn validate_digest(value: &str) -> Result<(), StoreError> {
     let Some(hex) = value.strip_prefix("sha256:") else {
         return Err(StoreError::InvalidInput("content_digest"));
     };
@@ -255,7 +258,7 @@ fn validate_digest(value: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn require_reviewed_scope(
+pub(super) fn require_reviewed_head(
     version: &PlanVersion,
     expected: &str,
     digest: &str,
@@ -265,16 +268,6 @@ fn require_reviewed_scope(
     }
     if version.content_digest != digest {
         return Err(StoreError::PlanDigestMismatch);
-    }
-    if !version.content.unresolved_questions.is_empty()
-        || version.content.tasks.is_empty()
-        || version
-            .content
-            .tasks
-            .iter()
-            .any(|task| task.acceptance_criteria.is_empty())
-    {
-        return Err(StoreError::PlanUnresolvedScope);
     }
     Ok(())
 }

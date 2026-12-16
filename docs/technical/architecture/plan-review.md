@@ -67,6 +67,7 @@ not establish overall production capacity, which remains M8 acceptance.
 | `CreatePlan` | Owner scope, idempotency key, content and optional same-conversation `follows_plan_id`; returns initial version and receipt. |
 | `RevisePlan` | Owner scope, key, plan ID, expected version ID and complete replacement content; returns appended version and receipt. |
 | `GetPlanVersion` | Full owner scope and plan ID; empty version ID selects current content in one query. |
+| `ValidatePlanVersion` | Check the exact current version and digest for approval blockers and local run prerequisites in one read-only snapshot. |
 | `ListPlans` | Bounded current heads within one complete conversation scope. |
 | `ListPlanVersions` | Immutable summary history within one plan; zero ordinal starts at newest, zero next cursor marks completion. |
 
@@ -84,6 +85,35 @@ Concurrent different-key edits serialize; a stale expected head returns
 Watch updates carry plan/version references without embedding content in activity.
 Version history has independent immutable pagination; it is not inserted into
 the chat transcript or another conversation's model context.
+
+## Validation before approval
+
+`ValidatePlanVersion` reads an operator draft or agent proposal under its full
+workspace, project and conversation scope. Supply the plan ID, expected version
+ID and content digest together. A stale version or mismatched digest requires a
+fresh read. Validation leaves the conversation revision, watch cursor and task
+set unchanged.
+
+The response distinguishes two decisions.
+
+- **Can the operator approve this version?** A plan needs at least one task,
+  acceptance criteria for each task and no open scope questions. The report
+  identifies tasks missing criteria. For an already approved plan, recover
+  the receipt with `GetPlanApproval`. A fresh `ApprovePlan` checks the same
+  scope rules again under the conversation lock.
+- **What would block a reviewed run?** Each task reports its initial numeric
+  allowance and any unresolved inputs, missing upstream selection, invalid
+  branch or repository declaration, workspace access, project association,
+  source availability or verified runtime requirement. Use the exact catalog
+  URL ending in `.git` and a `refs/heads/` branch. A missing or ambiguous
+  workspace match never reveals another workspace’s catalog entries.
+
+Readiness can change while a version stays immutable. Validation reads only
+local records. It never contacts GitHub, starts a build or executes repository
+code. [Run review](task-execution.md#reviewed-repository-tasks) still checks
+the current commit and lock. Dispatch separately checks the model connection
+and execution authority. A dependent task still requires explicit upstream
+selection through the trusted preparation path.
 
 ## Console and recovery
 
@@ -106,7 +136,7 @@ repository access or execution. Explicit approval is a separate exact-version co
 
 The cumulative PostgreSQL gate includes `tests/plans.rs`: restart/replay, scope,
 concurrent edits, immutable history, transaction rollback, bounds and runtime grants.
-The API/gateway integration covers all five methods and typed conflicts.
+The API/gateway integration covers the plan methods and typed conflicts.
 The cumulative browser scenario includes lost-response retry, structured editing,
 two-tab conflicts, draft preservation, history, escaping and scope rejection.
 

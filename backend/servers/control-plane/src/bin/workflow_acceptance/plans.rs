@@ -1,8 +1,10 @@
-//! Retained M3 evidence shared by broker-outage and process-restart gates.
+//! Plan review, validation and admission evidence across process restarts.
+#[path = "plans/validation.rs"]
+mod validation;
 use super::{Client, Result, Scope, create_scope, next_frame, snapshot};
 use ayni_orchestrator_api::v1::{
     ApprovePlanRequest, CreatePlanRequest, GetPlanApprovalRequest, GetPlanVersionRequest,
-    GetTaskRequest, ListTasksRequest, PlanContent, PlanTaskSpecification, RevisePlanRequest,
+    GetTaskRequest, ListTasksRequest, PlanApprovalBlocker as Approval, RevisePlanRequest,
     project_service_client::ProjectServiceClient, watch_conversation_response::Frame,
 };
 use prost::Message as _;
@@ -31,34 +33,26 @@ pub async fn prepare(projects: &mut ProjectServiceClient<Channel>, client: &mut 
         .watch_conversation(scope.watch(Some(initial.resume_cursor.clone())))
         .await?
         .into_inner();
-    let create = CreatePlanRequest {
-        workspace_id: scope.workspace.clone(),
-        project_id: scope.project.clone(),
-        conversation_id: scope.conversation.clone(),
-        idempotency_key: Uuid::now_v7().to_string(),
-        content: Some(PlanContent {
-            title: "Retained acceptance plan".into(),
-            objective: "Retain exact review and admission through outages".into(),
-            scope: "M3 acceptance".into(),
-            tasks: ["first", "second"]
-                .into_iter()
-                .map(|key| PlanTaskSpecification {
-                    key: key.into(),
-                    objective: format!("Retain {key} task"),
-                    scope: "Retained origin".into(),
-                    acceptance_criteria: vec!["Original identities survive restart".into()],
-                    unresolved_inputs: vec!["Verify source commit in M4".into()],
-                    ..Default::default()
-                })
-                .collect(),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
+    let create = validation::draft(&scope);
     let created = client.create_plan(create.clone()).await?.into_inner();
     let version = created.version.as_ref().ok_or("created version missing")?;
+    validation::check(
+        client,
+        version,
+        &[
+            Approval::UnresolvedQuestions,
+            Approval::MissingAcceptanceCriteria,
+        ],
+    )
+    .await?;
+    let rejected = client.approve_plan(validation::approval(version)).await;
+    if !matches!(rejected, Err(status) if status.code() == Code::FailedPrecondition) {
+        return Err("unresolved draft did not block approval".into());
+    }
     let mut content = create.content.clone().ok_or("content missing")?;
     content.title = "Reviewed acceptance plan".into();
+    content.unresolved_questions.clear();
+    content.tasks[1].acceptance_criteria = vec!["The task keeps its reviewed allowance".into()];
     let revise = RevisePlanRequest {
         workspace_id: scope.workspace.clone(),
         project_id: scope.project.clone(),
@@ -70,15 +64,9 @@ pub async fn prepare(projects: &mut ProjectServiceClient<Channel>, client: &mut 
     };
     let revised = client.revise_plan(revise.clone()).await?.into_inner();
     let head = revised.version.as_ref().ok_or("revised version missing")?;
-    let approve = ApprovePlanRequest {
-        workspace_id: scope.workspace.clone(),
-        project_id: scope.project.clone(),
-        conversation_id: scope.conversation.clone(),
-        idempotency_key: Uuid::now_v7().to_string(),
-        plan_id: head.plan_id.clone(),
-        expected_version_id: head.id.clone(),
-        content_digest: head.content_digest.clone(),
-    };
+    validation::check_rejections(client, version, head).await?;
+    validation::check(client, head, &[]).await?;
+    let approve = validation::approval(head);
     let approved = client.approve_plan(approve.clone()).await?.into_inner();
     let approval = approved.approval.as_ref().ok_or("approval missing")?;
     let mut updates = Vec::new();
@@ -135,6 +123,12 @@ async fn verify(client: &mut Client, evidence: &Evidence) -> Result {
         return Err("restart changed exact plan write or approval response".into());
     }
     let receipt = approved.approval.as_ref().ok_or("approval missing")?;
+    validation::check(
+        client,
+        revised.version.as_ref().ok_or("revised version missing")?,
+        &[Approval::AlreadyApproved],
+    )
+    .await?;
     let retained = client
         .get_plan_approval(GetPlanApprovalRequest {
             workspace_id: request.workspace_id.clone(),
