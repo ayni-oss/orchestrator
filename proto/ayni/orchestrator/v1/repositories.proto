@@ -13,6 +13,7 @@ service RepositoryService {
   rpc SetWorkspaceRepository(SetWorkspaceRepositoryRequest) returns (SetWorkspaceRepositoryResponse);
   rpc AssociateProjectRepository(AssociateProjectRepositoryRequest) returns (AssociateProjectRepositoryResponse);
   rpc ListProjectRepositories(ListProjectRepositoriesRequest) returns (ListProjectRepositoriesResponse);
+  rpc GetRepositoryReadiness(GetRepositoryReadinessRequest) returns (GetRepositoryReadinessResponse);
   rpc ListRepositoryBranches(ListRepositoryBranchesRequest) returns (ListRepositoryBranchesResponse);
   rpc ResolveRepositoryDefaultCommit(ResolveRepositoryDefaultCommitRequest) returns (ResolveRepositoryDefaultCommitResponse);
   rpc InspectRepository(InspectRepositoryRequest) returns (InspectRepositoryResponse);
@@ -120,7 +121,9 @@ message SetWorkspaceRepositoryRequest {
   string idempotency_key = 1;
   string workspace_id = 2;
   string repository_id = 3;
-  // Removal is rejected while a project in the workspace uses the repository.
+  // Removal revokes workspace discovery and all project associations in this
+  // workspace. Frozen attempts and receipts survive. Re-adding a repository
+  // requires a fresh association command before new reviewed execution.
   bool available = 4;
 }
 message SetWorkspaceRepositoryResponse {
@@ -143,8 +146,40 @@ message ListProjectRepositoriesRequest {
   uint32 limit = 4;
 }
 message ListProjectRepositoriesResponse {
+  // Every project inherits workspace discovery, regardless of execution association.
   repeated Repository repositories = 1;
   string next_after_id = 2;
+}
+
+message GetRepositoryReadinessRequest {
+  string workspace_id = 1;
+  string project_id = 2;
+  string repository_id = 3;
+}
+
+enum RepositoryReadinessState {
+  REPOSITORY_READINESS_STATE_UNSPECIFIED = 0;
+  REPOSITORY_READINESS_STATE_READY = 1;
+  REPOSITORY_READINESS_STATE_WORKSPACE_ACCESS_REQUIRED = 2;
+  REPOSITORY_READINESS_STATE_SOURCE_UNAVAILABLE = 3;
+  REPOSITORY_READINESS_STATE_PROJECT_ASSOCIATION_REQUIRED = 4;
+  REPOSITORY_READINESS_STATE_VERIFIED_RUNTIME_REQUIRED = 5;
+  REPOSITORY_READINESS_STATE_PUBLISHER_UNAVAILABLE = 6;
+}
+
+// Advisory local eligibility only. This read contacts no provider and grants
+// no authority. Task review still checks the exact source, lock and approvals.
+message GetRepositoryReadinessResponse {
+  bool workspace_available = 1;
+  bool project_associated = 2;
+  RepositoryReadinessState research = 3;
+  RepositoryReadinessState runtime = 4;
+  RepositoryReadinessState execution = 5;
+  // Whether a publisher is configured for this destination. Task-specific
+  // evidence and forge permissions remain subject to publication review.
+  RepositoryReadinessState publication = 6;
+  // Only present for a current verified runtime selection.
+  string preparation_id = 7;
 }
 
 // Explicit, read-only static inspection. This never enables preparation or execution.

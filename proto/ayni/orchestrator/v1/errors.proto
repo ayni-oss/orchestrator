@@ -52,6 +52,7 @@ message ErrorDetail {
   repeated ErrorMetadata metadata = 5;
   // request_id is the accepted correlation metadata value, at most 64 ASCII bytes.
   optional string request_id = 6;
+  RecoveryHint recovery_hint = 7;
 }
 
 // ErrorMetadata carries one bounded, non-secret error attribute.
@@ -60,4 +61,13 @@ message ErrorMetadata {
   string key = 1;
   // value is at most 256 UTF-8 bytes.
   string value = 2;
+}
+
+enum RecoveryHint {
+  RECOVERY_HINT_UNSPECIFIED = 0;
+  RECOVERY_HINT_RETRY_SAME_COMMAND = 1;
+  RECOVERY_HINT_REFRESH_SNAPSHOT = 2;
+  RECOVERY_HINT_REVIEW_AGAIN = 3;
+  RECOVERY_HINT_INSPECT_RECEIPT = 4;
+  RECOVERY_HINT_CORRECT_INPUT = 5;
 }

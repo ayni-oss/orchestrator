@@ -3,6 +3,12 @@ package ayni.orchestrator.v1;
 
 import "google/protobuf/timestamp.proto";
 
+// Both limits are required when supplied. Approval still does not start work.
+message TaskExecutionAllowance {
+  uint32 max_seconds = 1; // 1 through 3600.
+  uint32 max_tokens = 2; // 1 through 200000.
+}
+
 // Declared inputs are not verified repository evidence or execution permission.
 message PlanTaskSpecification {
   string key = 1;
@@ -12,12 +18,15 @@ message PlanTaskSpecification {
   repeated string acceptance_criteria = 5;
   string repository = 6;
   string source_ref = 7;
-  string execution_limits = 8;
+  string execution_limits = 8; // Descriptive constraints, never parsed as budgets.
   repeated string unresolved_inputs = 9;
   // Keys in this exact reviewed task set; the graph must be acyclic.
   repeated string depends_on = 10;
   // Exact reviewed read/write files; empty retains bounded full-tree execution.
   repeated string source_paths = 11;
+  // Binds the initial attempt. If absent, ReviewTaskRun uses 1200 seconds
+  // and 10240 tokens. Direct preparation still requires explicit limits.
+  TaskExecutionAllowance allowance = 12;
 }
 message PlanContent {
   string title = 1;
@@ -621,4 +630,119 @@ message TaskExecutionTiming {
   google.protobuf.Timestamp publication_claim_accepted_at = 7;
   google.protobuf.Timestamp publication_result_accepted_at = 8;
   google.protobuf.Timestamp observed_at = 9;
+}
+
+// A snapshot is an observation, never a permit. The matching command checks
+// authority again. UNOBSERVED explicitly means no retained evidence.
+enum RunStageState {
+  RUN_STAGE_STATE_UNSPECIFIED = 0;
+  RUN_STAGE_STATE_UNOBSERVED = 1;
+  RUN_STAGE_STATE_WAITING = 2;
+  RUN_STAGE_STATE_QUEUED = 3;
+  RUN_STAGE_STATE_RUNNING = 4;
+  RUN_STAGE_STATE_SUCCEEDED = 5;
+  RUN_STAGE_STATE_FAILED = 6;
+  RUN_STAGE_STATE_BLOCKED = 7;
+  RUN_STAGE_STATE_UNCERTAIN = 8;
+  RUN_STAGE_STATE_CANCELLING = 9;
+  RUN_STAGE_STATE_CANCELLED = 10;
+  RUN_STAGE_STATE_INTERRUPTED = 11;
+}
+enum TaskRunBlocker {
+  TASK_RUN_BLOCKER_UNSPECIFIED = 0;
+  TASK_RUN_BLOCKER_SOURCE = 1;
+  TASK_RUN_BLOCKER_LOCK = 2;
+  TASK_RUN_BLOCKER_RUNTIME = 3;
+  TASK_RUN_BLOCKER_ALLOWANCE = 4;
+  TASK_RUN_BLOCKER_UPSTREAM = 5;
+  TASK_RUN_BLOCKER_CONFIGURATION = 6;
+  TASK_RUN_BLOCKER_QUESTION = 7;
+  TASK_RUN_BLOCKER_PROVIDER_UNCERTAIN = 8;
+  TASK_RUN_BLOCKER_QUALITY = 9;
+  TASK_RUN_BLOCKER_PUBLICATION = 10;
+  TASK_RUN_BLOCKER_EMPTY_PATCH = 11;
+  TASK_RUN_BLOCKER_EXECUTION = 12;
+  TASK_RUN_BLOCKER_PREPARATION = 13;
+}
+enum TaskRunAction {
+  TASK_RUN_ACTION_UNSPECIFIED = 0;
+  TASK_RUN_ACTION_REVIEW_RUN = 1;
+  TASK_RUN_ACTION_PREPARE_INPUTS = 2;
+  TASK_RUN_ACTION_START_PREPARED = 3;
+  TASK_RUN_ACTION_CANCEL_RUN = 4;
+  TASK_RUN_ACTION_ANSWER_QUESTION = 5;
+  TASK_RUN_ACTION_REVIEW_RECOVERY = 6;
+  TASK_RUN_ACTION_REVIEW_PUBLICATION = 7;
+  TASK_RUN_ACTION_CANCEL_PUBLICATION = 8;
+  TASK_RUN_ACTION_RECONCILE_PUBLICATION = 9;
+  TASK_RUN_ACTION_INSPECT_PULL_REQUEST = 10;
+  TASK_RUN_ACTION_RECONCILE_PROVIDER = 11;
+  TASK_RUN_ACTION_REVISE_PLAN = 12;
+  TASK_RUN_ACTION_RESUME_REVIEWED_START = 13;
+}
+message TaskRunSnapshot {
+  string task_id = 1;
+  string task_key = 2;
+  // Empty until successful preparation. Follow parent links for older attempts.
+  string attempt_id = 3;
+  string parent_attempt_id = 4;
+  RunStageState execution = 5;
+  RunStageState quality = 6;
+  RunStageState acceptance = 7;
+  RunStageState cleanup = 8;
+  RunStageState publication = 9;
+  repeated TaskRunBlocker blockers = 10;
+  repeated TaskRunAction actions = 11;
+  uint32 max_seconds = 12;
+  uint32 max_tokens = 13;
+  // Absent when usage was never confirmed, including uncertain provider calls.
+  optional uint64 tokens_used = 14;
+  repeated TaskUpstreamSelection upstream_selections = 15;
+  string publication_id = 16;
+  string commit_sha = 17;
+  string pr_url = 18;
+  // Resolve outstanding decisions through ListTaskRecovery for this attempt.
+  uint64 unanswered_questions = 19;
+  uint64 recovery_proposals = 20;
+  string patch_digest = 21;
+  string quality_digest = 22;
+  // Only for a reviewed preparation interrupted before dispatch. Retry exactly.
+  StartReviewedTaskRequest pending_reviewed_start = 23;
+  // Absent before claim. Derive time remaining from the absolute deadline.
+  optional int64 deadline_unix_seconds = 24;
+}
+message PlanRunSnapshot {
+  string workspace_id = 1;
+  string project_id = 2;
+  string conversation_id = 3;
+  string plan_id = 4;
+  string version_id = 5;
+  string approval_id = 6;
+  uint64 conversation_revision = 7;
+  // Resume WatchConversation here. Read a fresh snapshot after expiry.
+  string resume_cursor = 8;
+  // Empty before approval, otherwise in reviewed order (at most 32).
+  repeated TaskRunSnapshot tasks = 9;
+  string title = 10;
+}
+message GetPlanRunRequest {
+  string workspace_id = 1;
+  string project_id = 2;
+  string conversation_id = 3;
+  string plan_id = 4;
+}
+message GetPlanRunResponse {
+  PlanRunSnapshot run = 1;
+}
+message GetProjectExecutionSnapshotRequest {
+  string workspace_id = 1;
+  string project_id = 2;
+  // Opaque, scoped continuation. Restart from page one on snapshot expiry.
+  string page_token = 3;
+  // Defaults to 4, maximum 8.
+  uint32 limit = 4;
+}
+message GetProjectExecutionSnapshotResponse {
+  repeated PlanRunSnapshot runs = 1;
+  string next_page_token = 2;
 }
