@@ -3,8 +3,12 @@ use ayni_orchestrator_events::task_execution::SupervisorRequest;
 use ayni_orchestrator_workflow_postgres::{
     StoreError, WorkflowStore,
     execution::{ExecutionInputs, ReviewedRuntime, ReviewedTaskReceipt, TaskExecutionPreparation},
-    plans::{PlanContent, PlanScope, PlanTaskSpecification, TaskExecutionAllowance},
+    plans::{
+        PlanContent, PlanScope, PlanTaskSpecification, PlanVersion, TaskExecutionAllowance,
+        TaskReviewBlocker,
+    },
     store::{
+        repositories::{Connect, ObservedRepository},
         task_recovery::{ConfirmRecovery, ProposalInput, RecoveryInput},
         task_runs::RunReceipt,
     },
@@ -18,6 +22,26 @@ struct Review<'a> {
 }
 
 impl Review<'_> {
+    async fn assert_review_blockers(
+        &self,
+        version: &PlanVersion,
+        expected: &[TaskReviewBlocker],
+    ) -> TestResult {
+        let validation = self
+            .store
+            .validate_plan_version(
+                self.scope,
+                &version.plan_id,
+                &version.id,
+                &version.content_digest,
+            )
+            .await?;
+        assert_eq!(validation.tasks.len(), 1);
+        assert_eq!(validation.tasks[0].review_blockers, expected);
+        assert!(validation.approval_blockers.is_empty());
+        Ok(())
+    }
+
     async fn prepare(
         &self,
         task: &str,
@@ -159,7 +183,8 @@ async fn verify_commands(fixture: &Fixture, review: Review<'_>) -> TestResult {
             .await,
         Err(StoreError::TaskExecutionConflict)
     ));
-    verify_membership(&review, &attempt, &helper).await?;
+    let draft = verify_membership(&review, &attempt, &helper).await?;
+    verify_ambiguous_repository(fixture, &review, &draft).await?;
     let start_key = key();
     let receipt = review.start(&attempt, &start_key, b"first pack").await?;
     let run = store
@@ -183,6 +208,9 @@ async fn verify_commands(fixture: &Fixture, review: Review<'_>) -> TestResult {
         )
         .await?;
     assert!(replaced.project_associated && replaced.preparation_id.is_none());
+    review
+        .assert_review_blockers(&draft, &[TaskReviewBlocker::VerifiedRuntimeRequired])
+        .await?;
     assert!(matches!(
         review.start(&pending, &key(), b"pack").await,
         Err(StoreError::TaskExecutionConflict)
@@ -273,8 +301,8 @@ async fn reject_stale_recovery(
     Ok(())
 }
 
-async fn task_ids(review: &Review<'_>) -> Result<[String; 4], Error> {
-    let task = PlanTaskSpecification {
+fn reviewed_task(review: &Review<'_>) -> PlanTaskSpecification {
+    PlanTaskSpecification {
         key: "accepted".into(),
         objective: "Edit README".into(),
         scope: "README.md".into(),
@@ -286,7 +314,11 @@ async fn task_ids(review: &Review<'_>) -> Result<[String; 4], Error> {
             max_tokens: review.inputs.max_tokens,
         }),
         ..Default::default()
-    };
+    }
+}
+
+async fn task_ids(review: &Review<'_>) -> Result<[String; 4], Error> {
+    let task = reviewed_task(review);
     let content = PlanContent {
         title: "Reviewed tasks".into(),
         objective: "Exercise execution authority".into(),
@@ -402,10 +434,25 @@ async fn verify_membership(
     review: &Review<'_>,
     pending: &TaskExecutionPreparation,
     helper: &str,
-) -> TestResult {
+) -> Result<PlanVersion, Error> {
     let store = review.store;
     let scope = review.scope;
     let repository = &review.runtime.repository_id;
+    let content = PlanContent {
+        title: "Check current readiness".into(),
+        objective: "Edit README".into(),
+        scope: "README.md".into(),
+        tasks: vec![PlanTaskSpecification {
+            source_paths: vec!["README.md".into()],
+            ..reviewed_task(review)
+        }],
+        ..Default::default()
+    };
+    let draft = store
+        .create_plan(scope, &key(), "", &content)
+        .await?
+        .version;
+    review.assert_review_blockers(&draft, &[]).await?;
     let ready = store
         .repository_readiness(scope.workspace, scope.project, repository)
         .await?;
@@ -420,6 +467,9 @@ async fn verify_membership(
     store
         .set_workspace_repository(&key(), scope.workspace, repository, false)
         .await?;
+    review
+        .assert_review_blockers(&draft, &[TaskReviewBlocker::WorkspaceAccessRequired])
+        .await?;
     assert!(matches!(
         review.start(pending, &key(), b"pack").await,
         Err(StoreError::TaskExecutionConflict)
@@ -432,6 +482,9 @@ async fn verify_membership(
         .await?;
     assert!(restored.source_ready && !restored.project_associated);
     assert_eq!(restored.preparation_id, ready.preparation_id);
+    review
+        .assert_review_blockers(&draft, &[TaskReviewBlocker::ProjectAssociationRequired])
+        .await?;
     assert!(matches!(
         store
             .start_task_execution(scope, helper, &raw.attempt_id, &key(), b"caller pack")
@@ -452,5 +505,53 @@ async fn verify_membership(
     store
         .associate_repository(&key(), scope.workspace, scope.project, repository)
         .await?;
-    Ok(())
+    review.assert_review_blockers(&draft, &[]).await?;
+    Ok(draft)
+}
+
+async fn verify_ambiguous_repository(
+    fixture: &Fixture,
+    review: &Review<'_>,
+    draft: &PlanVersion,
+) -> TestResult {
+    let store = review.store;
+    let scope = review.scope;
+    let request = key();
+    let provider = u64::try_from(uuid::Uuid::new_v4().as_u128() % 1_000_000_000_000)? + 1;
+    store
+        .begin_repository_connect(Connect {
+            key: &request,
+            connection_id: &fixture.source,
+            expected_revision: 1,
+            installation_id: 123,
+            provider_repository_id: provider,
+        })
+        .await?;
+    let duplicate = store
+        .finish_repository_connect(
+            &request,
+            Ok(ObservedRepository {
+                provider_repository_id: provider,
+                full_name: "fixture/runtime".into(),
+                default_branch: "main".into(),
+                private: true,
+            }),
+        )
+        .await?
+        .repository
+        .ok_or("missing duplicate repository")?;
+    store
+        .set_workspace_repository(&key(), scope.workspace, &duplicate.id, true)
+        .await?;
+    review.assert_review_blockers(draft, &[]).await?;
+    store
+        .associate_repository(&key(), scope.workspace, scope.project, &duplicate.id)
+        .await?;
+    review
+        .assert_review_blockers(draft, &[TaskReviewBlocker::WorkspaceAccessRequired])
+        .await?;
+    store
+        .set_workspace_repository(&key(), scope.workspace, &duplicate.id, false)
+        .await?;
+    review.assert_review_blockers(draft, &[]).await
 }

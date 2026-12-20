@@ -3,9 +3,9 @@
 Status: planned alpha direction. Conversation execution already uses retained
 JetStream commands/reports/decisions. Coding tasks currently use authenticated
 HTTP callbacks and a polling supervisor; this document does not describe a
-completed transport cutover. Product scope is defined by the
-[alpha contract](alpha-product.md); delivery belongs to
-[roadmap milestones C and D](../../../ROADMAP.md#c-autonomous-task-to-reviewable-pr).
+completed transport cutover. The [alpha contract](alpha-product.md) defines
+product scope. The [roadmap](../../../ROADMAP.md#delivery-sequence) schedules
+durable task events for Alpha 3 and graph execution for Alpha 4.
 
 ## Communication responsibilities
 

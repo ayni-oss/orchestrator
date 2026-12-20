@@ -11,7 +11,9 @@ use ayni_orchestrator_events::{
 };
 use ayni_orchestrator_workflow_postgres::{
     StoreError, WorkflowStore,
-    plans::{PlanContent, PlanScope, TaskExecutionAllowance},
+    plans::{
+        PlanApprovalBlocker, PlanContent, PlanScope, TaskExecutionAllowance, TaskReviewBlocker,
+    },
     store::provider_calls::AuthorityRequest,
 };
 use sha2::{Digest as _, Sha256};
@@ -296,6 +298,41 @@ async fn agent_proposals_retain_bound_origin_and_replay_without_duplicate_or_una
     assert_eq!(heads.len(), 1);
     let version = f.store.get_plan_version(scope, &heads[0].id, "").await?;
     assert_eq!(version.author, "agent");
+    let validation = f
+        .store
+        .validate_plan_version(
+            scope,
+            &version.plan_id,
+            &version.id,
+            &version.content_digest,
+        )
+        .await?;
+    assert_eq!(
+        validation.approval_blockers,
+        [PlanApprovalBlocker::UnresolvedQuestions]
+    );
+    assert_eq!(validation.tasks[0].task_key, "review");
+    assert_eq!(
+        Some(validation.tasks[0].allowance),
+        version.content.tasks[0].allowance
+    );
+    assert!(
+        validation.tasks[0]
+            .review_blockers
+            .contains(&TaskReviewBlocker::UnresolvedInputs)
+    );
+    assert!(matches!(
+        f.store
+            .approve_plan(
+                scope,
+                &key(),
+                &version.plan_id,
+                &version.id,
+                &version.content_digest
+            )
+            .await,
+        Err(StoreError::PlanUnresolvedScope)
+    ));
     assert_eq!(
         version.content.tasks[0].allowance,
         Some(TaskExecutionAllowance {

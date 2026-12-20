@@ -16,6 +16,10 @@ bounds](plan-review.md) and [M3 delivery plan](../research/project-workflow-m3-d
 
 ## Approval command
 
+Use [`ValidatePlanVersion`](plan-review.md#validation-before-approval) to
+inspect a draft before approval. Its results describe local prerequisites at
+read time. Only the approval command admits work.
+
 `ApprovePlan` requires the full workspace/project/conversation scope, plan ID,
 expected current version ID, exact `content_digest`, and scoped idempotency key.
 The trusted local operator is retained as `local-operator`; model proposals and

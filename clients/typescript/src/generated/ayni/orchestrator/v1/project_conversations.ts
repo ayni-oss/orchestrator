@@ -72,6 +72,8 @@ import {
   StartTaskExecutionResponse,
   StartTaskPublicationRequest,
   StartTaskPublicationResponse,
+  ValidatePlanVersionRequest,
+  ValidatePlanVersionResponse,
 } from "./plans";
 import {
   Activity,
@@ -5385,6 +5387,17 @@ export const ProjectConversationServiceService = {
       Buffer.from(GetTaskExecutionResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): GetTaskExecutionResponse => GetTaskExecutionResponse.decode(value),
   },
+  validatePlanVersion: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/ValidatePlanVersion" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ValidatePlanVersionRequest): Buffer =>
+      Buffer.from(ValidatePlanVersionRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ValidatePlanVersionRequest => ValidatePlanVersionRequest.decode(value),
+    responseSerialize: (value: ValidatePlanVersionResponse): Buffer =>
+      Buffer.from(ValidatePlanVersionResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ValidatePlanVersionResponse => ValidatePlanVersionResponse.decode(value),
+  },
   approvePlan: {
     path: "/ayni.orchestrator.v1.ProjectConversationService/ApprovePlan" as const,
     requestStream: false as const,
@@ -5700,6 +5713,7 @@ export interface ProjectConversationServiceServer extends UntypedServiceImplemen
   reviewTaskRun: handleUnaryCall<ReviewTaskRunRequest, ReviewTaskRunResponse>;
   startReviewedTask: handleUnaryCall<StartReviewedTaskRequest, StartReviewedTaskResponse>;
   getTaskExecution: handleUnaryCall<GetTaskExecutionRequest, GetTaskExecutionResponse>;
+  validatePlanVersion: handleUnaryCall<ValidatePlanVersionRequest, ValidatePlanVersionResponse>;
   approvePlan: handleUnaryCall<ApprovePlanRequest, ApprovePlanResponse>;
   getPlanRun: handleUnaryCall<GetPlanRunRequest, GetPlanRunResponse>;
   getProjectExecutionSnapshot: handleUnaryCall<GetProjectExecutionSnapshotRequest, GetProjectExecutionSnapshotResponse>;
@@ -5913,6 +5927,21 @@ export interface ProjectConversationServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: GetTaskExecutionResponse) => void,
+  ): ClientUnaryCall;
+  validatePlanVersion(
+    request: ValidatePlanVersionRequest,
+    callback: (error: ServiceError | null, response: ValidatePlanVersionResponse) => void,
+  ): ClientUnaryCall;
+  validatePlanVersion(
+    request: ValidatePlanVersionRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ValidatePlanVersionResponse) => void,
+  ): ClientUnaryCall;
+  validatePlanVersion(
+    request: ValidatePlanVersionRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ValidatePlanVersionResponse) => void,
   ): ClientUnaryCall;
   approvePlan(
     request: ApprovePlanRequest,

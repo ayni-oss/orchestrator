@@ -1,6 +1,7 @@
 mod approval;
 pub(super) mod proposals;
 mod reads;
+mod validation;
 use super::{StoreError, WorkflowStore, observation, support};
 use crate::plans::{self, PlanContent, PlanScope, PlanWriteReceipt, WrittenPlan};
 pub(super) use reads::summaries;
@@ -159,14 +160,7 @@ async fn prepare_head(
         return Ok(1);
     }
     let head = reads::version(tx, scope, plan, "").await?;
-    if tx
-        .query_opt(
-            "SELECT 1 FROM workflow_plan_approvals WHERE plan_id=$1",
-            &[&plan],
-        )
-        .await?
-        .is_some()
-    {
+    if reads::has_approval(tx, plan).await? {
         return Err(StoreError::PlanAlreadyApproved);
     }
     if head.id != expected {

@@ -2,9 +2,9 @@
 
 Status: source connections, shared catalog with workspace availability and project subsets, static Ayni
 inspection and profile-gated Kubernetes runtime preparation are implemented.
-Server-side task handoff and cumulative live source/registry qualification remain pending. This plan details
-[roadmap milestone A](../../../ROADMAP.md#a-workspace-scope-and-execution-ready-repositories);
-[the alpha contract](../architecture/alpha-product.md) owns product scope.
+Server-side handoff for dependent tasks and cumulative live source/registry qualification remain pending.
+This plan details [capability area A](../../../ROADMAP.md#a-workspace-scope-and-execution-ready-repositories).
+The [alpha contract](../architecture/alpha-product.md) owns product scope.
 
 ## Scope and ownership
 
@@ -13,9 +13,9 @@ availability, and projects select only the repositories needed for their
 work from that set. Several workspaces may reuse the same catalog repository and
 verified artifact without sharing project-private context, credentials or grants.
 
-Migration 0040 preserves existing project associations by adding their repositories
-to workspace availability. Repositories attached to a project cannot be removed
-from workspace availability. The [repository contract](../architecture/repository-preparation.md)
+Removing workspace availability revokes project associations in that workspace.
+Restoring availability requires a fresh project selection.
+The [repository contract](../architecture/repository-preparation.md)
 owns source/runtime gates and the Ayni/Orchestrator compatibility split.
 
 ## Delivery increments
@@ -28,11 +28,10 @@ owns source/runtime gates and the Ayni/Orchestrator compatibility split.
 | Server-side task handoff | Select a ready repository/runtime from a project and prepare the reviewed task without local source-pack commands. | Server verifies scope, Git objects, original lock, upstream ancestry and artifact evidence; attempts freeze exact source/runtime/configuration and allowance. |
 | Connected task checkpoint | Follow one admitted task to isolated execution, retained quality and authorized PR delivery in the same product. | No substituted source/artifact, no duplicate effects on reconnect/restart, explicit blockers, retained evidence navigation and an actual browser/API/worker journey. |
 
-These are increments, not a requirement for one large PR per row. Implement the
-canonical API, UI and focused local acceptance together. Research/planning may
-proceed while runtime preparation is blocked; execution waits for its required
-readiness evidence. Continue through the roadmap's engineering-loop and DAG
-milestones before claiming alpha complete.
+Validate the canonical API locally and preserve existing web workflows. Integrate
+the remaining browser journeys in [Alpha 5](../../../ROADMAP.md#delivery-sequence).
+Research and planning may proceed while runtime preparation is blocked.
+Execution waits for its required readiness evidence.
 
 ## Runtime and recovery requirements
 
@@ -82,13 +81,12 @@ database writes or terminal preparation for every task.
 
 ## Completion boundary
 
-This milestone finishes when a maintainer can configure workspace availability,
+Repository preparation is complete when a maintainer can configure workspace availability,
 select a project subset, inspect a real Ayni-enabled repository, reuse or build
 and publish its verified runtime, and hand exact inputs to an isolated task.
 Reuse in another workspace requires that workspace's own availability selection.
-The connected task checkpoint establishes the handoff; complete research,
-autonomous repair, DAGs and flexible PR layout remain required by the wider alpha
-roadmap, not claims of this setup milestone.
+The connected task checkpoint establishes the handoff. Alpha also requires
+complete research, autonomous repair, DAGs and flexible PR layout.
 
 Run focused local browser, PostgreSQL, JetStream and deployed scenarios for affected
 behavior. PR CI remains lean; this plan does not add end-to-end CI gates. Use the

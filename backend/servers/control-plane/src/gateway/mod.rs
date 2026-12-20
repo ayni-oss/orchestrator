@@ -434,6 +434,12 @@ async fn task_rpc(gateway: &Gateway, method: &str, body: Value) -> Result<Json<V
             cancel_task_publication,
             v1::CancelTaskPublicationRequest
         ),
+        "ValidatePlanVersion" => forward!(
+            body,
+            gateway.conversations(),
+            validate_plan_version,
+            v1::ValidatePlanVersionRequest
+        ),
         "ApprovePlan" => forward!(
             body,
             gateway.conversations(),

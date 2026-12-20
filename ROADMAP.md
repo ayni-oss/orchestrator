@@ -66,36 +66,49 @@ restore missing product capabilities rather than repeating a foundation programm
 
 ## Delivery sequence
 
-**The first end-to-end target is one autonomous, independently verified task in
-one repository.** First prove that a patch can pass managed quality and still
-fail a required behavioral check. Block its publication. Then let the worker
-repair the failure within its allowance and verify the new candidate.
+The first four milestones group the [24 backend increments](#backend-increments).
+Use a generated Rust gRPC client as the first complete consumer. Each milestone
+can span several focused PRs. Demonstrate the cumulative outcome before closing it.
 
-The [24 backend increments](#backend-increments) contribute to milestones A–D.
-Use a generated Rust gRPC client as the first complete consumer. New UI and UX
-work waits for the [backend qualification gate](#backend-qualification-gate),
-including real parallel execution and verified isolation. Keep existing web
-workflows and checks passing, with only the compatibility changes they need.
-Milestone E then integrates and qualifies the remaining browser journeys.
+| GitHub milestone | Scope | Completion evidence |
+| --- | --- | --- |
+| [Alpha 1 — Autonomous engineering](https://github.com/ayni-oss/orchestrator/milestone/9) | Remaining API1–4, SPEC1–4, RUN1–3 | In one repository, block a patch that passes managed quality but fails a required behavioral check. The worker repairs it within the approved allowance. A separate verifier checks the new candidate before publication. |
+| [Alpha 2 — Intelligent project chat](https://github.com/ayni-oss/orchestrator/milestone/10) | PLAN1–4, RUN4 | Research source and project decisions with scoped skills and MCP tools. Take a reviewed plan through a real provider, worker and publisher to a draft PR and a revision on that PR. |
+| [Alpha 3 — Resilient execution](https://github.com/ayni-oss/orchestrator/milestone/11) | OPS1–4 | Repeat the live task using durable events. Demonstrate cancellation, recovery, a dependency change with a matching verified runtime, and deployment qualification. |
+| [Alpha 4 — Multi-task orchestration](https://github.com/ayni-oss/orchestrator/milestone/12) | DAG1–4 | Run sequential and parallel tasks across repositories, verify integration, and recover shared, separate and stacked PR delivery. Pass the [backend qualification gate](#backend-qualification-gate). |
+| [Alpha 5 — Complete product experience](https://github.com/ayni-oss/orchestrator/milestone/13) | [Browser qualification](#e-alpha-qualification) | Repeat the complete journey in the current web application, including a real Orchestrator change, interruptions and recovery. Publish the tested Ayni integration matrix. |
 
-| Milestone | Dependencies | Maintainer can do | Completion evidence |
-| --- | --- | --- | --- |
-| A: Workspace scope and execution-ready repositories | Existing catalog, connections and runtime stages | Make catalog repositories available to a workspace; make every workspace repository available to project research; prepare source and a verified runtime through the product. | Workspace membership and task subset checks, shared catalog reuse, exact source/lock/image evidence, real registry readback and server-side source preparation without per-task terminal commands. |
-| B: Grounded project chat and plans | A for repository scope; research can proceed while runtime preparation is blocked | Research selected repositories, retrieve project context, apply configured skills/MCP tools and review a versioned plan with a task graph and PR layout. | Real repository reads/search, retained context provenance, isolated project scope, graph validation, exact approval/retry and visible preparation blockers. |
-| C: Autonomous task to reviewable PR | A and B | Approve a bounded run, follow implementation, testing and repair, then review and authorize publication. | Multiple rounds, dependency and lock changes, managed Ayni pass, independent acceptance, one recoverable real PR and revision, event-backed dispatch, reports and cancellation. |
-| D: Complete project graphs and delivery | C; graph design starts in B | Run standalone, sequential and branching tasks, parallelize ready work, inspect blockers and deliver the plan's chosen PR structure. | Dependency and integration evidence, explicit upstream commits, conflicting changes, failed-upstream blocking, independent-task progress, shared/separate PR linkage and confirmed recovery without duplicate execution/publication. |
-| E: Alpha qualification | A–D and backend qualification | Complete a realistic multi-task project in the current web application from setup and chat to reviewable PRs. | Repeat the qualified backend journeys through the browser, including a real Orchestrator change, interruption, recovery and cancellation. Record interventions, limits and unmet gates. |
+**Alpha 1 is in progress.** The merged [PR #306](https://github.com/ayni-oss/orchestrator/pull/306)
+added execution snapshots, repository readiness, recovery guidance, expanded
+input bounds and reviewed time and token limits. Work on
+[SPEC1](#execution-permissions-and-independent-acceptance) starts with
+read-only `ValidatePlanVersion`. Independent behavioral verification and the
+[repair scenario](#autonomous-engineering-and-repair) remain open.
+
+Check provider continuation (PLAN1) and deployment prerequisites (OPS4) during
+Alpha 1. Preserve existing web workflows and checks throughout. Start new UI
+work only after the backend demonstrates real parallel execution, verified
+isolation and every other qualification requirement.
+
+## Capability areas
+
+Areas A–E describe what alpha must support across milestones. For example,
+Alpha 1 can start with an operator-authored plan while Alpha 2 adds research
+and planning through project chat.
 
 ### A: Workspace scope and execution-ready repositories
 
 Keep the catalog shared and repository identities independent of workspaces.
-Workspace settings manages catalog availability, and project attachment enforces the workspace subset.
+Manage catalog availability in workspace settings.
+Make every available workspace repository accessible to project research.
+Check workspace membership and the selected repository subset for each task.
 Reuse the same repository and verified artifact across workspaces only after each
 workspace makes it available; never share project-private context or authority.
 
 Complete runtime acquisition, registry publication and verification on the admitted
-profile. Connect those artifacts to trusted server-side Git/source preparation,
-including dependency ancestry, then freeze each admitted attempt. A configuration
+profile, including real registry readback. Prepare source and verify dependency
+ancestry on the server without per-task terminal commands. Freeze the
+exact source, lock and image for each admitted attempt. A configuration
 edit or removal blocks new use as appropriate but cannot rewrite existing attempts.
 Local deploy/live setup prepares pinned worker and verifier tooling automatically
 and selects the explicitly unqualified development profile; production admission
@@ -116,7 +129,8 @@ outages and cleanup must remain actionable states rather than fallback execution
 
 Project chat supports continuing project progress, not just a single prompt/response.
 Research tools read and search the selected repositories and retrieve earlier
-project decisions and evidence with provenance. Define bounded context selection,
+project decisions and evidence with provenance even when runtime preparation
+is blocked. Keep project context isolated. Define bounded context selection,
 retrieval and compaction without silently losing original records.
 
 Workspace instructions, context, versioned skills and scoped MCP grants are real
@@ -126,8 +140,9 @@ permission. Qualify one actual MCP integration and skill-driven scenario.
 
 Plans contain objectives, acceptance criteria, modular task specifications,
 dependency edges, repository scope, environment impact, execution/publication
-allowances and the chosen PR grouping/base relationships. Plan approval binds an
-exact version. A separate execution decision covers the reviewed work, including
+allowances and the chosen PR grouping/base relationships. Validate the graph
+and surface preparation blockers. Approval and retry bind an exact version.
+A separate execution decision covers the reviewed work, including
 ordinary tool calls and repair rounds within its limits.
 
 ### C: Autonomous task to reviewable PR
@@ -182,6 +197,8 @@ to one repository; a project may have several linked PRs.
 Validate the exact assembled source of each PR group with managed Ayni quality
 and its acceptance checks. Passing task checks do not establish integration success.
 
+Run independent tasks in parallel. A failed upstream blocks descendants while
+unrelated work continues. Recover without duplicate execution or publication.
 Expose graph readiness, running tasks, blocked edges, questions and delivery
 status through the API. Derive project progress from accepted outcomes. Preserve
 the evidence and human decisions behind every transition.
@@ -210,14 +227,14 @@ explicitly superseded by runnable coverage, not bypassed to report success.
 
 ## Backend increments
 
-These are acceptance targets. Use the [canonical v1 contracts](proto/README.md)
+The [delivery sequence](#delivery-sequence) groups these acceptance targets.
+Use the [canonical v1 contracts](proto/README.md)
 and [API inventory](tools/xtask/contracts/api-services.json) to check which
-operations are available. Each PR identifies the milestone and increment it
+operations are available. Each PR identifies the milestone and increments it
 advances and records the relevant success, failure and recovery evidence.
 
-Start API1 and API4 on the single-task path, followed by API2. In parallel,
-check provider continuation in PLAN1, deployment prerequisites in OPS4 and
-storage bounds in API3. Verify the supported Rust runtime, registry, signer,
+Exercise single-task recovery and input bounds as the verifier and worker
+gain capabilities. Verify the supported Rust runtime, registry, signer,
 isolation controls and available capacity early. Surface any missing capability
 before a live run. An operator-authored plan can exercise SPEC1–SPEC4 with one
 executable criterion while the research tools are under development.
@@ -405,7 +422,7 @@ retained-history preflight and PostgreSQL rejection tests are narrower evidence.
 ## Acceptance and delivery discipline
 
 - A task needs passing managed Ayni quality and evidence for its requested behavior. Missing/incomplete required evidence is a blocker; no policy weakening to achieve a green result.
-- Keep execution, quality, acceptance, cleanup and publication outcomes separate. Expose stage, waiting reason, allowance and permitted next action through the API and, at milestone E, through the UI.
+- Keep execution, quality, acceptance, cleanup and publication outcomes separate. Expose stage, waiting reason, allowance and permitted next action through the API and, in Alpha 5, through the UI.
 - Preserve exact approval, source/runtime/context revisions, retained receipts, ownership fencing and recoverable external effects. PostgreSQL remains authoritative.
 - Keep interfaces canonical v1 during alpha. Update source contracts, generated consumers and affected docs together. Check the API inventory, generated bindings and Buf compatibility.
 - Use bounded event delivery with backpressure and periodic reconciliation. Large sources/evidence use immutable references; provisional text is not accepted outcome evidence.

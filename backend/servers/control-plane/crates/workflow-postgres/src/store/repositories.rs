@@ -178,6 +178,78 @@ async fn retain_repository(
     ))
 }
 
+enum ReadinessLookup<'a> {
+    CatalogId(&'a str),
+    WorkspaceUrl(&'a str),
+}
+
+pub(super) async fn plan_repository_readiness(
+    tx: &Transaction<'_>,
+    workspace: &str,
+    project: &str,
+    url: &str,
+) -> Result<Option<RepositoryReadiness>, StoreError> {
+    readiness(tx, workspace, project, ReadinessLookup::WorkspaceUrl(url)).await
+}
+
+async fn readiness(
+    tx: &Transaction<'_>,
+    workspace: &str,
+    project: &str,
+    lookup: ReadinessLookup<'_>,
+) -> Result<Option<RepositoryReadiness>, StoreError> {
+    let (id, url) = match lookup {
+        ReadinessLookup::CatalogId(id) => (Some(id), None),
+        ReadinessLookup::WorkspaceUrl(url) => (None, Some(url)),
+    };
+    // As in task_repository, a single project association resolves GitHub name
+    // collisions. Require the exact reviewed spelling before checking runtime.
+    let rows = tx
+        .query(
+            "SELECT r.id, r.full_name, w.repository_id IS NOT NULL AS available,
+                    p.repository_id IS NOT NULL AS associated,
+                    c.enabled AND c.capability='source_control' AND c.provider='github'
+                    AND c.status='ready' AND c.active_credential_revision<>'' AS source_ready
+             FROM workflow_repositories r
+             JOIN workflow_connections c ON c.id=r.connection_id
+             LEFT JOIN workflow_workspace_repositories w ON w.workspace_id=$1 AND w.repository_id=r.id
+             LEFT JOIN workflow_project_repositories p ON p.workspace_id=w.workspace_id
+                AND p.repository_id=w.repository_id AND p.project_id=$2
+             WHERE r.id=$3 OR (w.repository_id IS NOT NULL
+                AND lower('https://github.com/'||r.full_name||'.git')=lower($4))
+             ORDER BY associated DESC LIMIT 2",
+            &[&workspace, &project, &id, &url],
+        )
+        .await?;
+    let row = match rows.as_slice() {
+        [row] => row,
+        [first, second]
+            if first.get::<_, bool>("associated") && !second.get::<_, bool>("associated") =>
+        {
+            first
+        }
+        _ => return Ok(None),
+    };
+    let repository_url = format!("https://github.com/{}.git", row.get::<_, &str>("full_name"));
+    if url.is_some_and(|expected| expected != repository_url) {
+        return Ok(None);
+    }
+    let workspace_available = row.get("available");
+    let source_ready = workspace_available && row.get("source_ready");
+    let preparation_id = if source_ready {
+        super::runtime_preparations::verified_selection(tx, row.get("id")).await?
+    } else {
+        None
+    };
+    Ok(Some(RepositoryReadiness {
+        workspace_available,
+        project_associated: row.get("associated"),
+        source_ready,
+        preparation_id,
+        repository_url,
+    }))
+}
+
 impl WorkflowStore {
     /// Observe the workspace, project, source and current verified runtime together.
     /// # Errors
@@ -199,38 +271,17 @@ impl WorkflowStore {
             .start()
             .await?;
         require_project(&tx, workspace, project).await?;
-        let row = tx
-            .query_opt(
-                "SELECT r.full_name, w.repository_id IS NOT NULL AS available,
-                        p.repository_id IS NOT NULL AS associated,
-                        c.enabled AND c.capability='source_control' AND c.provider='github'
-                        AND c.status='ready' AND c.active_credential_revision<>'' AS source_ready
-                 FROM workflow_repositories r
-                 JOIN workflow_connections c ON c.id=r.connection_id
-                 LEFT JOIN workflow_workspace_repositories w ON w.workspace_id=$1 AND w.repository_id=r.id
-                 LEFT JOIN workflow_project_repositories p ON p.workspace_id=w.workspace_id
-                    AND p.repository_id=w.repository_id AND p.project_id=$2
-                 WHERE r.id=$3",
-                &[&workspace, &project, &repository],
-            )
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        let workspace_available = row.get("available");
-        let source_ready = workspace_available && row.get("source_ready");
-        let preparation_id = if source_ready {
-            super::runtime_preparations::verified_selection(&tx, repository).await?
-        } else {
-            None
-        };
+        let result = readiness(
+            &tx,
+            workspace,
+            project,
+            ReadinessLookup::CatalogId(repository),
+        )
+        .await?
+        .ok_or(StoreError::NotFound)?;
         tx.commit().await?;
         driver.abort();
-        Ok(RepositoryReadiness {
-            workspace_available,
-            project_associated: row.get("associated"),
-            source_ready,
-            preparation_id,
-            repository_url: format!("https://github.com/{}.git", row.get::<_, &str>("full_name")),
-        })
+        Ok(result)
     }
 
     /// Identify the project's currently associated repository before source access.
