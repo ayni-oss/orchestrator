@@ -3,7 +3,7 @@ import { withMermaid } from 'vitepress-plugin-mermaid'
 
 export default withMermaid(defineConfig({
   title: 'Ayni Orchestrator',
-  description: 'Controlled agent workflows from product intent to reviewed software delivery.',
+  description: 'Use the Orchestrator CLI to review coding plans, verify changes and publish draft pull requests.',
   srcDir: 'site',
   mermaid: {
     startOnLoad: false,

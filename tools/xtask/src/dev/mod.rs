@@ -1,18 +1,20 @@
 mod bootstrap;
+mod cli;
 mod credentials;
 mod images;
 mod import;
 mod inputs;
 mod process;
 mod reconcile;
-mod serving;
+mod rpc;
 mod state;
+
+pub use rpc::Client as RpcClient;
 
 use anyhow::{Context as _, Result, ensure};
 use state::Status;
 use std::{
     env, fs,
-    net::TcpListener,
     path::Path,
     process::Command,
     sync::atomic::Ordering,
@@ -21,7 +23,6 @@ use std::{
 };
 
 pub const NAMESPACE: &str = "ayni-orchestrator-live";
-pub const URL: &str = "http://127.0.0.1:5174";
 pub fn kube() -> Command {
     let mut command = Command::new("kubectl");
     command.args([
@@ -84,7 +85,7 @@ fn run_controller(args: &[String], settings: Option<(&Path, &str)>) -> Result<()
                 );
             }
             fs::write(directory.join(format!("{action}.request")), &owner.session)?;
-            println!("Requested {action} from controller {} at {URL}", owner.pid);
+            println!("Requested {action} from controller {}", owner.pid);
             if action == "stop" {
                 let deadline = Instant::now() + Duration::from_secs(45);
                 while lock.try_lock().is_err() {
@@ -107,7 +108,7 @@ fn run_controller(args: &[String], settings: Option<(&Path, &str)>) -> Result<()
         if let Ok(status) = state::read(&directory) {
             print_status(&status, false)?;
         } else {
-            println!("Development is stopped. Start with cargo xtask dev: {URL}");
+            println!("Development is stopped. Start with cargo xtask dev.");
         }
         return Ok(());
     }
@@ -129,23 +130,16 @@ fn run_controller(args: &[String], settings: Option<(&Path, &str)>) -> Result<()
 fn print_status(status: &Status, running: bool) -> Result<()> {
     let mut value = serde_json::to_value(status)?;
     value["controller_running"] = running.into();
+    value["cli"] = serde_json::to_value(status.checkout.join(cli::PATH))?;
     println!("{}", serde_json::to_string_pretty(&value)?);
     Ok(())
 }
 fn preflight() -> Result<bool> {
-    for name in [
-        "AYNI_ORCHESTRATOR_CONTEXT",
-        "AYNI_ORCHESTRATOR_NAMESPACE",
-        "AYNI_ORCHESTRATOR_LIVE_UI_PORT",
-        "AYNI_ORCHESTRATOR_LIVE_GATEWAY_PORT",
-    ] {
+    for name in ["AYNI_ORCHESTRATOR_CONTEXT", "AYNI_ORCHESTRATOR_NAMESPACE"] {
         ensure!(
             env::var_os(name).is_none(),
-            "remove {name}; development has one fixed context, namespace and URL"
+            "remove {name}. Development uses a fixed context and namespace"
         );
-    }
-    for port in [5174, 3000] {
-        TcpListener::bind(("127.0.0.1", port)).with_context(|| format!("127.0.0.1:{port} is occupied; stop its previous owner (no alternate URL will be selected)"))?;
     }
     ensure!(
         process::output(Command::new("kubectl").args([
@@ -167,6 +161,14 @@ fn preflight() -> Result<bool> {
     credentials::ensure_local()?;
     Ok(installed)
 }
+
+fn current_branch() -> Result<String> {
+    // Finish this short read like the file scan. The build cancellation path
+    // would otherwise turn a stop during status refresh into an error.
+    let branch = crate::command::output("git", &["branch", "--show-current"])?;
+    Ok(branch.trim_end().to_owned())
+}
+
 fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
     let installed = preflight()?;
     let previous = state::read(directory).unwrap_or_default();
@@ -175,13 +177,21 @@ fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
         pid: std::process::id(),
         session: uuid::Uuid::new_v4().to_string(),
         checkout: checkout.clone(),
-        branch: process::output(Command::new("git").args(["branch", "--show-current"]))?,
-        url: URL.into(),
+        branch: current_branch()?,
         ..Status::default()
     };
     if installed && previous.checkout == checkout {
         status.active = previous.active;
         status.images = previous.images;
+        // A manual Cargo build may have replaced the binary since the last session.
+        if cli::available()
+            && let Ok(digest) = cli::digest(Path::new(cli::PATH))
+            && previous.cli_digest.as_ref() == Some(&digest)
+        {
+            status.cli_digest = Some(digest);
+        } else {
+            status.active.remove("cli");
+        }
     }
     status.phase(
         directory,
@@ -192,29 +202,29 @@ fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
     if !status.active.is_empty() {
         reconcile::resume_workloads()?;
     }
-    if !Path::new("target/debug/workflow-gateway").is_file() {
-        process::run(Command::new("cargo").args([
-            "build",
-            "--target-dir",
-            "target",
-            "--locked",
-            "-p",
-            "ayni-orchestrator-control-plane",
-            "--bin",
-            "workflow-gateway",
-        ]))?;
-    }
-    process::run(Command::new("pnpm").args(["install", "--frozen-lockfile"]))?;
-    let mut serving = serving::Serving::start(directory)?;
-    let outcome = watch(directory, &mut status, &initial, settings);
-    process::STOP.store(true, Ordering::Relaxed);
-    serving.stop();
+    // The main loop may be blocked in a long build. Let the same cancellation
+    // path handle a stop command from another terminal and a process signal.
+    let outcome = thread::scope(|scope| {
+        let session = status.session.clone();
+        scope.spawn(move || {
+            while !process::STOP.load(Ordering::Relaxed) {
+                if requested(directory, "stop", &session) {
+                    process::STOP.store(true, Ordering::Relaxed);
+                    break;
+                }
+                thread::sleep(Duration::from_millis(200));
+            }
+        });
+        let result = watch(directory, &mut status, &initial, settings);
+        process::STOP.store(true, Ordering::Relaxed);
+        result
+    });
     // Shutdown must remain possible after cancellation has interrupted a build.
     let shutdown = reconcile::stop_workloads();
     status.phase(
         directory,
         "stopped",
-        "Host processes and application controllers stopped; storage retained",
+        "Application controllers stopped. Storage retained.",
     )?;
     outcome.and(shutdown)
 }
@@ -236,7 +246,7 @@ fn watch(
     let mut desired = initial.clone();
     let mut changed = Instant::now();
     loop {
-        if process::STOP.load(Ordering::Relaxed) || requested(directory, "stop", &status.session) {
+        if process::STOP.load(Ordering::Relaxed) {
             return Ok(());
         }
         let current = inputs::snapshot()?;
@@ -247,6 +257,7 @@ fn watch(
             }
             let forced = requested(directory, "redeploy", &status.session);
             if forced
+                || (status.phase == "ready" && !cli::available())
                 || (attempted.as_ref() != Some(&desired)
                     && changed.elapsed() >= Duration::from_secs(1))
             {
@@ -277,9 +288,7 @@ fn watch(
                 "Development controller changed; run cargo xtask dev stop, then cargo xtask dev",
             )?;
         }
-        status.gateway = fs::read_to_string(directory.join("gateway-status.txt"))
-            .unwrap_or_else(|_| "starting".into());
-        status.branch = process::output(Command::new("git").args(["branch", "--show-current"]))?;
+        status.branch = current_branch()?;
         status.save(directory)?;
         thread::sleep(Duration::from_millis(500));
     }

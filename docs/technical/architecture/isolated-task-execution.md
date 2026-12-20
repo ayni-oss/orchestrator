@@ -1,8 +1,5 @@
 # Isolated task execution
 
-> Legacy command examples below describe historical qualification. Use the
-> [single-environment guide](../operations/local-development.md) for current commands.
-
 ## Planned alpha execution
 
 The [alpha engineering contract](alpha-product.md#reviewed-plans-and-autonomous-execution)
@@ -13,12 +10,6 @@ the alpha target. [Task events](task-events.md) defines the planned replacement
 of coding HTTP polling/callback delivery while preserving frozen authority.
 
 ## Current execution contract
-
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
 
 An operator starts an exact prepared attempt with a bounded Git snapshot pack.
 Up to four independent tasks run concurrently, each in its own checkout and retained PVC. Accepted changes
@@ -130,17 +121,19 @@ volumes. Retention and reclamation policies belong to operational acceptance.
 
 ## Operator flow and observation
 
-After verifying and submitting preparation, freeze the exact start request:
+Use the [developer CLI](../operations/developer-cli.md) to review `run` after
+plan approval. Check the exact source, verified image and limits before
+authorizing execution. Follow `status` or `watch`, inspect `diff`, `quality`
+and `evidence`, then review `publish` separately. `cancel` requests an explicit
+stop. See [task observation and publication controls](contributor-console.md#task-observation-and-publication-controls).
 
-Historical command sequences are retained in the [previous revision](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/architecture/isolated-task-execution.md).
+The [historical preparation procedure](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/architecture/isolated-task-execution.md)
+used a frozen start file containing source. Protect retained files like the
+checkout and preserve exact request identity for response-loss retries.
+Execution authority stays with trusted commands. Model tools cannot upload or
+authorize source.
 
-Retain the start file for response-loss retries. It contains a source snapshot,
-so store it under the same access boundary as the checkout. Starting work is a
-trusted local command; browser and model tools cannot upload or authorize source.
-The console can read attempt state, retained patch, frozen identities and provider
-uncertainty, and can explicitly cancel an attempt. Its **Tasks** panel refreshes the selected
-attempt, separates coding from quality and publication, and provides reviewed
-publication controls under the [console task contract](contributor-console.md#task-observation-and-publication-controls). `GetTaskAttempt` enforces full
+`GetTaskAttempt` enforces full
 origin scope. Task changes emit `TASK_EXECUTION_CHANGED` observation updates.
 
 `taskExecution.fixtureEnabled` is disabled by default. Its scripted worker writes

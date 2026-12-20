@@ -5,12 +5,6 @@ mechanisms with repository research, project-context retrieval and versioned
 skill/MCP selection. Those product capabilities require implementation and
 qualification; existing bounded tools and deployment grants are not full support.
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 The isolated conversation worker supports configured MCP tools through a bounded
 JSON-response Streamable HTTP profile. Configuration is operator-owned deployment
 input; model text cannot add servers, choose credential paths or expand scope.
@@ -54,8 +48,8 @@ retained conversation command ID, not the turn text or provider response ID.
 This is an exact operator authorization surface, with no wildcard scopes or
 self-approval by the model. Provision the consent before the command's first
 preparation; editing the ConfigMap cannot change an already retained preparation.
-Inspect the intended command and arguments before granting consent. Console-based
-interactive approval is not provided by this deployment-level surface.
+Inspect the intended command and arguments before granting consent. This deployment-level
+consent requires a manifest prepared before the command runs.
 
 Before external I/O, the worker durably consumes the command/alias/argument grant
 and records `sending`. The same invocation ID replays only its retained result;
@@ -95,7 +89,7 @@ interoperability. The delivery PR records executed evidence and remaining limita
 
 Use the trusted local operator workflow to bind consent before the session prepares
 a request. Pause the local `conversation-supervisor` StatefulSet, admit the intended
-message through the console, and read `GetTurnInputs` for its complete workspace,
+message through the private `SendMessage` RPC, and read `GetTurnInputs` for its complete workspace,
 project, conversation and turn scope. Its `command_event_id` is the exact retained
 execution identity; the admission receipt's `command_id` identifies a different
 operation. An empty event identity means the turn is still queued behind earlier

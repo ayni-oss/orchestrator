@@ -1,5 +1,6 @@
 mod deployment;
 mod jetstream;
+mod logs;
 mod loopback;
 mod postgres;
 mod topology;
@@ -18,9 +19,6 @@ pub fn run(args: &[String]) -> Result<()> {
             "cargo",
             &["test", "--locked", "--workspace", "--all-targets"],
         ),
-        Some("frontend") => {
-            crate::command::run("pnpm", &["--filter", "@ayni-orchestrator/web", "test"])
-        }
         _ => bail!("unknown test suite"),
     }
 }

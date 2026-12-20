@@ -1,4 +1,4 @@
-//! Keep the existing browser and CLI JSON shape at the canonical gRPC boundary.
+//! Preserve the publication review JSON shape for API consumers.
 use ayni_orchestrator_api::v1::{
     self, project_conversation_service_client::ProjectConversationServiceClient,
 };

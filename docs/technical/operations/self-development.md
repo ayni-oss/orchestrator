@@ -4,7 +4,7 @@ Use the [developer CLI](developer-cli.md) with an attached repository, inspected
 
 ## Review a Rust change
 
-Select a ready OpenAI connection in the project settings before reviewing an engineering run. The trusted dispatcher uses its retained credential revision for coding and repairs. Workspace secrets cannot authorize these runs. For the example below, review a project input ceiling of 32,768 and an output ceiling of 8,192 tokens. The default 8,192 input limit is too small for the inspected source plus the request. The task allowance applies across all rounds and does not increase either project ceiling.
+Use [`orchestrator project model`](developer-cli.md#choose-the-project-model) to select a ready OpenAI connection before reviewing an engineering run. The trusted dispatcher uses its retained credential revision for coding and repairs. Workspace secrets cannot authorize these runs. For the example below, review a project input ceiling of 32,768 and an output ceiling of 8,192 tokens. The default 8,192 input limit is too small for the inspected source plus the request. The task allowance applies across all rounds and does not increase either project ceiling.
 
 For an isolated deterministic run, keep the project's scripted configuration, enable the local `taskExecution.fixtureEnabled` setting and use the exact objective `Task ceil-div verification fixture` in the same request below. Keep the same files, criteria and checks. This path requires execution approval and runs repository code. It uses no paid provider. Disable the fixture before switching to a real model and record the real outcome separately.
 
@@ -106,7 +106,7 @@ runtime readiness and live artifact sizes remain unverified.
 
 Both trees have a single locked Rust root, no submodules or symlinks, and matching contract and dependency-input digests. Both locks specify Ayni 0.17.1, Linux arm64 and amd64, four CPUs, 8,192 MiB, 2,048 processes, 8,192 file descriptors and no Docker or network access. The sandbox public entry `ayni-oss=503e6585…` at `c22fb794` matched the enabled local signer. Neither target accepted that exact pair during inspection. Compare the full public key and ID before preparation. Follow the [signer setup procedure](../../site/repositories.md#set-up-a-signer) for missing trust.
 
-Both files fit the 64-file, 128 KiB selection and 32 KiB replacement limits. Whole-tree context exceeds both selection limits. An 8,192-token input ceiling is already too small for the Orchestrator example under the conservative encoded-byte reservation. Check preflight on the actual plan. The Git pack limit is 8 MiB and the cumulative patch limit is 60 KiB. Validate the complete managed report on a real worker against 512 KiB stdout, 8 KiB stderr and 2 MiB serialized quality evidence. Tree size cannot establish those results.
+Each file fits the selection limits of 64 files and 128 KiB, and the 32 KiB combined replacement limit per round. Whole-tree context exceeds both selection limits. An 8,192-token input ceiling is already too small for the Orchestrator example under the conservative encoded-byte reservation. Check preflight on the actual plan. The Git pack limit is 8 MiB and the cumulative patch limit is 60 KiB. Validate the complete managed report on a real worker against 512 KiB stdout, 8 KiB stderr and 2 MiB serialized quality evidence. Tree size cannot establish those results.
 
 ## Reproduce the offline worker tests
 

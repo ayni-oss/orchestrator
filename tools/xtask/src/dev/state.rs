@@ -14,10 +14,10 @@ pub struct Status {
     pub session: String,
     pub checkout: PathBuf,
     pub branch: String,
-    pub url: String,
     pub phase: String,
     pub message: String,
-    pub gateway: String,
+    #[serde(default)]
+    pub cli_digest: Option<String>,
     pub active: BTreeMap<String, String>,
     pub images: BTreeMap<String, String>,
     pub updated_at_unix_ms: u128,
@@ -39,11 +39,9 @@ pub fn lock(directory: &Path) -> Result<File> {
         .open(directory.join("owner.lock"))?)
 }
 pub fn read(directory: &Path) -> Result<Status> {
-    let mut status: Status = serde_json::from_slice(&fs::read(directory.join("status.json"))?)?;
-    if let Ok(gateway) = fs::read_to_string(directory.join("gateway-status.txt")) {
-        status.gateway = gateway;
-    }
-    Ok(status)
+    Ok(serde_json::from_slice(&fs::read(
+        directory.join("status.json"),
+    )?)?)
 }
 impl Status {
     pub fn save(&mut self, directory: &Path) -> Result<()> {

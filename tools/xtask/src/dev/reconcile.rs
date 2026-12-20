@@ -1,4 +1,4 @@
-use super::{images, inputs, kube, process, state::Status};
+use super::{cli, images, inputs, kube, process, state::Status};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path, process::Command};
@@ -10,29 +10,13 @@ pub fn apply(
     forced: bool,
 ) -> Result<()> {
     let frozen = inputs::freeze(desired)?;
-    let gateway_target = std::env::current_dir()?.join("target/dev-gateway");
-    if status.active.get("control-plane") != desired.get("control-plane") {
-        status.phase(
-            directory,
-            "building",
-            "Building the local gateway; the previous gateway stays available",
-        )?;
-        process::run(
-            Command::new("cargo")
-                .current_dir(frozen.path())
-                .env("CARGO_TARGET_DIR", &gateway_target)
-                .env("CARGO_PROFILE_DEV_DEBUG", "0")
-                .env("CARGO_INCREMENTAL", "0")
-                .args([
-                    "build",
-                    "--locked",
-                    "-p",
-                    "ayni-orchestrator-control-plane",
-                    "--bin",
-                    "workflow-gateway",
-                ]),
-        )?;
-    }
+    let next_cli = if forced || status.active.get("cli") != desired.get("cli") || !cli::available()
+    {
+        status.phase(directory, "building", "Building the developer CLI")?;
+        Some(cli::build(frozen.path())?)
+    } else {
+        None
+    };
     let mut images = status.images.clone();
     for component in ["control-plane", "conversation-supervisor"] {
         if status.active.get(component) != desired.get(component) || !images.contains_key(component)
@@ -58,20 +42,58 @@ pub fn apply(
         *desired == inputs::snapshot()?,
         "source changed during compilation; the next scan will rebuild before rollout"
     );
-    if status.active.get("control-plane") != desired.get("control-plane") {
-        fs::copy(
-            gateway_target.join("debug/workflow-gateway"),
-            "target/debug/workflow-gateway.next",
-        )?;
-        fs::rename(
-            "target/debug/workflow-gateway.next",
-            "target/debug/workflow-gateway",
-        )?;
-        fs::remove_dir_all(&gateway_target)?;
+    if forced || !same_backend(&status.active, desired) || !backend_ready()? {
+        rollout(directory, status, desired, &images, &values, frozen.path())?;
+        record_rollout(directory, status, desired, images)?;
     }
-    if !forced && &status.active == desired && backend_ready()? {
-        return status.phase(directory, "ready", "Backend ready; frontend HMR enabled");
+    if let Some(candidate) = next_cli {
+        let digest = cli::digest(candidate.path())?;
+        candidate
+            .persist(cli::PATH)
+            .context("install developer CLI")?;
+        status.cli_digest = Some(digest);
     }
+    status.active.clone_from(desired);
+    status.phase(
+        directory,
+        "ready",
+        "Backend ready. Run target/debug/orchestrator project list in another terminal.",
+    )
+}
+
+// A completed migration remains in effect even if installing the CLI fails.
+fn record_rollout(
+    directory: &Path,
+    status: &mut Status,
+    desired: &BTreeMap<String, String>,
+    images: BTreeMap<String, String>,
+) -> Result<()> {
+    let installed = status.active.remove("cli");
+    status.active.clone_from(desired);
+    if let Some(installed) = installed {
+        status.active.insert("cli".into(), installed);
+    } else {
+        status.active.remove("cli");
+    }
+    status.images = images;
+    status.save(directory)
+}
+
+fn same_backend(active: &BTreeMap<String, String>, desired: &BTreeMap<String, String>) -> bool {
+    active
+        .iter()
+        .filter(|(key, _)| key.as_str() != "cli")
+        .eq(desired.iter().filter(|(key, _)| key.as_str() != "cli"))
+}
+
+fn rollout(
+    directory: &Path,
+    status: &mut Status,
+    desired: &BTreeMap<String, String>,
+    images: &BTreeMap<String, String>,
+    values: &Value,
+    source: &Path,
+) -> Result<()> {
     // The first install has no migration container or retained database. The
     // normal init container creates the schema before admission can start.
     let migration =
@@ -84,21 +106,7 @@ pub fn apply(
         )?;
         preflight_migration(&images["control-plane"], directory)?;
     }
-    deploy(
-        directory,
-        status,
-        &images,
-        &values,
-        migration,
-        frozen.path(),
-    )?;
-    status.active = desired.clone();
-    status.images = images;
-    status.phase(
-        directory,
-        "ready",
-        "Backend ready; debug logs and local runtime workers enabled; frontend HMR enabled",
-    )
+    deploy(directory, status, images, values, migration, source)
 }
 
 fn deploy(
@@ -129,7 +137,7 @@ fn deploy(
         status.phase(
             directory,
             "migrating",
-            "Quiescing admission for forward migrations; frontend remains available",
+            "Quiescing admission for forward migrations",
         )?;
         process::run(kube().args(["scale", "deployment/control-plane", "--replicas=0"]))?;
         process::run(kube().args([
@@ -350,4 +358,44 @@ fn stop_execution_pods() -> Result<()> {
         "could not stop owned publisher"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restart_after_rollout_retries_only_the_pending_cli_install() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut status = Status::default();
+        status.active.insert("cli".into(), "installed".into());
+        let desired = BTreeMap::from([
+            ("cli".into(), "next".into()),
+            ("schema".into(), "migrated".into()),
+        ]);
+        let images = BTreeMap::from([("control-plane".into(), "new".into())]);
+        record_rollout(directory.path(), &mut status, &desired, images.clone())?;
+        let retained = super::super::state::read(directory.path())?;
+        assert!(same_backend(&retained.active, &desired));
+        assert_eq!(retained.images, images);
+        assert_eq!(retained.active["cli"], "installed");
+        Ok(())
+    }
+
+    #[test]
+    fn cli_rebuilds_do_not_roll_the_backend_or_skip_a_migration() {
+        let active = BTreeMap::from([
+            ("control-plane".into(), "service".into()),
+            ("schema".into(), "schema".into()),
+        ]);
+        let mut desired = active.clone();
+        desired.insert("cli".into(), "first build".into());
+        assert!(same_backend(&active, &desired));
+        let deployed = desired.clone();
+        desired.insert("cli".into(), "new build".into());
+        assert!(same_backend(&deployed, &desired));
+        desired.insert("schema".into(), "migration".into());
+        assert!(!same_backend(&deployed, &desired));
+        assert!(!same_backend(&BTreeMap::new(), &desired));
+    }
 }

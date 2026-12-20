@@ -1,11 +1,5 @@
 # Agent plan proposals
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 Conversation discussion can end in a structured proposal for review. The agent
 can create a new plan in its originating conversation; it cannot approve a plan,
 select another conversation, revise an existing plan, or dispatch coding work.
@@ -110,24 +104,19 @@ not turn prose into tasks or grant additional provider calls. Cancellation and
 fencing suppress new proposal writes. An already accepted report retains its
 original decision even when replayed after cancellation or replacement.
 
-## Console review and validation
+## Proposal review and validation
 
-The plan review panel shows assumptions, unresolved questions, declared evidence,
-provider identity and authenticated producer provenance beside the exact content
-and digest. Rendering uses text nodes. Reload and watch updates preserve accepted
-versions and unsaved operator drafts. Repository/source references remain marked
-as unverified declarations. Approval and task admission are later M3 work.
+Use the [developer CLI](../operations/developer-cli.md) to review the selected
+project model and repository. A `request` without `--file` previews a paid
+planning operation with bounded source reads. Inspect the returned plan with
+`plan review`, including its version, digest and evidence. Check assumptions,
+unresolved questions and retained producer provenance before approval.
+Distinguish declared repository references from verified source citations.
+Plan approval and execution have separate review steps.
 
-The cumulative provider fixture includes valid, malformed, scope-spoofing, mixed
-read/proposal and delayed cancellation responses. The PostgreSQL and executor
-gates cover retained replay and authority fencing. Run the deployed scenario with
-`node apps/console/provider-acceptance.mjs` against the explicit Docker Desktop
-stack; see [fixture setup](https://github.com/ayni-oss/orchestrator/blob/9de06f53/dev/fixtures/provider/README.md).
-
-For a separately reported live smoke, use the existing scoped credential mount
-and `apps/console/provider-live-smoke.mjs` with `AYNI_SMOKE_PLAN_PROPOSAL=1` and
-`AYNI_ALLOW_PAID_PROVIDER_SMOKE=1`. The script requires an idle isolated scope,
-an explicit live model, at most 32,768 total tokens and 2,048 output tokens. It
-admits one turn and checks retained proposal provenance and reconnect identity.
-Failure or uncertainty requires inspecting that retained turn before another
-paid attempt. Fixture results do not establish live-provider latency.
+The historical [provider fixture](https://github.com/ayni-oss/orchestrator/blob/9de06f53/dev/fixtures/provider/README.md)
+included valid, malformed, scope-spoofing, mixed read/proposal and delayed
+cancellation responses. PostgreSQL and executor tests cover retained replay
+and authority fencing. Record live-provider results separately. Authorize the
+model and budget before a paid run and inspect the retained turn after a failure
+or uncertain result before considering another call.

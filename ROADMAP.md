@@ -41,9 +41,10 @@ amendment. Incoming GitHub events remain future work.
 
 The backend contains durable conversations, exact plan approval, isolated attempts,
 managed quality, recovery, dependency selections, publication and execution history.
-The current UI covers configuration, hierarchy, workspace repository selection,
-static Ayni inspection and runtime preparation. The local Project Requests flow
-supports reviewed coding, draft publication and revision on the same PR.
+The [developer CLI](docs/technical/operations/developer-cli.md) is the
+operator interface. It supports project setup, repository selection, static
+Ayni inspection, reviewed runtime preparation, coding, draft publication and
+follow-up requests on the same PR. The importer configures connections.
 
 Projects inherit workspace repository membership and have independent model
 configuration. Scoped planning can inspect an immutable repository snapshot
@@ -52,7 +53,7 @@ attempts under one grant. Independent verification controls whether the
 publisher can use its signed App binding. Historical quality results alone
 cannot open a new PR. See the [self-development checks](docs/technical/operations/self-development.md).
 Dependent task preparation still uses a trusted local helper. The live
-two-repository workflow and the full web journey need qualification.
+two-repository workflow still needs qualification through the CLI.
 
 Runtime qualification is deployment-specific. The default Docker Desktop profile
 remains disabled after failed network-policy enforcement. The separate native
@@ -79,7 +80,7 @@ can span several focused PRs. Demonstrate the cumulative outcome before closing 
 | [Alpha 2 — Intelligent project chat](https://github.com/ayni-oss/orchestrator/milestone/10) | PLAN1–4, RUN4 | Research source and project decisions with scoped skills and MCP tools. Take a reviewed plan through a real provider, worker and publisher to a draft PR and a revision on that PR. |
 | [Alpha 3 — Resilient execution](https://github.com/ayni-oss/orchestrator/milestone/11) | OPS1–4 | Repeat the live task using durable events. Demonstrate cancellation, recovery, a dependency change with a matching verified runtime, and deployment qualification. |
 | [Alpha 4 — Multi-task orchestration](https://github.com/ayni-oss/orchestrator/milestone/12) | DAG1–4 | Run sequential and parallel tasks across repositories, verify integration, and recover shared, separate and stacked PR delivery. Pass the [backend qualification gate](#backend-qualification-gate). |
-| [Alpha 5 — Complete product experience](https://github.com/ayni-oss/orchestrator/milestone/13) | [Browser qualification](#e-alpha-qualification) | Repeat the complete journey in the current web application, including a real Orchestrator change, interruptions and recovery. Publish the tested Ayni integration matrix. |
+| [Alpha 5 — Complete product experience](https://github.com/ayni-oss/orchestrator/milestone/13) | [Browser qualification](#e-alpha-qualification) | Build a future browser client on the same v1 APIs and repeat the complete journey, including a real Orchestrator change, interruptions and recovery. Publish the tested Ayni integration matrix. |
 
 ### Alpha 1 self-development
 
@@ -101,7 +102,7 @@ storage limits. Preserve manifests, policy and locks during generated tasks.
 Record approvals, failures, candidate history, checks, GitHub URLs and heads,
 human edits and manual intervention. Patch export remains a fallback. Only
 verified real drafts count. Record Docker Desktop's NetworkPolicy limitation
-separately. Keep the existing web application working throughout.
+separately. Keep the CLI usable throughout and preserve the v1 server APIs.
 
 ## Capability areas
 
@@ -218,8 +219,8 @@ the evidence and human decisions behind every transition.
 
 ### E: Alpha qualification
 
-Replay the complete workflow in the current web application through the canonical
-APIs on the admitted workload profile. Cover setup, planning, approval,
+After backend qualification, build a browser client on the canonical v1 APIs.
+Replay the complete workflow on the admitted workload profile. Cover setup, planning, approval,
 single/sequential/diamond graphs, independent concurrency, environment-changing
 work, tests, repair, PR layout and project feedback. Exercise at least one real
 Orchestrator change and a project that selects multiple repositories from a
@@ -235,8 +236,7 @@ platform/tool combinations, execution evidence and blocked or unsupported cases.
 
 Record three separate facts for each capability: backend implemented, usable in
 the product, and qualified on the declared deployment. Alpha requires all three
-for every in-scope journey. Existing retired browser profiles must be replaced or
-explicitly superseded by runnable coverage, not bypassed to report success.
+for every in-scope journey. Qualify the future client with its own runnable coverage.
 
 ## Backend increments
 
@@ -368,69 +368,40 @@ queries, log parsing, manual Git assembly or per-task terminal helpers.
 
 ## Execution capture and debug deployments
 
-Deliver shared process supervision and acknowledged worker telemetry, then collect
-all managed container stdout/stderr through the Kubernetes API, expose retained
-history in the local debug console, and qualify the complete deployment. Raw logs
-are deployment-gated and separate from safe diagnostics. Preserve existing
-workflow authority and isolated verifier boundaries; report API rotation/deletion
-uncertainty and storage loss explicitly. See the [capture contract](docs/technical/architecture/execution-capture.md).
+The shared runner and durable journals retain acknowledged worker telemetry.
+The collector captures managed container output through the Kubernetes API.
+Deployment checks read debug capabilities, sources and binary logs directly
+through the trusted gRPC listener. Raw logs remain deployment-gated and
+separate from safe diagnostics. Report API rotation, deletion uncertainty and
+storage loss explicitly. See the [capture contract](docs/technical/architecture/execution-capture.md).
 
-The capture implementation now includes the shared runner and durable journals,
-canonical telemetry/debug APIs, API collector, replay jobs, deployment flag and
-local log explorer. Qualification has exercised binary/repeated output, init and
-sidecar inventory, failed starts, unrelated-pod exclusion, retained history after
-deletion and browser rendering. Full failure/recovery and every real workload
-category remain acceptance gates; implementation presence is not completion of
-those gates. The implementation is consolidated on the existing development
-branch; remaining corrections stay there without creating additional PRs.
-
-Telemetry now bounds outstanding records instead of periodically queueing
-duplicates on a healthy stream. Separate log-reader/writer connection reuse removes
-per-record and per-page PostgreSQL authentication while preserving commit-safe cursors,
-sequence conflict checks and independent workflow connections. Regression tests
-cover slow acknowledgements, lost acknowledgements and database disconnection.
-The [qualification record](docs/technical/operations/debug-capture-qualification.md)
-records passing capture/browser and recovery checks against the singleton
-environment, including a preserved 6,070-record backlog draining to zero and
-collector restart without replacing its PVC.
-
+Telemetry bounds outstanding records. Log readers and writers reuse separate
+connections and preserve commit-safe cursors, sequence conflict checks and
+independent workflow connections. Regression tests cover slow acknowledgements,
+lost acknowledgements and database disconnection. The [qualification record](docs/technical/operations/debug-capture-qualification.md)
+includes a retained 6,070-record backlog draining to zero and a collector
+restart without replacing its PVC. Full workload coverage remains open.
 
 ## One development environment and Rust tooling
 
-Consolidate local development onto `http://127.0.0.1:5174` and the existing
-`ayni-orchestrator-live` Docker Desktop deployment, preserving its data. Rust
-owns development orchestration, infrastructure fixtures, generators and checks;
-Svelte/TypeScript retains application code and native frontend tests. Remove the
-parallel dev/qualification launch paths and supporting-language tooling only
-after their meaningful assertions and recovery behavior have replacements.
+`cargo xtask dev` owns the retained `ayni-orchestrator-live` Docker Desktop
+deployment and installs the Rust CLI from the same source snapshot. Run
+`target/debug/orchestrator project list` in another terminal. Each command
+uses a temporary loopback forward to the trusted control plane as needed.
+The optional HTTP gateway stays offline. TypeScript supports server bindings.
+Node.js and pnpm are only required for contributor checks and documentation.
 
-Deliver Rust tooling, the singleton hot-reload controller with automatic forward
-migration redeployment, then legacy removal and the authorized local cutover.
-`cargo xtask` now owns development, documentation/security/protocol/Helm checks,
-generation, PostgreSQL/JetStream/loopback runners, retained evidence validation,
-and serial deployment fixtures. Rust bootstrap binaries replace container shell
-implementations. Browser assertions run against the canonical frontend; request
-fixtures stay in native frontend tests. A tooling boundary check rejects the
-retired Python, shell, and supporting JavaScript launchers.
+The per-user lock spans checkouts. The controller rejects mixed snapshots,
+keeps the previous binary during compilation, checks retained migration
+history before quiescing admission and rebuilds affected components.
+CLI-only changes leave the running backend in place. Stops preserve the live
+database, broker, credentials and volumes.
 
-The published capture/debug/runtime/tooling stack is consolidated in
-[PR #294](https://github.com/ayni-oss/orchestrator/pull/294), superseding #289–#293.
-Remaining development-environment work stays together on one branch. The Rust
-controller owns the retained live deployment, debug collection, pinned local
-runtime workers, frontend HMR, and affected-component rebuilds. It rejects mixed
-source snapshots, preserves the working backend after compilation errors, checks
-migration history before admission is quiesced, and reconnects the gateway after
-rollout. Its per-user lock is shared across checkouts.
-
-The authorized local cutover retired the capture namespace trio, old frontends
-and gateways, and the ownership-verified dedicated qualification node/network.
-The live database, broker, credentials, and PVC identities were preserved through
-restart and rollout. Normal startup does not search for or delete environments.
-Docker Desktop remains unqualified for NetworkPolicy enforcement. Serial native
-acceptance replaces isolated dev stacks; historical M4/M6/M8 closure reports do
-not establish current full-product qualification. A real new forward migration
-and failure recovery must still be qualified before claiming that full gate;
-retained-history preflight and PostgreSQL rejection tests are narrower evidence.
+`cargo xtask` also owns generation, documentation, security, protocol and chart
+checks, PostgreSQL, JetStream and loopback tests, and retained evidence
+validation. Run deployment checks serially on the shared installation.
+Docker Desktop remains unqualified for NetworkPolicy enforcement. A real new
+forward migration and its failure recovery still need live qualification.
 
 ## Acceptance and delivery discipline
 
@@ -440,7 +411,7 @@ retained-history preflight and PostgreSQL rejection tests are narrower evidence.
 - Keep interfaces canonical v1 during alpha. Update source contracts, generated consumers and affected docs together. Check the API inventory, generated bindings and Buf compatibility.
 - Use bounded event delivery with backpressure and periodic reconciliation. Large sources/evidence use immutable references; provisional text is not accepted outcome evidence.
 - Include causal history, safe traces and resource/usage observations in each slice. Never export credentials or use sampled telemetry as project accounting.
-- Run the affected [local Rust, PostgreSQL, JetStream, loopback and deployment checks](docs/technical/operations/local-development.md#validation). Preserve current web checks and report fixture, deployed component, live integration and browser evidence separately. Reintroducing end-to-end CI requires a separate scope and runtime decision.
+- Run the affected [local Rust, PostgreSQL, JetStream, loopback and deployment checks](docs/technical/operations/local-development.md#validation). Report fixture, CLI, deployed component and live integration evidence separately. Reintroducing end-to-end CI requires a separate scope and runtime decision.
 - Each PR links a milestone, states the observable outcome, records passed/failed/blocked checks and removes superseded active paths only with replacement evidence. Do not create duplicate issue trackers or merge automatically.
 
 ## After alpha

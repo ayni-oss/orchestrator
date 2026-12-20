@@ -9,7 +9,6 @@ node_modules
 **/node_modules
 .pnpm-store
 .worktrees
-**/.svelte-kit
 **/build
 **/.DS_Store
 

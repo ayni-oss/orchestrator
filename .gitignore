@@ -10,11 +10,7 @@
 **/.DS_Store
 node_modules/
 .pnpm-store/
-**/.svelte-kit/
 **/build/
-**/test-results/
-**/playwright-report/
-**/.vitest/
 /dev/charts/ayni-orchestrator-local/charts/
 .agents/
 .codex/

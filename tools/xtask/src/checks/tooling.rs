@@ -7,8 +7,7 @@ fn violation(path: &str, source: &str) -> bool {
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let native = path.starts_with("apps/web/")
-        || path.starts_with("clients/typescript/")
+    let native = path.starts_with("clients/typescript/")
         || path.starts_with("docs/.vitepress/")
         || path == "dev/fixtures/runtime-preparation/source/index.js";
     if ["py", "sh", "bash", "zsh"].contains(&extension.as_str()) || path == "dev/ctl" {
@@ -18,9 +17,6 @@ fn violation(path: &str, source: &str) -> bool {
         return true;
     }
     if source.starts_with("#!") && !source.starts_with("#![") && !native {
-        return true;
-    }
-    if path.starts_with("apps/web/tests/") && source.contains("node:child_process") {
         return true;
     }
     let configuration =
@@ -84,11 +80,11 @@ mod tests {
             "run: python3 -m unittest"
         ));
         assert!(violation(
-            "apps/web/tests/bad.mjs",
+            "tools/test.mjs",
             "import {spawn} from 'node:child_process'"
         ));
         assert!(!violation(
-            "apps/web/tests/ui.mjs",
+            "clients/typescript/tests/contract.ts",
             "import test from 'node:test'"
         ));
         assert!(!violation(

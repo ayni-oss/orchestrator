@@ -28,7 +28,7 @@ fn main() -> Result<()> {
         Some("test") => testing::run(&args[1..]),
         None | Some("help" | "--help" | "-h") => {
             println!(
-                "cargo xtask dev [status|stop|redeploy]\ncargo xtask dev [import] --env-file PATH [--name NAME]\ncargo xtask dev import-signer --env-file PATH --key-id ID --public-key HEX\ncargo xtask check <docs|docs-site|security|protocol|api|charts|tooling>\ncargo xtask test <unit|frontend|postgres|jetstream|durability|loopback|deployment> [profile]\ncargo xtask generate <protocol|schema|fixtures|contract-bundle> [arguments]\ncargo xtask evidence <manifest|publication|recovery> [arguments]"
+                "cargo xtask dev [status|stop|redeploy]\ncargo xtask dev [import] --env-file PATH [--name NAME]\ncargo xtask dev import-signer --env-file PATH --key-id ID --public-key HEX\ncargo xtask check <docs|docs-site|security|protocol|api|charts|tooling>\ncargo xtask test <unit|postgres|jetstream|durability|loopback> [suite]\ncargo xtask test deployment [debug|recovery|topology]\ncargo xtask generate <protocol|schema|fixtures|contract-bundle> [arguments]\ncargo xtask evidence <manifest|publication|recovery|traces> [arguments]"
             );
             Ok(())
         }

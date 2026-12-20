@@ -1,11 +1,5 @@
 # Durable plan review
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 The first M3 slice retains operator-authored plans in their originating conversation.
 It implements review and revision from the [M3 contract](plans-and-approval.md).
 [Structured agent proposals](agent-proposals.md) extend this review path; [approval and task admission](task-admission.md) bind explicit authorization to an exact reviewed version.
@@ -115,30 +109,27 @@ the current commit and lock. Dispatch separately checks the model connection
 and execution authority. A dependent task still requires explicit upstream
 selection through the trusted preparation path.
 
-## Console and recovery
+## CLI review and recovery
 
-Select a plan to inspect its exact version, origin, digest, scope and proposed
-tasks. Choose an older version from history to compare it with the current head.
-**Edit current version** copies a reviewed head into a separate local editor;
-saving appends a version rather than modifying the reviewed record.
+Use `plan review` for the current version, origin, digest, scope and tasks.
+The private API provides history through `ListPlanVersions` and `GetPlanVersion`.
+For a single-task plan, export a review file with `plan checks --output NEW_FILE`.
+Review permissions and independent checks, then preview `plan checks --grant EDITED_FILE`.
+A saved change appends a version. If the head has moved, review the new head
+and export a fresh file before proposing more changes.
 
-Local drafts persist in tab-local session storage under their full owner scope.
-Watch refresh and reconnect update plan heads without overwriting the reviewed
-version or unsaved draft. A stale edit requires explicit current-version review;
-the console never rebases or resubmits it automatically.
-
-Pending writes use the console's existing exact-key retry panel across reloads.
-PostgreSQL owns accepted content; browser storage is only a local editing/retry
-convenience and can be lost if cleared. Plan writes do not authorize paid calls,
-repository access or execution. Explicit approval is a separate exact-version command.
+PostgreSQL owns accepted content. The [CLI session](../operations/developer-cli.md#automate-and-recover)
+retains unresolved requests for exact-key retries through `pending` and `resume`.
+Plan edits do not authorize paid calls, repository access or execution.
+Review the resulting version again before `plan approve`.
 
 ## Validation
 
 The cumulative PostgreSQL gate includes `tests/plans.rs`: restart/replay, scope,
 concurrent edits, immutable history, transaction rollback, bounds and runtime grants.
 The API/gateway integration covers the plan methods and typed conflicts.
-The cumulative browser scenario includes lost-response retry, structured editing,
-two-tab conflicts, draft preservation, history, escaping and scope rejection.
+CLI checks cover review, stale approval and check edits. Future browser qualification
+also needs concurrent edits, draft preservation, escaping and recovery after response loss.
 
 See [local development](../operations/local-development.md) for deployed checks
 and [the delivery plan](../research/project-workflow-m3-delivery-plan.md) for later slices.

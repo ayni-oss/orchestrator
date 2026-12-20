@@ -1,11 +1,5 @@
 # Approval and task admission
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 An operator approves one exact immutable plan version from its originating
 conversation. PostgreSQL retains one approval receipt and every reviewed task in
 the same transaction. Tasks remain `awaiting_execution`; admission creates no
@@ -57,9 +51,9 @@ Each task retains workspace, project, originating conversation, plan, version,
 content digest, approval ID, proposed-task key and frozen specification.
 Composite constraints protect the ownership chain; runtime grants prohibit
 rewriting or deleting retained origin. No execution authority derives from a
-browser selection or model-supplied routing.
+client selection or model-supplied routing.
 
-## Reads and console recovery
+## Reads and command recovery
 
 | Canonical v1 method | Result |
 | --- | --- |
@@ -72,21 +66,20 @@ reconnect refreshes the authoritative snapshot and reconstructs admission withou
 issuing another command. Task reads do not import another conversation's private
 content into model context.
 
-The console shows the reviewed version/digest and requires explicit consent
-before approval. New streamed heads preserve reviewed content and local drafts;
-stale review disables approval until the operator opens and reviews the current
-version. Opening another version resets consent. Approval receipt and task detail
-show immutable origin, frozen specifications and execution blockers. An ambiguous
-approval remains in the existing pending-command panel across reload and retries
-with its original scope, version, digest and key.
+Use `plan review` to inspect the exact version, digest and task scope.
+Review `plan approve` separately and consent to that preview. A change to the
+version invalidates the old approval preview. Read the current plan again
+before proceeding. An ambiguous approval remains in `pending`. Use `resume`
+to retry with the original scope, version, digest and key. Read the retained
+approval and task details before reviewing `run`.
 
 ## Validation and handoff
 
 The cumulative storage gate tests exact retries, wrong scope/digest, unresolved
 scope, competing approvals, revision races, complete admission, rollback and
-retained-state recovery. The browser harness extends review acceptance with
-explicit consent, stale review, two-tab approval conflict, response-loss/reload
-retry, task pagination, scoped reads and immutable-origin display.
+retained-state recovery. CLI and API checks should cover explicit consent,
+stale review, competing approvals, retry after response loss, task pagination,
+scoped reads and immutable-origin display.
 
 M4 must verify and freeze execution inputs under the task's retained authority.
 M6 routes questions/failures to the originating conversation. M7 can use accepted

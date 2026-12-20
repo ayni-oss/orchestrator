@@ -82,10 +82,10 @@
 ## Alpha product delivery
 
 - Follow the [alpha product contract](docs/technical/architecture/alpha-product.md) and the [roadmap delivery sequence](ROADMAP.md#delivery-sequence). Workspace availability bounds project repository selection.
-- Deliver Alpha 1–4 through the canonical v1 backend and validate them at that boundary. Preserve existing web workflows and their checks. After [backend qualification](ROADMAP.md#backend-qualification-gate), integrate the remaining web journeys and run the complete browser qualification in Alpha 5.
+- Deliver Alpha 1–4 through the canonical v1 backend and validate them at that boundary. Use the Rust CLI as the sole product interface. Keep the v1 server contracts available for future clients. Defer browser implementation and qualification to Alpha 5 after [backend qualification](ROADMAP.md#backend-qualification-gate).
 - Alpha includes grounded project chat, versioned context/skills/MCP capabilities, an autonomous engineering/test/repair loop and modular standalone/sequential/DAG tasks. The reviewed plan chooses shared/separate/stacked PR delivery; humans retain merge authority.
 - Preserve PostgreSQL authority, immutable approvals, frozen attempts, isolated verification and recoverable external effects. Extend the existing event delivery pattern for coding tasks; do not treat the current one-shot worker or polling path as the target product contract.
-- Distinguish backend implementation, current UI availability and qualified product behavior. Do not claim complete features from fixture-only evidence or delete active coverage without a replacement qualification path.
+- Distinguish backend implementation, current CLI availability and qualified product behavior. Do not claim complete features from fixture-only evidence or delete active coverage without a replacement qualification path.
 
 ## Alpha interface versioning
 

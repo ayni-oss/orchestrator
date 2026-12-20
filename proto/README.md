@@ -18,8 +18,9 @@ reflection and query their serving status through gRPC health checks.
 | `DebugLogsService` | Debug capabilities, retained log sources, reads and watches | [telemetry.proto](ayni/orchestrator/v1/telemetry.proto) |
 
 `ExecutionTelemetryService.ExchangeTelemetry` runs on a separate authenticated
-worker listener. The local contributor gateway forwards an allowlist of workflow
-RPCs using Rust ProtoJSON and SSE. [Telemetry definitions](ayni/orchestrator/v1/telemetry.proto)
+worker listener. The CLI connects directly to the trusted workflow listener.
+The optional gateway retains its RPC allowlist, Rust ProtoJSON mapping and SSE
+streams for future clients. Local development leaves it stopped. [Telemetry definitions](ayni/orchestrator/v1/telemetry.proto)
 
 Before `ApprovePlan`, call `ValidatePlanVersion` with the workspace, project,
 conversation, plan ID, expected version ID and content digest from `GetPlanVersion`.

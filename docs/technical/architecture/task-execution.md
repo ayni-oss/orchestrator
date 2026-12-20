@@ -1,8 +1,5 @@
 # Task execution preparation
 
-> Legacy command examples below describe historical qualification. Use the
-> [single-environment guide](../operations/local-development.md) for current commands.
-
 ## Planned alpha preparation
 
 The [alpha contract](alpha-product.md) requires workspace-scoped project repository
@@ -43,7 +40,7 @@ one read-only repeatable-read transaction. Each poll sees one database snapshot.
 ## Authority and evidence
 
 `PrepareTaskExecution` exists only on the trusted operator private-v1 listener.
-It is deliberately absent from the browser mutation allowlist and model tools.
+It is deliberately absent from the optional gateway's mutation allowlist and model tools.
 The operator attests source evidence; a digest supplied by an untrusted agent is
 not verification. The `workflow-prepare-task` utility verifies trusted local Git
 objects without network access, hooks, checkout filters or reading dirty source.
@@ -109,17 +106,23 @@ replay remains unchanged.
 Older receipt replay does not replace the latest preparation. Admission state and
 original approval receipts stay unchanged; prepared execution is a separate projection.
 Watch updates use `TASK_EXECUTION_PREPARED`, with a safe reason distinguishing
-blocked preparation from a prepared attempt. The task refresh view displays inputs,
+blocked preparation from a prepared attempt. The task execution projection exposes inputs,
 blockers and frozen configuration.
 
 ## Operator workflow
 
-Create a selection JSON containing full task scope and `inputs` with
+For reviewed repository tasks, use the [developer CLI](../operations/developer-cli.md)
+to review `run` and approve the frozen inputs separately from plan approval.
+Use `pending` and `resume` after response loss.
+
+For the trusted local helper, create a selection JSON containing full task scope and `inputs` with
 `runtimeImage`, `maxSeconds` and `maxTokens`. The verifier fills repository, source,
 commit, lock digest and an idempotency key. Use a trusted checkout containing the
 approved Git objects; dirty working files are ignored.
 
-Historical command sequences are retained in the [previous revision](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/architecture/task-execution.md).
+`workflow-prepare-task verify LOOPBACK_ADDR CHECKOUT SELECTION_JSON FROZEN_REQUEST_JSON`
+creates the request. Review its contents before using
+`workflow-prepare-task submit LOOPBACK_ADDR FROZEN_REQUEST_JSON`.
 
 The utility never overwrites a frozen request. Preserve it through response loss
 and resubmit the same file without re-resolving a moving ref or generating another
@@ -134,7 +137,7 @@ competing keys, cross-scope rejection, immutable origin/configuration, rollback,
 reopened authority, and absence of turn/outbox/provider dispatch. The local Git
 fixture proves dirty files cannot change the frozen lock digest. Deployed gates
 exercise private-v1 preparation and receipt recovery through control-plane,
-executor, broker and database restarts, including preparation during broker outage:
+executor, broker and database restarts, including preparation during broker outage.
 
 Historical command sequences are retained in the [previous revision](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/architecture/task-execution.md).
 

@@ -232,7 +232,7 @@ async fn finish_profile(client: &mut Client, evidence: &mut Evidence, profile: P
         std::io::Write::flush(&mut std::io::stdout())?;
     }
     if matches!(profile, Profile::RecoveryReview | Profile::RecoveryFault) {
-        // Leave the recovery decision to the actual browser, after real managed quality fails.
+        // Leave recovery to the operator after managed quality fails.
         verify(client, evidence).await?;
     } else if profile != Profile::Pending {
         retain_completed(client, evidence).await?;

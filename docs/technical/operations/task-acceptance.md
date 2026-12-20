@@ -1,22 +1,55 @@
 # Isolated task delivery acceptance
 
-Current checks use the [single local environment](local-development.md).
-There is one frontend at **http://127.0.0.1:5174** and no separate acceptance stack.
+Run the database suites and [offline worker examples](self-development.md#reproduce-the-offline-worker-tests)
+for the relevant implementation boundaries.
 
 ```text
 cargo xtask test postgres task_execution
+cargo xtask test postgres task_runs
+cargo xtask test postgres publications
 ```
 
-These checks establish their named contracts only. The PostgreSQL and worker
-Rust suites retain admission, frozen-input, cancellation, stale-generation,
-publication and replay assertions. Native frontend assertions run through
-`cargo xtask test deployment browser`; debug source collection and recovery use
-`cargo xtask test deployment debug` and `cargo xtask test deployment recovery`.
-Deployment checks serialize against the canonical environment.
+These cover preparation without dispatch, frozen inputs, concurrent runs,
+cancellation, retained quality, independent acceptance and publication
+authority. The offline fixtures use deterministic responses. Verify real
+effects separately on the [single installation](local-development.md).
 
-The combined milestone harness that previously occupied this page depended on
-retired browser flows. It has been removed rather than reported as qualified.
-Its [historical protocol and evidence](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/operations/task-acceptance.md)
-remain available in Git history. Those reports are not current-source acceptance
-or evidence of live provider/GitHub operation, production capacity, or Docker
-Desktop NetworkPolicy enforcement.
+## Retain one attempt
+
+Use the [developer CLI](developer-cli.md) to review the plan and run.
+Retain approved inputs and command receipts, including the selected task
+and attempt IDs. In the same session, substitute the actual attempt ID.
+Use fresh, private output paths for each candidate.
+
+```sh
+orchestrator status --json
+orchestrator steps --attempt ATTEMPT_ID --json
+orchestrator diff --attempt ATTEMPT_ID --output candidate.patch --json
+orchestrator quality --attempt ATTEMPT_ID --output quality.json --json
+orchestrator evidence --attempt ATTEMPT_ID --output evidence.json --json
+```
+
+An unavailable patch or quality artifact blocks its individual export.
+The evidence report contains `task`, `attempt`, `acceptance` and
+`publicationReceipt`. Verify scope, reviewed source commit, runtime image,
+patch and quality digests, behavior results and any human judgments.
+Retain the parent and child separately after a repair. Protect exports
+as private source data.
+
+## Confirm delivery
+
+An accepted candidate still needs a reviewed publication destination and
+explicit approval. Check the publication request receipt, wait for the
+terminal result and export a fresh evidence file. Confirm
+`publicationReceipt.signatureVerified`, verified bot identity, sign-off,
+commit and tree against the [publication contract](../architecture/task-publication.md#observation-and-validation).
+Verify the URL, draft number and head on GitHub. For a revision, record
+both heads and the unchanged PR number. Reconcile an uncertain result
+before any further write. Fixture counters and local exports alone cannot
+establish live delivery.
+
+## Historical evidence
+
+The [earlier milestone protocol and results](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/operations/task-acceptance.md)
+apply to that revision and its retired acceptance harness. Qualify new
+changes with current fixtures and retained CLI evidence.

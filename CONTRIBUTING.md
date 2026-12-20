@@ -41,8 +41,8 @@ Use the [alpha product contract](docs/technical/architecture/alpha-product.md) f
 workspace/project scope, engineering autonomy, environment changes, task graphs
 and plan-selected PR layout. The [roadmap](ROADMAP.md#delivery-sequence) sequences
 usable increments; a backend-only implementation does not complete a product slice.
-Preserve the existing sole UI and durable authority rather than restoring retired
-compatibility paths. Delivery stops at reviewable PRs; never merge automatically.
+Keep the CLI as the product interface and preserve the v1 services for future
+clients. Delivery stops at reviewable PRs. Never merge automatically.
 
 ## Alpha contracts
 
@@ -87,15 +87,10 @@ cargo xtask test postgres
 cargo xtask check api
 ```
 
-`apps/web` is the sole frontend, promoted from the former example UI. Extend its
-existing shell, components and design tokens; do not create parallel consoles,
-diagnostic frontends or alternate themes. `cargo xtask dev` runs this same application.
-Keep the existing browser coverage for connections, repository setup, runtime
-preparation and signing. Backend-first increments exercise the affected canonical
-v1 operations and their failure and recovery cases. Run the existing browser
-checks when a change affects those workflows. Full project chat and task delivery
-coverage in the current web application is part of
-[alpha qualification](ROADMAP.md#e-alpha-qualification).
+Run `cargo xtask dev` to build the CLI and reconcile the local backend.
+Exercise the affected v1 operations, failures and recovery through the CLI.
+Node.js and pnpm support the server binding checks and documentation site.
+Future client work follows [backend qualification](ROADMAP.md#backend-qualification-gate).
 
 Run affected protocol, Helm and repository quality checks described by
 `.github/workflows/pr-validation.yml` and `.ayni.toml`. Runtime behavior changes
@@ -106,8 +101,7 @@ explicit ignore reason and a `_requires_loopback` suffix. The local host loopbac
 gate checks socket capability, reconciles the declared source inventory
 with Cargo's ignored-test inventory, and executes every listed fixture. It fails
 when networking is unavailable or an inventory differs. Run it locally for affected
-networking behavior. PostgreSQL, JetStream and browser acceptance also remain
-local checks; they do not run in pull-request CI.
+networking behavior. PostgreSQL, JetStream and deployment acceptance also run locally.
 
 ## Shared CI
 
@@ -119,18 +113,14 @@ PR code; only those jobs receive write permissions. Protocol, Helm and security
 checks remain specific to this repository.
 
 PR CI runs ordinary Rust tests once through the managed Ayni quality contract in
-`.ayni.toml`. The separate Rust job runs formatting, Clippy and Python unit tests
-for development tooling and acceptance reports. Frontend checks retain type
-checking, unit tests and the production build; documentation retains its checks
-and site build. Ayni currently enables Rust signals only, so these other checks
-remain explicit.
+`.ayni.toml`. The separate Rust job checks formatting, Clippy, tooling boundaries
+and the Rust tooling and bootstrap tests. The API job checks protocol
+compatibility and the server bindings. Documentation checks include a site build.
 
-End-to-end tests are disabled in PR CI for now. CI does not install a browser,
-start PostgreSQL or JetStream fixtures, or invoke the cumulative acceptance or
-loopback suites. The scripts remain available for focused local validation and
-product qualification. Passing CI does not establish end-to-end product
-acceptance. Reintroducing automated acceptance requires a separate decision about
-scope and runtime; do not append milestone gates to the PR workflow.
+PR CI omits the PostgreSQL, JetStream, loopback and deployment acceptance
+suites. Passing CI alone cannot establish end-to-end product acceptance.
+Reintroducing automated acceptance requires a separate decision about
+scope and runtime.
 
 ## Documentation
 

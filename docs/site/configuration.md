@@ -1,41 +1,33 @@
 # Configuration
 
-The deployment controls which operations Orchestrator can perform. Shared
-connections identify the external accounts it can use. Workspaces select
-repositories, and projects select a model and limits for their work.
+The deployment enables capabilities. Shared connections grant access to
+external services. Each project chooses its own model and limits. Each
+coding run and GitHub write needs its own review.
 
 ## Shared connections
 
-Open **Configuration** to manage these connections and signing keys.
+Use [connection import](installation.md#import-connections) to add or
+refresh credentials on Docker Desktop. Supply only the groups you need.
 
-| Location | Inputs | How Orchestrator uses them |
-| --- | --- | --- |
-| **Source control → GitHub** | GitHub App ID and private key | Discovers repositories visible to the installation. Grant **Contents** read access for inspection. Opening or updating a PR requires write access to **Contents** and **Pull requests** for the selected repository. |
-| **Container registries → GitHub** | GHCR owner, pull and push usernames, and their classic personal access tokens | Pulls existing images for verification and pushes images for approved builds. For `ayni-oss/sandbox`, the destination `ghcr.io/ayni-oss` resolves to `ghcr.io/ayni-oss/sandbox`. Package permissions are checked during the pull or push. |
-| **LLM providers → OpenAI** | OpenAI API key | Validation discovers the models available to that key. Projects select an enabled, validated connection and one of its discovered models. |
-| **ayni** | Named runtime signer | Signs a runtime certificate during preparation. Commit the public key ID and public key under `environment.certificate.trusted_keys` in the repository’s `.ayni.toml`, regenerate `.ayni.lock` and inspect the new commit. |
+| Connection | What to authorize |
+| --- | --- |
+| GitHub App | Install on the intended repositories. Grant **Contents** read access for inspection. Opening or updating a PR also requires write access to **Contents** and **Pull requests**. |
+| GitHub Container Registry | Give the reader access to pull runtime images. An approved build also needs a writer with package push access. For `ayni-oss/sandbox` the namespace `ghcr.io/ayni-oss` resolves to `ghcr.io/ayni-oss/sandbox`. |
+| OpenAI | Import a key for model discovery and authorized requests. Select a ready connection and a model in each project using `orchestrator project model`. |
+| Ayni runtime signer | Import a signing seed for runtime certificates. Only the public key and key ID belong in the repository trust policy. |
 
 ### Runtime signing keys
 
-Under **ayni → Add signing key**, generate a key, download a one-time backup
-when generating it, or import an existing seed. The advanced option references
-a Secret already provisioned by an administrator. The repository trust entry
-contains the public key and its name. Renaming a signer preserves the signing
-material and requires an updated trust entry and regenerated lock for future
-preparations. After an interrupted setup, **Recover signer setup** resumes the
-original request.
-
-Under **ayni → Runtime defaults**, the default registry and signing key are
-browser preferences. They prefill a repository’s first selection. Each
-preparation uses its reviewed settings and build allowance. See
-[repository onboarding](repositories.md).
+Check the enabled signer IDs and trust matches with `orchestrator repo status REPO`
+after inspection. Review the public key and ID before approving preparation.
+Changing the signing key creates a separate signer. If the repository lacks
+the trusted pair, follow [Set up a signer](repositories.md#set-up-a-signer).
 
 ## Local import fields
 
-The local importer accepts complete groups of literal one-line assignments in
-the Git-ignored `dev/.env`. Supply the groups needed by your installation.
-Use the same connection display name when refreshing credentials. See
-[installation and connection import](installation.md).
+Use literal one-line assignments in the ignored `dev/.env`. Do not source
+the file, print its contents or put credential values in shell arguments,
+Helm values or version control.
 
 | Group | Variables | Format |
 | --- | --- | --- |
@@ -44,16 +36,26 @@ Use the same connection display name when refreshing credentials. See
 | Model provider | `OPENAI_API_KEY` | API key for model discovery and authorized requests. |
 | Runtime signer | `AYNI_ENV_CERTIFICATE_KEY_ID`, `AYNI_ENV_CERTIFICATE_SIGNING_KEY` | Repository trust key ID and private seed encoded as 64 lowercase hexadecimal characters. |
 
+```sh
+cargo xtask dev import --env-file dev/.env --name 'Local development'
+```
+
+Keep the same display name for a refresh. If validation fails, fix the
+reported group and repeat the import. Matching imports reuse their receipts.
+Importing a connection leaves repository selection, execution and publication
+for separate decisions.
+
 ## Workspace and project settings
 
-**Workspace settings → Workspace repositories** makes a catalog repository
-available to every project in that workspace. A change request selects one
-of those repositories and the files the worker may read and edit.
+`orchestrator repo allow REPO` makes a catalog repository available to
+projects in the selected workspace. `orchestrator repo attach REPO` associates
+it with the current project. Check both with `orchestrator repo status REPO`.
 
-**Project settings → Agent configuration** stores the LLM connection, model,
-instructions, input, output and total token budgets, and idle timeout. The
-total budget must cover the sum of input and output budgets. See
-[project setup](projects.md).
+Use `orchestrator project model` to inspect configuration and available
+models. A new project starts with the scripted provider. Follow
+[project setup](projects.md#set-up-a-project) to choose an OpenAI connection,
+model and per-call token limits. The CLI preserves existing project
+instructions and idle timeout when updating the model.
 
 ## Deployment settings
 
@@ -65,13 +67,14 @@ wrapper nests them under `ayni-orchestrator`.
 | `providers.openai.enabled` | Allows model traffic from the deployment. Enable this for model-backed runs. |
 | `signerProvisioning.enabled` | Allows the control plane to generate or import runtime signing keys. |
 | `runtimePreparation.enabled` | Enables the runtime preparation worker with its configured profile and pinned images. The base chart disables preparation by default. |
-| `runtimePreparation.localDevelopment` | The local controller enables this with its pinned `linux/arm64` development profile. **Configuration → ayni → Runtime worker profile** shows the platform, executor image and development status. Production use requires a qualified profile. |
+| `runtimePreparation.localDevelopment` | The local controller enables this with its pinned `linux/arm64` development profile. Review the platform and development status in the runtime preparation preview. Production use requires a qualified profile. |
 
 ### Pull request publication
 
-List the repositories where the installed GitHub App may publish. Copy each
-workspace and catalog repository UUID from the application URLs. Use the bot’s
-public login, including `[bot]`, and its numeric GitHub **user ID** in quotes.
+List the repositories where the installed GitHub App may publish. Use
+`orchestrator project list --json` and `orchestrator repo status REPO --json`
+to find the workspace and catalog repository UUIDs. Supply the bot’s public
+login, including `[bot]`, and its numeric GitHub **user ID** in quotes.
 The App ID and installation ID identify different resources. Confirm that the
 bot is authorized to sign off contributions under your project’s DCO policy.
 

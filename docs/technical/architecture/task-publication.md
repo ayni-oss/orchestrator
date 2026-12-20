@@ -1,8 +1,5 @@
 # Task draft publication
 
-> Legacy command examples below describe historical qualification. Use the
-> [single-environment guide](../operations/local-development.md) for current commands.
-
 ## Planned alpha publication
 
 The [alpha delivery contract](alpha-product.md#task-graphs-and-pr-structure) lets
@@ -14,15 +11,11 @@ Alpha stops at reviewable PRs and never merges or deploys.
 
 ## Current publication contract
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 An operator can publish one exact completed task as a GitHub draft pull request.
-Publication requires accepted changes and passing managed quality evidence.
-Coding, quality and publication retain separate outcomes; publication never
+Publication requires accepted changes, passing managed quality evidence and
+independent acceptance of the exact candidate. Use the [developer CLI](../operations/developer-cli.md)
+to inspect `diff`, `quality` and `evidence` before reviewing `publish`.
+Follow `watch` to check the retained commit and PR identity. Publication never
 reruns coding or merges a pull request.
 
 ## Operator authority

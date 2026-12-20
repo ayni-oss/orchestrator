@@ -2,11 +2,11 @@
 
 `cargo xtask` owns development, validation, generation and acceptance.
 
-- `dev [status|stop|redeploy]`: the singleton at http://127.0.0.1:5174.
+- `dev [status|stop|redeploy]` manages the singleton backend and builds the CLI.
 - `check docs|docs-site|security|api|protocol|charts|tooling`.
 - `generate protocol|schema [--write]|fixtures|contract-bundle OUTPUT`.
-- `test unit|frontend|loopback|postgres [SUITE]|jetstream|durability`.
-- `test deployment debug|recovery|browser|hmr|topology`: serial canonical checks.
+- `test unit|loopback|postgres [SUITE]|jetstream|durability`.
+- `test deployment debug|recovery|topology` runs serial deployment checks.
 - `evidence publication BASELINE CURRENT CREATES PULLS [IDENTITY]`.
 - `evidence recovery DIRECTORY`, `manifest DIRECTORY [REPORT]`.
 - `evidence traces INPUT_JSONL OUTPUT_DIRECTORY [conversation|full]`.
@@ -18,10 +18,9 @@ They are also compiled directly with rustc during Docker bootstrap. PostgreSQL
 role initialization is declarative SQL. No supporting Python, shell or
 JavaScript implementation remains in these tooling paths.
 
-Native frontend tests and workload example inputs retain their own languages.
-Retired browser harnesses and their aggregate closure reports were removed;
-they had not qualified the current product. Current backend contracts continue
-through Rust PostgreSQL/worker/durable-handoff tests. Evidence verifiers reject
+Workload examples retain their own languages. The CLI uses the trusted
+gRPC listener. Deployment checks read debug logs through the same API.
+Evidence verifiers reject
 changed artifacts, unsafe paths, missing replay and duplicate external effects.
 
 See [local development](../../docs/technical/operations/local-development.md)

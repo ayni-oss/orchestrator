@@ -5,16 +5,37 @@
 
 # Ayni Orchestrator
 
-Ayni Orchestrator aims to take a project from a conversation and a reviewed plan
-through autonomous coding, testing and repair to reviewable pull requests. Tasks
-can run alone, in sequence or as a dependency graph. The plan chooses their PR
-layout. Humans retain merge authority.
+Use the Rust CLI to describe a change, review a plan, authorize a coding run
+and inspect its patch and evidence. Publication requires a separate approval.
+A maintainer decides when to merge.
 
-The [alpha roadmap](ROADMAP.md#delivery-sequence) starts with one independently
-verified task in one repository. A generated Rust gRPC client must demonstrate the
-complete workflow, including recovery and multi-repository delivery, before new
-UI work begins. The [alpha product contract](docs/technical/architecture/alpha-product.md)
-also requires the full journey in the current web application.
+## Start locally
+
+Follow the [installation guide](docs/site/installation.md) for Docker Desktop
+prerequisites. From the checkout, start the development controller.
+
+```sh
+export DOCKER_CONTEXT=desktop-linux
+cargo xtask dev
+```
+
+The controller builds the CLI and reconciles the backend. In another terminal
+in the same checkout, wait for `ready` and list the projects.
+
+```sh
+cargo xtask dev status
+export PATH="$PWD/target/debug:$PATH"
+orchestrator project list
+```
+
+A fresh installation starts with an empty list. [Import connections](docs/site/installation.md#import-connections)
+and [set up a project](docs/site/projects.md#set-up-a-project), or run
+`orchestrator project use` to select an existing one. The [developer CLI guide](docs/technical/operations/developer-cli.md)
+covers automation, approvals, recovery and exports.
+
+Each command that needs the backend opens a temporary loopback connection
+to the trusted v1 gRPC listener. The CLI is the only product interface. Local
+startup requires neither Node.js nor the standalone Ayni executable.
 
 ## Product responsibilities
 
@@ -36,11 +57,11 @@ each have their own outcome.
 
 ## Current delivery boundary
 
-The sole [web application](apps/web/README.md) provides workspace/project creation,
-named GitHub/GHCR/OpenAI configuration, repository discovery/catalog, workspace
-availability, project model settings and exact-commit static Ayni inspection.
-Local Project Requests supports a scoped plan, a reviewed coding run, a draft PR
-and a revision on that PR. Full project chat and graph journeys remain planned.
+The CLI supports workspace and project setup, repository selection, static
+Ayni inspection, runtime preparation, scoped planning, coding runs, draft
+publication and follow-up requests on the same PR. The [alpha roadmap](ROADMAP.md#delivery-sequence)
+and [product contract](docs/technical/architecture/alpha-product.md) describe
+the remaining qualification work, project chat and task graphs.
 
 Runtime preparation implements bounded Kubernetes build, separate certification,
 publication, independent content/managed checks, signing setup and recoverable
@@ -60,13 +81,13 @@ blockers and next actions.
 These reads grant no authority.
 
 `ReviewTaskPublication` exposes the destination and request before a separate
-publication decision. The current gate checks the completed patch and managed
-quality. Independent behavioral checks remain planned.
+publication decision. A new signed publication requires verified candidate evidence.
+The [self-development checks](docs/technical/operations/self-development.md)
+distinguish implemented capabilities from live qualification.
 
-Planning tools currently read instructions, project facts and conversation history.
-Coding uses a single bounded file-proposal pass. The server acquires source for
-reviewed single-repository runs. Dependent runs still require a trusted local
-helper and published upstream commits.
+Planning tools can research an immutable repository revision and retain source
+citations. Reviewed Rust tasks can use linked repair attempts under one grant.
+Dependent runs still require a trusted local helper and published upstream commits.
 
 Conversation handoffs use JetStream; coding tasks use HTTP callbacks and supervisor
 polling. The [task event direction](docs/technical/architecture/task-events.md)
@@ -74,23 +95,13 @@ extends durable orchestration while preserving PostgreSQL authority, explicit
 permits and stale-worker fencing. Event transport alone does not establish capacity.
 
 The [foundation roadmap archive](docs/technical/history/backend-foundation-roadmap.md)
-retains M1–M8 provenance and acceptance limits. Current-source browser qualification
-must replace retired console coverage. Fixture/provider protocol tests do not
-establish autonomous coding, live forge publication or production readiness.
+retains M1–M8 provenance and acceptance limits. The [v1 API definitions](proto/README.md),
+generated server bindings and optional HTTP gateway remain available for
+future clients. The development controller leaves the gateway stopped.
 
-## Local development and documentation
+## Documentation
 
-Use the [developer CLI](docs/technical/operations/developer-cli.md) to review
-plans, authorize a coding run, watch progress and export a patch and evidence.
-Build it with `cargo build --locked --bin orchestrator`. The client connects to
-the same local service as the web application.
-
-For the local installation prerequisites, startup commands and readiness checks,
-see [Installation](docs/site/installation.md). The web application listens on
-http://127.0.0.1:5174. See the [local quickstart](dev/LIVE.md) for controller commands,
-and the [local development guide](docs/technical/operations/local-development.md)
-for immutable deployments, runtime qualification and retained-state operations.
-
+- [Local quickstart](dev/LIVE.md) lists controller commands and [local development](docs/technical/operations/local-development.md) covers immutable deployments, runtime qualification and retained state.
 - [Orchestrator handbook](docs/site/index.md) covers configuration, repository and project onboarding, and reviewed PR delivery.
 - [Alpha workflow](docs/site/alpha.md) explains the intended workspace, project, task and PR experience.
 - [Technical documentation](docs/technical/README.md) indexes current contracts and planned extensions.
@@ -98,5 +109,4 @@ for immutable deployments, runtime qualification and retained-state operations.
 - [Architecture](docs/technical/architecture/architecture.md) defines current ownership and durable execution.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for branch, review,
-validation and publication rules. Interfaces remain v1 during alpha; old SQLite
-workflow, BFF and retired frontend paths are not compatibility requirements.
+validation and publication rules. Interfaces remain v1 during alpha.

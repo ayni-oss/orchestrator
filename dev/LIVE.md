@@ -1,15 +1,23 @@
 # Live development
 
-`make dev` is a thin alias for `cargo xtask dev`. Open **http://127.0.0.1:5174**.
-Frontend changes use HMR; backend changes rebuild affected components and roll
-out into `ayni-orchestrator-live`. Debug logs and runtime workers are enabled.
+Run `cargo xtask dev status` before starting work. A single checkout owns the
+Docker Desktop environment. Start the backend with `cargo xtask dev` or
+`make dev` and keep that terminal open. An empty cluster gets a fresh release.
+Existing installations retain their database, broker and execution history.
 
-To import connections at startup, use `cargo xtask dev --env-file dev/.env`. See [credential groups and retry behavior](../docs/technical/operations/local-development.md#import-credentials-at-installation).
+To import connections at startup, use
+`cargo xtask dev --env-file dev/.env --name 'Local development'`.
+For an existing deployment, use `cargo xtask dev import` with the same
+options. Keep the ignored file private. The importer requires `grpcurl`.
+See [credential groups and retry behavior](../docs/technical/operations/local-development.md#import-credentials-at-installation).
 
-Use `cargo xtask dev status` for the owner, checkout, branch and readiness.
-Use `cargo xtask dev stop` before changing checkouts. Start again with the same
-command; the database, broker and retained logs remain intact.
+In a second terminal in the owning checkout, wait for `cargo xtask dev status`
+to report `ready`, then run `target/debug/orchestrator project list`. The
+CLI opens a temporary gRPC forward through `kubectl`. Check the
+[CLI guide](../docs/technical/operations/developer-cli.md) for access and approvals.
 
-See [local development](../docs/technical/operations/local-development.md) for
-migration safeguards, failure handling, browser checks and Docker Desktop's
-unqualified NetworkPolicy boundary.
+The controller rebuilds affected backend components. After correcting a
+failure, run `cargo xtask dev redeploy`. Before switching checkouts or
+restarting a changed controller, run `cargo xtask dev stop`. Restart from
+the intended checkout. See [local development](../docs/technical/operations/local-development.md)
+for migration safeguards and Docker Desktop's unqualified NetworkPolicy boundary.

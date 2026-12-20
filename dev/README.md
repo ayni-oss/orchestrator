@@ -1,13 +1,22 @@
 # Development
 
-Run `cargo xtask dev` or `make dev`, then open **http://127.0.0.1:5174**.
-Debug capture and the pinned local runtime profile are enabled automatically.
+Start the local backend from the Orchestrator checkout with `cargo xtask dev`
+or `make dev`. The controller builds `target/debug/orchestrator` and owns
+one `ayni-orchestrator-live` installation on Docker Desktop. Debug capture
+and the pinned local runtime profile are enabled automatically.
 
-The Rust controller owns one Vite frontend, one gateway and the existing
-`ayni-orchestrator-live` deployment on `docker-desktop`. Use
-`cargo xtask dev status`, `cargo xtask dev redeploy` and `cargo xtask dev stop`.
-Storage is retained across restarts. There are no alternate namespace or port
-selectors and no separate acceptance frontend.
+In a second terminal in the same checkout, check readiness and use the CLI.
 
-See the [development guide](../docs/technical/operations/local-development.md)
-for prerequisites, reload behavior, migrations, validation and retained data.
+```sh
+cargo xtask dev status
+export PATH="$PWD/target/debug:$PATH"
+orchestrator project list
+```
+
+Each command that needs the backend opens its own temporary loopback gRPC
+forward. Contributors use Node.js and pnpm for the documentation site and server binding checks.
+
+See [live development](LIVE.md) for connections and restarts, the
+[development guide](../docs/technical/operations/local-development.md) for
+prerequisites and migrations, and the [CLI guide](../docs/technical/operations/developer-cli.md)
+for the first project and coding run.

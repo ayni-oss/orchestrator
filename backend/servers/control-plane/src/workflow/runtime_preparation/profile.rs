@@ -1,4 +1,4 @@
-//! Deployment-owned capabilities, frozen at admission rather than supplied by a browser.
+//! Freeze deployment-owned capabilities at admission.
 use serde::{Deserialize, Serialize};
 use tonic::Status;
 
