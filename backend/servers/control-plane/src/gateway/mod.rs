@@ -1,26 +1,23 @@
 //! Local contributor gateway. It owns no workflow state or execution authority.
 mod debug;
 mod security;
+mod watch;
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{DefaultBodyLimit, Path, State},
+    http::StatusCode,
     middleware,
-    response::{
-        IntoResponse, Response, Sse,
-        sse::{Event, KeepAlive},
-    },
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use ayni_orchestrator_api::v1::{
     self, project_conversation_service_client::ProjectConversationServiceClient,
     project_service_client::ProjectServiceClient,
 };
-use futures_util::{Stream, StreamExt as _};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{convert::Infallible, io, net::SocketAddr, pin::Pin, sync::Arc, time::Duration};
+use std::{io, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 use tonic::{
     Code, Status,
@@ -124,7 +121,7 @@ fn routes(gateway: Gateway, status: Option<std::path::PathBuf>) -> Router {
     Router::new()
         .merge(dev)
         .route("/api/{method}", post(rpc))
-        .route("/watch", get(watch))
+        .route("/watch", get(watch::watch))
         .route("/debug/logs/stream", get(debug::watch))
         .route("/debug/logs/download", get(debug::download))
         .layer(DefaultBodyLimit::max(64 * 1024))
@@ -523,8 +520,6 @@ async fn evidence_rpc(
     }
 }
 
-type EventStream = Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>>;
-
 async fn project_rpc(
     gateway: &Gateway,
     method: &str,
@@ -871,80 +866,6 @@ async fn runtime_signer_rpc(
             "unknown gateway method",
         ))),
     }
-}
-
-async fn watch(
-    State(gateway): State<Gateway>,
-    headers: HeaderMap,
-    Query(mut request): Query<v1::WatchConversationRequest>,
-) -> Result<Response, ApiError> {
-    let permit = gateway
-        .watches
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError::from(Status::resource_exhausted("gateway watch limit")))?;
-    if let Some(value) = headers.get("last-event-id") {
-        let value = value
-            .to_str()
-            .map_err(|_| ApiError::from(Status::invalid_argument("invalid cursor")))?;
-        if value.len() > 4096 {
-            return Err(ApiError::from(Status::invalid_argument("invalid cursor")));
-        }
-        request.after_cursor = Some(value.to_owned());
-    }
-    let mut client = gateway.conversations();
-    let upstream =
-        tokio::time::timeout(Duration::from_secs(10), client.watch_conversation(request)).await;
-    let stream: EventStream = match upstream {
-        Ok(Ok(response)) => Box::pin(async_stream::stream! {
-            let _permit = permit;
-            let mut upstream = response.into_inner();
-            while let Some(frame) = upstream.next().await {
-                match frame {
-                    Ok(frame) => match frame_event(&frame) {
-                        Ok(event) => yield Ok(event),
-                        Err(error) => { yield Ok(fault(&error)); break; }
-                    },
-                    Err(error) => { yield Ok(fault(&error)); break; }
-                }
-            }
-        }),
-        result => {
-            let error = match result {
-                Ok(Err(error)) => error,
-                _ => Status::deadline_exceeded("watch connection timed out"),
-            };
-            Box::pin(futures_util::stream::once(async move {
-                let _permit = permit;
-                Ok(fault(&error))
-            }))
-        }
-    };
-    Ok(Sse::new(stream)
-        .keep_alive(KeepAlive::default())
-        .into_response())
-}
-
-fn frame_event(frame: &v1::WatchConversationResponse) -> Result<Event, Status> {
-    let mut event = Event::default()
-        .event("frame")
-        .json_data(frame)
-        .map_err(|_| Status::internal("frame encoding failed"))?;
-    let cursor = match &frame.frame {
-        Some(v1::watch_conversation_response::Frame::Snapshot(value)) => Some(&value.resume_cursor),
-        Some(v1::watch_conversation_response::Frame::Update(value)) => Some(&value.cursor),
-        _ => None,
-    };
-    if let Some(cursor) = cursor {
-        event = event.id(cursor);
-    }
-    Ok(event)
-}
-
-fn fault(status: &Status) -> Event {
-    Event::default()
-        .event("fault")
-        .data(error_body(status).to_string())
 }
 
 fn decode<T: DeserializeOwned>(body: Value) -> Result<T, ApiError> {
