@@ -72,7 +72,10 @@ pub fn apply(
     if !forced && &status.active == desired && backend_ready()? {
         return status.phase(directory, "ready", "Backend ready; frontend HMR enabled");
     }
-    let migration = status.active.get("schema") != desired.get("schema");
+    // The first install has no migration container or retained database. The
+    // normal init container creates the schema before admission can start.
+    let migration =
+        status.active.get("schema") != desired.get("schema") && super::bootstrap::installed()?;
     if migration {
         status.phase(
             directory,

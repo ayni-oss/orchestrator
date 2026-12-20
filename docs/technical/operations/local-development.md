@@ -15,6 +15,14 @@ The application namespace is `ayni-orchestrator-live`. Its `-sessions` and
 environment. Database, broker, credentials, execution ledgers and collector
 spools persist across controller restarts. Startup does not delete environments.
 
+On an empty cluster the controller creates only the designated application
+namespace with its local ownership label. The first Helm installation uses
+the normal migration init container to initialize the database. The controller
+ignores cached component identities from a previous cluster during this first
+build. A retained release still requires its Helm-owned control plane and the
+read-only migration preflight for schema changes. An incomplete installation,
+unowned namespace or missing release with retained volumes requires recovery.
+
 ## Commands
 
 | Command | Result |
