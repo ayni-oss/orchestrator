@@ -80,6 +80,11 @@ establish autonomous coding, live forge publication or production readiness.
 
 ## Local development and documentation
 
+Use the [developer CLI](docs/technical/operations/developer-cli.md) to review
+plans, authorize a coding run, watch progress and export a patch and evidence.
+Build it with `cargo build --locked --bin orchestrator`. The client connects to
+the same local service as the web application.
+
 For the local installation prerequisites, startup commands and readiness checks,
 see [Installation](docs/site/installation.md). The web application listens on
 http://127.0.0.1:5174. See the [local quickstart](dev/LIVE.md) for controller commands,

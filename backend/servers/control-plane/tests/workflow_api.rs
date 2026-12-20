@@ -419,6 +419,209 @@ async fn plan_acceptance_client_recovers_exact_evidence_after_listener_restart()
     Ok(())
 }
 
+struct DeveloperCli {
+    address: SocketAddr,
+    session: std::path::PathBuf,
+}
+
+impl DeveloperCli {
+    async fn call(&self, args: &[&str], exit: i32) -> TestResult<serde_json::Value> {
+        // Every invocation starts a new process. The CLI must talk only to
+        // the isolated listener and never inherit the test database URL.
+        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_orchestrator"))
+            .env_clear()
+            .args([
+                "--json",
+                "--endpoint",
+                &format!("http://{}", self.address),
+                "--state",
+            ])
+            .arg(&self.session)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output()
+            .await?;
+        let response: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(
+            output.status.code(),
+            Some(exit),
+            "{args:?} returned {response}"
+        );
+        Ok(response)
+    }
+
+    async fn review(&self, conversation: &str, plan: &str, version: &str) -> TestResult<String> {
+        let result = self
+            .call(
+                &[
+                    "plan",
+                    "review",
+                    "--conversation",
+                    conversation,
+                    "--plan",
+                    plan,
+                ],
+                0,
+            )
+            .await?;
+        assert_eq!(result["action"], "plan approve");
+        assert_eq!(result["approvalRequired"], true);
+        assert_eq!(result["review"]["version"]["id"], version);
+        Ok(result["approvalDigest"]
+            .as_str()
+            .ok_or("approval digest missing")?
+            .into())
+    }
+
+    async fn approve(
+        &self,
+        conversation: &str,
+        plan: &str,
+        digest: &str,
+        exit: i32,
+    ) -> TestResult<serde_json::Value> {
+        self.call(
+            &[
+                "plan",
+                "approve",
+                "--conversation",
+                conversation,
+                "--plan",
+                plan,
+                "--approve",
+                digest,
+            ],
+            exit,
+        )
+        .await
+    }
+}
+
+async fn cli_draft(
+    address: SocketAddr,
+    client: &mut ProjectConversationServiceClient<Channel>,
+) -> TestResult<ayni_orchestrator_api::v1::RevisePlanRequest> {
+    use ayni_orchestrator_api::v1::{CreatePlanRequest, RevisePlanRequest};
+    use prost::Message as _;
+    #[derive(serde::Deserialize)]
+    struct Evidence {
+        revise: Vec<u8>,
+    }
+    // The acceptance client has already approved its original plan. Reuse
+    // the same validated two-task content for a new, independently reviewable plan.
+    let bytes = plan_acceptance::run(format!("http://{address}"), None)
+        .await
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    let seed: Evidence = serde_json::from_slice(&bytes)?;
+    let mut revision = RevisePlanRequest::decode(seed.revise.as_slice())?;
+    let initial = client
+        .create_plan(CreatePlanRequest {
+            workspace_id: revision.workspace_id.clone(),
+            project_id: revision.project_id.clone(),
+            conversation_id: revision.conversation_id.clone(),
+            idempotency_key: Uuid::now_v7().to_string(),
+            follows_plan_id: revision.plan_id,
+            content: revision.content.clone(),
+        })
+        .await?
+        .into_inner()
+        .version
+        .ok_or("CLI plan missing")?;
+    revision.plan_id = initial.plan_id;
+    revision.expected_version_id = initial.id;
+    revision.idempotency_key = Uuid::now_v7().to_string();
+    revision
+        .content
+        .as_mut()
+        .ok_or("CLI content missing")?
+        .title = "Revised before CLI approval".into();
+    Ok(revision)
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable PostgreSQL gate"]
+async fn developer_cli_rechecks_plan_and_reconstructs_confirmed_tasks() -> TestResult {
+    let (address, shutdown, server) = start_server(&env::var(TEST_URL_VARIABLE)?)?;
+    let mut client = ProjectConversationServiceClient::new(connect(address).await?);
+    let revision = cli_draft(address, &mut client).await?;
+    let dir = tempfile::tempdir()?;
+    let cli = DeveloperCli {
+        address,
+        session: dir.path().join("session.json"),
+    };
+    let selected = cli
+        .call(&["project", "use", &revision.project_id], 0)
+        .await?;
+    assert_eq!(selected["selection"]["workspace"], revision.workspace_id);
+    assert_eq!(selected["selection"]["project"], revision.project_id);
+    let conversation = &revision.conversation_id;
+    let plan = &revision.plan_id;
+    let first = cli
+        .review(conversation, plan, &revision.expected_version_id)
+        .await?;
+    let head = client
+        .revise_plan(revision.clone())
+        .await?
+        .into_inner()
+        .version
+        .ok_or("CLI revision missing")?;
+    let stale = cli.approve(conversation, plan, &first, 4).await?;
+    assert_eq!(stale["error"]["reason"], "conflict");
+    let unapproved = client
+        .get_plan_approval(ayni_orchestrator_api::v1::GetPlanApprovalRequest {
+            workspace_id: revision.workspace_id.clone(),
+            project_id: revision.project_id.clone(),
+            conversation_id: conversation.clone(),
+            plan_id: plan.clone(),
+        })
+        .await?
+        .into_inner();
+    assert!(unapproved.approval.is_none() && unapproved.tasks.is_empty());
+    let current = cli.review(conversation, plan, &head.id).await?;
+    assert_ne!(first, current);
+    let admitted = cli.approve(conversation, plan, &current, 0).await?;
+    assert_eq!(admitted["approval"]["versionId"], head.id);
+    assert_eq!(admitted["approval"]["contentDigest"], head.content_digest);
+    let pending = cli.call(&["pending"], 0).await?;
+    assert!(pending["pending"].is_null());
+    assert_eq!(pending["plan"], *plan);
+    let retained = cli.call(&["status"], 0).await?;
+    let fresh = DeveloperCli {
+        address,
+        session: dir.path().join("fresh.json"),
+    };
+    let rebuilt = fresh
+        .call(
+            &[
+                "status",
+                "--workspace",
+                &revision.workspace_id,
+                "--project",
+                &revision.project_id,
+                "--conversation",
+                conversation,
+                "--plan",
+                plan,
+            ],
+            0,
+        )
+        .await?;
+    assert_eq!(retained["run"], rebuilt["run"]);
+    assert_eq!(rebuilt["run"]["approvalId"], admitted["approval"]["id"]);
+    let tasks = rebuilt["run"]["tasks"]
+        .as_array()
+        .ok_or("missing CLI tasks")?;
+    assert_eq!(tasks.len(), 2);
+    for (index, task) in tasks.iter().enumerate() {
+        assert_eq!(task["taskId"], admitted["approval"]["taskIds"][index]);
+        assert!(task.get("attemptId").is_none());
+    }
+    shutdown.send(true)?;
+    server.await??;
+    Ok(())
+}
+
 async fn prove_trace_admission(
     conversations: &mut ProjectConversationServiceClient<Channel>,
     nonce: &str,
