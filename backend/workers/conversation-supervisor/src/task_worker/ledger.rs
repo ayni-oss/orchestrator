@@ -109,6 +109,7 @@ mod tests {
             content: String::new(),
             usage: ayni_orchestrator_providers::responses::TokenUsage::default(),
             failure_reason: String::new(),
+            continuation: vec![],
             tool_calls: vec![],
         };
         ledger.retain_response(&evidence)?;

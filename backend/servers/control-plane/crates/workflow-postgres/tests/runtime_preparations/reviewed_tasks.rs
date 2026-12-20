@@ -9,6 +9,7 @@ use ayni_orchestrator_workflow_postgres::{
     },
     store::{
         repositories::{Connect, ObservedRepository},
+        research::{Admission, Request},
         task_recovery::{ConfirmRecovery, ProposalInput, RecoveryInput},
         task_runs::RunReceipt,
     },
@@ -430,6 +431,33 @@ async fn verify_changed_review(review: &Review<'_>, task: &str, request: &str) {
     ));
 }
 
+async fn verify_research_grant(store: &WorkflowStore, research: Request<'_>) -> TestResult {
+    // Workspace research is independent of task execution grants.
+    assert!(matches!(
+        store.research_target(research).await?,
+        Admission::Resolve(_)
+    ));
+    assert!(matches!(
+        store
+            .research_target(Request {
+                branch: "task/foreign",
+                ..research
+            })
+            .await,
+        Err(StoreError::InvalidInput("branch"))
+    ));
+    assert!(matches!(
+        store
+            .research_target(Request {
+                publication_id: &key(),
+                ..research
+            })
+            .await,
+        Err(StoreError::InvalidInput("publication_id"))
+    ));
+    Ok(())
+}
+
 async fn verify_membership(
     review: &Review<'_>,
     pending: &TaskExecutionPreparation,
@@ -461,12 +489,36 @@ async fn verify_membership(
         ready.preparation_id.as_ref(),
         Some(&review.runtime.preparation_id)
     );
+    let request_key = key();
+    let research = Request {
+        scope,
+        key: &request_key,
+        content: "Inspect README",
+        repository_id: repository,
+        branch: "main",
+        publication_id: "",
+    };
+    let Admission::Resolve(target) = store.research_target(research).await? else {
+        return Err("unexpected replay".into());
+    };
+    let mut snapshot = target.snapshot;
+    assert_eq!(snapshot.source_ref, "refs/heads/main");
+    assert_eq!(snapshot.repository, review.inputs.repository);
+    snapshot.commit_sha.clone_from(&review.inputs.source_commit);
     let raw = store
         .prepare_task_execution(scope, &key(), helper, &review.inputs)
         .await?;
     store
         .set_workspace_repository(&key(), scope.workspace, repository, false)
         .await?;
+    assert!(matches!(
+        store.research_target(research).await,
+        Err(StoreError::NotFound)
+    ));
+    assert!(matches!(
+        store.send_researched(research, &snapshot, None).await,
+        Err(StoreError::NotFound)
+    ));
     review
         .assert_review_blockers(&draft, &[TaskReviewBlocker::WorkspaceAccessRequired])
         .await?;
@@ -481,6 +533,7 @@ async fn verify_membership(
         .repository_readiness(scope.workspace, scope.project, repository)
         .await?;
     assert!(restored.source_ready && !restored.project_associated);
+    verify_research_grant(store, research).await?;
     assert_eq!(restored.preparation_id, ready.preparation_id);
     review
         .assert_review_blockers(&draft, &[TaskReviewBlocker::ProjectAssociationRequired])

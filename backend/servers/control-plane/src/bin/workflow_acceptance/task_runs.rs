@@ -130,7 +130,7 @@ async fn prepare_inner(
             project_id: scope.project.clone(),
             conversation_id: scope.conversation.clone(),
             idempotency_key: Uuid::now_v7().to_string(),
-            content: Some(plan_content(profile)),
+            content: Some(plan_content(profile)?),
             ..Default::default()
         })
         .await
@@ -600,8 +600,15 @@ const fn fixture_repository(profile: Profile) -> &'static str {
     }
 }
 
-fn plan_content(profile: Profile) -> v1::PlanContent {
-    v1::PlanContent {
+fn plan_content(profile: Profile) -> Result<v1::PlanContent> {
+    let engineering = if profile == Profile::PublicationPassed {
+        Some(serde_json::from_str::<v1::EngineeringGrant>(
+            ayni_orchestrator_events::task_execution::SCRIPTED_PUBLICATION_GRANT,
+        )?)
+    } else {
+        None
+    };
+    Ok(v1::PlanContent {
         title: "Isolated coding fixture".into(),
         objective: "Retain isolated task changes".into(),
         scope: "Task execution acceptance".into(),
@@ -618,13 +625,26 @@ fn plan_content(profile: Profile) -> v1::PlanContent {
             }
             .into(),
             scope: "Only this checkout".into(),
-            acceptance_criteria: vec!["Retained patch survives restart".into()],
+            acceptance_criteria: vec![if engineering.is_some() {
+                "task-result.txt contains the exact completion message".into()
+            } else {
+                "Retained patch survives restart".into()
+            }],
+            allowance: engineering.as_ref().map(|_| v1::TaskExecutionAllowance {
+                max_seconds: 300,
+                max_tokens: 10_000,
+            }),
+            source_paths: engineering
+                .as_ref()
+                .map(|g| g.read.clone())
+                .unwrap_or_default(),
+            engineering,
             repository: fixture_repository(profile).into(),
             source_ref: "refs/heads/main".into(),
             ..Default::default()
         }],
         ..Default::default()
-    }
+    })
 }
 
 fn verify_retained_quality(evidence: &Evidence, attempt: &v1::TaskAttempt) -> Result {

@@ -27,6 +27,27 @@ message PlanTaskSpecification {
   // Binds the initial attempt. If absent, ReviewTaskRun uses 1200 seconds
   // and 10240 tokens. Direct preparation still requires explicit limits.
   TaskExecutionAllowance allowance = 12;
+  // Optional reviewed Rust work. Checks in order, then judgment IDs, map to acceptance criteria.
+  EngineeringGrant engineering = 13;
+  repeated string judgment_ids = 14;
+}
+
+message BehaviorProbe {
+  string id = 1;
+  string bin = 2;
+  repeated string args = 3;
+  string expected_stdout = 4;
+  bool expect_success = 5;
+}
+
+message EngineeringGrant {
+  repeated string read = 1;
+  repeated string edit = 2;
+  repeated string create = 3;
+  repeated string delete = 4;
+  repeated string commands = 5;
+  repeated BehaviorProbe checks = 6;
+  uint32 max_rounds = 7;
 }
 message PlanContent {
   string title = 1;
@@ -225,6 +246,10 @@ message PlanTaskValidation {
   repeated TaskReviewBlocker review_blockers = 3;
   // Effective time and token limits for the initial reviewed run.
   TaskExecutionAllowance allowance = 4;
+  // Echo the exact permissions, commands, criteria, judgments and round cap of this version.
+  PlanTaskSpecification reviewed_task = 5;
+  // This workflow cannot change manifests or the reviewed lock.
+  string environment_policy = 6;
 }
 message ValidatePlanVersionResponse {
   string plan_id = 1;
@@ -339,6 +364,21 @@ message ReviewTaskRunResponse {
   string repository_id = 1;
   string preparation_id = 2;
   TaskExecutionInputs inputs = 3;
+  TaskPreflight preflight = 4;
+}
+message TaskPreflight {
+  string configuration_revision_id = 1;
+  string model = 2;
+  uint64 source_bytes = 3;
+  uint64 reserved_input_tokens = 4;
+  uint64 reserved_output_tokens = 5;
+  uint64 max_input_tokens = 6;
+  uint64 max_output_tokens = 7;
+  uint64 cumulative_tokens = 8;
+  uint32 max_rounds = 9;
+  string plan_content_digest = 10;
+  string goal_digest = 11;
+  repeated string blockers = 12;
 }
 message StartReviewedTaskRequest {
   GetTaskRequest task = 1;
@@ -794,4 +834,60 @@ message GetProjectExecutionSnapshotRequest {
 message GetProjectExecutionSnapshotResponse {
   repeated PlanRunSnapshot runs = 1;
   string next_page_token = 2;
+}
+
+message GetCandidateEvidenceRequest {
+  GetTaskAttemptRequest attempt = 1;
+}
+message IndependentCheckResult {
+  string id = 1;
+  string state = 2;
+  optional int32 exit_code = 3;
+  string stdout_digest = 4;
+}
+message CandidateDecision {
+  string id = 1;
+  bool approved = 2;
+  string reason = 3;
+}
+message GetCandidateEvidenceResponse {
+  string candidate_digest = 1;
+  string quality_digest = 2;
+  repeated IndependentCheckResult checks = 3;
+  repeated CandidateDecision decisions = 4;
+  repeated string pending_judgments = 5;
+  bool accepted = 6;
+  string acceptance_digest = 7;
+}
+message RecordCandidateDecisionRequest {
+  GetTaskAttemptRequest attempt = 1;
+  string candidate_digest = 2;
+  CandidateDecision decision = 3;
+  string idempotency_key = 4;
+}
+message RecordCandidateDecisionResponse {
+  string candidate_digest = 1;
+  CandidateDecision decision = 2;
+}
+message ListTaskStepsRequest {
+  GetTaskAttemptRequest attempt = 1;
+  uint32 after_sequence = 2;
+  uint32 limit = 3;
+}
+message TaskStep {
+  uint32 sequence = 1;
+  string kind = 2;
+  string name = 3;
+  string state = 4;
+  string digest = 5;
+  optional uint64 total_tokens = 6;
+  optional uint64 input_tokens = 7;
+  optional uint64 output_tokens = 8;
+  optional uint32 available_tokens = 9;
+  optional uint32 available_seconds = 10;
+  string parent_attempt_id = 11;
+}
+message ListTaskStepsResponse {
+  repeated TaskStep steps = 1;
+  uint32 next_after_sequence = 2;
 }

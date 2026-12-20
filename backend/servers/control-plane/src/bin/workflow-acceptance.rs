@@ -57,6 +57,7 @@ impl Scope {
             conversation_id: self.conversation.clone(),
             idempotency_key: key.to_owned(),
             content: CONTENT.to_owned(),
+            ..Default::default()
         }
     }
     fn watch(&self, cursor: Option<String>) -> WatchConversationRequest {

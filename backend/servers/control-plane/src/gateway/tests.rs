@@ -124,3 +124,17 @@ fn protojson_keeps_64_bit_revisions_and_typed_expiry() -> Result<(), Box<dyn std
     assert!(!error_body(&status).to_string().contains("private content"));
     Ok(())
 }
+
+#[test]
+fn legacy_publication_instruction_is_fixed_and_does_not_echo_other_errors() {
+    let text = crate::publication_review::INDEPENDENT_CHECKS_REQUIRED;
+    assert_eq!(
+        error_body(&Status::failed_precondition(text))["message"],
+        text
+    );
+    let untrusted = Status::failed_precondition(format!("{text} private content"));
+    assert_eq!(
+        error_body(&untrusted)["message"],
+        "Workflow request could not complete"
+    );
+}

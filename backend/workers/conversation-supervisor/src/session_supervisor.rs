@@ -3,6 +3,7 @@
 mod credential_delivery;
 mod live_progress;
 mod provider_authority;
+mod research;
 use super::{Configuration, RuntimeResult};
 use crate::session_worker::{ExecutionResult, digest};
 use ayni_orchestrator_events::{v1::SessionExecutionScope, workflow::decode_command};
@@ -810,6 +811,42 @@ async fn execute_provider(
     .await
 }
 
+async fn provider_context(
+    http: &reqwest::Client,
+    command_bytes: &[u8],
+    runtime: &ProviderRuntime,
+    input_bound: u64,
+) -> RuntimeResult<Option<Vec<ayni_orchestrator_events::v1::ConversationContextRecord>>> {
+    let mut records = Vec::new();
+    let mut after = 0;
+    loop {
+        let page = authority(
+            http,
+            json!({"command_bytes":command_bytes,"action":"context","after_ordinal":after}),
+            runtime,
+        )
+        .await?;
+        if records.len() + page.records.len() > 10000 {
+            return Ok(None);
+        }
+        records.extend(page.records);
+        let bytes = records.iter().try_fold(0_usize, |sum, record| {
+            sum.checked_add(record.content.len() + 128)
+        });
+        if bytes.is_none_or(|bytes| u64::try_from(bytes).unwrap_or(u64::MAX) > input_bound) {
+            return Ok(None);
+        }
+        if page.next_after_ordinal == 0 {
+            break;
+        }
+        if page.next_after_ordinal <= after {
+            return Err(io::Error::other("context cursor invalid").into());
+        }
+        after = page.next_after_ordinal;
+    }
+    Ok(Some(records))
+}
+
 async fn execute_provider_with_runtime(
     http: &reqwest::Client,
     worker_url: &str,
@@ -823,37 +860,13 @@ async fn execute_provider_with_runtime(
     let (identity, _, command) = decode_command(command_bytes)?;
     let command_digest = digest(command_bytes);
     let failure = |reason: &str| failed_execution(&identity.id, &command_digest, reason);
-    let mut records = Vec::new();
-    let mut after = 0;
-    loop {
-        let page = authority(
-            http,
-            json!({"command_bytes":command_bytes,"action":"context","after_ordinal":after}),
-            runtime,
-        )
-        .await?;
-        if records.len() + page.records.len() > 10000 {
-            return Ok(failure("provider_input_limit"));
-        }
-        records.extend(page.records);
-        let bytes = records.iter().try_fold(0_usize, |sum, record| {
-            sum.checked_add(record.content.len() + 128)
-        });
-        let input_bound = command
-            .frozen_configuration
-            .as_ref()
-            .map_or(0, |config| config.max_input_tokens);
-        if bytes.is_none_or(|bytes| u64::try_from(bytes).unwrap_or(u64::MAX) > input_bound) {
-            return Ok(failure("provider_input_limit"));
-        }
-        if page.next_after_ordinal == 0 {
-            break;
-        }
-        if page.next_after_ordinal <= after {
-            return Err(io::Error::other("context cursor invalid").into());
-        }
-        after = page.next_after_ordinal;
-    }
+    let input_bound = command
+        .frozen_configuration
+        .as_ref()
+        .map_or(0, |config| config.max_input_tokens);
+    let Some(records) = provider_context(http, command_bytes, runtime, input_bound).await? else {
+        return Ok(failure("provider_input_limit"));
+    };
     let prepared = http
         .post(format!("{worker_url}/v1/provider-prepare"))
         .bearer_auth(token)
@@ -881,6 +894,7 @@ async fn execute_provider_with_runtime(
     let disabled_without_call = disabled && permit.state == "cancelled";
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(150))
+        .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .build()?;
     let send = client
@@ -897,8 +911,19 @@ async fn execute_provider_with_runtime(
     let mut interval = tokio::time::interval(Duration::from_millis(250));
     let mut stopped = false;
     let mut progress_sequence = 0;
+    let relay = research::forward(
+        &client,
+        runtime,
+        worker_url,
+        token,
+        command_bytes,
+        &identity.id,
+        &command_digest,
+    );
+    tokio::pin!(relay);
     loop {
         tokio::select! {
+            ()=&mut relay, if !stopped && command.repository.is_some() && permit.allowed => unreachable!("research forwarding runs for the lifetime of the send"),
             response=&mut send=>{let _ = live_progress::forward(http, worker_url, token, command_bytes, runtime, progress_sequence).await; let response:ExecutionResult=bounded_json(response?.error_for_status()?,256*1024).await?;if disabled_without_call {return Ok(failure("provider_credentials_unavailable"));} return validate_result(response,&identity.id,&command_digest);}
             _=interval.tick(),if !stopped=>{
                 if let Ok(sequence) = live_progress::forward(http, worker_url, token, command_bytes, runtime, progress_sequence).await { progress_sequence = sequence; }

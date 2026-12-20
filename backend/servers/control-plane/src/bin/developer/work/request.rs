@@ -1,5 +1,5 @@
 //! Scoped requests produce operator-authored drafts. A free-form request
-//! sends an approved planning turn without granting repository access.
+//! starts a separately approved turn scoped to a frozen source snapshot.
 use super::super::{observe, repo};
 use super::{Cli, Error, Result, Value, configuration, json, task, task_request, v1};
 use ayni_orchestrator_events::{
@@ -12,7 +12,7 @@ pub(super) async fn submit(c: &mut Cli) -> Result<Value> {
     if let Some(req) = c.pending("CreatePlan")? {
         return create(c, req).await;
     }
-    if c.args.cmd == "request"
+    if matches!(c.args.cmd.as_str(), "request" | "continue")
         && let Some(req) = c.pending("SendMessage")?
     {
         return send(c, req).await;
@@ -25,15 +25,15 @@ pub(super) async fn submit(c: &mut Cli) -> Result<Value> {
         ));
     }
     let files = c.args.all("file");
-    if c.args.flag("approve") && (c.args.cmd == "continue" || !files.is_empty()) {
+    if c.args.flag("approve") && !files.is_empty() {
         return Err(Error::usage(
             "Scoped requests only create drafts. Review with plan review, then use plan approve.",
         ));
     }
-    let target = if c.args.cmd == "continue" {
-        follow_up(c).await?
-    } else if files.is_empty() {
+    let target = if files.is_empty() {
         return discuss(c, objective).await;
+    } else if c.args.cmd == "continue" {
+        follow_up(c).await?
     } else {
         resolve(c).await?
     };
@@ -101,15 +101,8 @@ async fn discuss(c: &mut Cli, objective: &str) -> Result<Value> {
             "Task criteria and limits require at least one --file.",
         ));
     }
-    let content = if c.args.get("repo").is_some() || c.args.get("base").is_some() {
-        let target = resolve(c).await?;
-        format!(
-            "{objective}\n\nRequested repository: {}\nRequested branch: {}\nThese are operator declarations. Source has not been inspected.",
-            target.repository, target.source_ref
-        )
-    } else {
-        objective.to_owned()
-    };
+    let (repository_id, branch, publication_id) = planning_scope(c).await?;
+    let content = objective.to_owned();
     if content.len() > 16_384
         || content
             .chars()
@@ -125,14 +118,15 @@ async fn discuss(c: &mut Cli, objective: &str) -> Result<Value> {
         "project_id": c.state.project,
         "conversation_id": c.state.conversation,
         "message": content,
+        "repository_id":repository_id,"branch":branch,"publication_id":publication_id,
         "provider": configuration.provider,
         "model": configuration.model,
         "configuration_revision_id": configuration.revision_id,
         "max_total_tokens": configuration.max_total_tokens,
-        "effect": "Send a planning message. Model usage may incur charges. Planning cannot inspect repository files. Use --file to create a scoped draft directly."
+        "effect": "Authorize planning and bounded repository reads. Selected source may be sent to the configured model and incur charges. This does not start execution."
     });
-    if !c.approve("request", &preview)? {
-        return c.preview("request", &preview);
+    if !c.approve(&c.args.cmd, &preview)? {
+        return c.preview(&c.args.cmd, &preview);
     }
     conversation(c, title(objective)).await?;
     let req = v1::SendMessageRequest {
@@ -140,9 +134,32 @@ async fn discuss(c: &mut Cli, objective: &str) -> Result<Value> {
         project_id: c.state.project.clone(),
         conversation_id: c.state.conversation.clone(),
         idempotency_key: Cli::key(),
+        repository_id,
+        branch,
+        publication_id,
         content,
     };
     send(c, req).await
+}
+
+async fn planning_scope(c: &mut Cli) -> Result<(String, String, String)> {
+    if c.args.cmd == "continue" {
+        let target = follow_up(c).await?;
+        let publication = target
+            .source_ref
+            .strip_prefix("refs/heads/task/")
+            .ok_or_else(|| Error::invalid("Expected the retained task branch."))?;
+        return Ok((String::new(), String::new(), publication.into()));
+    }
+    if c.args.flag("repo") || c.args.flag("base") || !c.state.repository.is_empty() {
+        let target = resolve(c).await?;
+        let branch = target
+            .source_ref
+            .trim_start_matches("refs/heads/")
+            .to_owned();
+        return Ok((c.state.repository.clone(), branch, String::new()));
+    }
+    Ok(Default::default())
 }
 
 async fn send(c: &mut Cli, req: v1::SendMessageRequest) -> Result<Value> {
@@ -155,6 +172,9 @@ async fn send(c: &mut Cli, req: v1::SendMessageRequest) -> Result<Value> {
         .receipt
         .ok_or_else(|| Error::invalid("Missing planning receipt."))?;
     c.state.select_plan(String::new());
+    c.state
+        .receipts
+        .insert("planningTurn".into(), receipt.turn_id.clone());
     c.finish("SendMessage")?;
     Ok(json!({"receipt": receipt, "next": "Use watch to follow the planning turn."}))
 }

@@ -139,6 +139,17 @@ impl WorkflowStore {
                 }
                 response.authorized=tx.execute("UPDATE workflow_task_runs SET provider_state='sending',request_digest=$2 WHERE attempt_id=$1 AND provider_state='not_started' AND deadline_at>clock_timestamp()",&[&attempt,&request_digest]).await?==1;
             }
+            WorkerRequest::ProbeReport { results } => {
+                if run.command.engineering.is_none()
+                    || run.quality.is_none()
+                    || run.state != "reporting"
+                {
+                    return Err(StoreError::TaskExecutionConflict);
+                }
+                within_deadline(&tx, attempt).await?;
+                crate::store::engineering::report(&tx, attempt, results).await?;
+                response.authorized = true;
+            }
             WorkerRequest::QualityReport { outcome } => {
                 retain_quality_report(&tx, &run, attempt, outcome).await?;
                 let mut diagnostic =
@@ -426,5 +437,9 @@ async fn stopped(
         "task_execution_stopped",
     )
     .await?;
-    Ok(Some(by_id(tx, attempt_id).await?))
+    let done = by_id(tx, attempt_id).await?;
+    if state == "completed" && done.command.engineering.is_some() {
+        Box::pin(crate::store::engineering::repair_after_cleanup(tx, &done)).await?;
+    }
+    Ok(Some(done))
 }

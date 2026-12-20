@@ -233,6 +233,11 @@ fn build_preparation(
         config.max_total_tokens,
     )
     .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    let prepared = if let Some(selected) = command.repository.as_ref() {
+        super::research::prepare(config, selected, &prepared)?
+    } else {
+        prepared
+    };
     let (prepared, mcp_tools) = mcp::prepare(state, config, &identity.id, prepared)?;
     let request_digest = digest(&prepared.bytes);
     let evidence = ProviderCallEvidence {

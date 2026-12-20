@@ -3,7 +3,7 @@ use thiserror::Error;
 use tokio_postgres::{Client, Row, Transaction};
 
 pub const MIGRATION_LOCK_ID: i64 = 4_702_199_126_064_921;
-pub const CURRENT_SCHEMA_VERSION: i64 = 20;
+pub const CURRENT_SCHEMA_VERSION: i64 = 22;
 
 // Ordered, immutable layer migrations. Each table is defined in its owning layer.
 const MIGRATIONS: &[(i64, &str, &str)] = &[
@@ -102,6 +102,16 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         20,
         "Project repository membership",
         include_str!("../migrations/020_project_repository_membership.sql"),
+    ),
+    (
+        21,
+        "Immutable repository research snapshots and citations",
+        include_str!("../migrations/021_repository_research.sql"),
+    ),
+    (
+        22,
+        "Reviewed task evidence",
+        include_str!("../migrations/022_reviewed_task_evidence.sql"),
     ),
 ];
 
@@ -329,12 +339,12 @@ async fn apply_runtime_privileges(
                workflow_workspaces, workflow_projects, workflow_conversations, \
                workflow_command_receipts, workflow_messages, workflow_turns, \
                workflow_activities, workflow_updates, workflow_execution_timeline, workflow_execution_progress, workflow_dispatch_intents, \
-               workflow_outbox, workflow_history_snapshots, workflow_report_receipts, workflow_transport_quarantine, workflow_watch_watermarks, workflow_pending_reports, workflow_transport_rejections, workflow_broker_capacity, workflow_agent_configurations, workflow_turn_inputs, workflow_sessions, workflow_turn_sessions, workflow_session_receipts, workflow_context_manifests, workflow_context_manifest_messages, workflow_provider_calls, workflow_cancellation_receipts, workflow_provider_uncertainty_receipts, workflow_plans, workflow_plan_versions, workflow_plan_receipts, workflow_plan_proposals, workflow_plan_approvals, workflow_tasks, workflow_task_preparations, workflow_task_attempts, workflow_task_runs, workflow_task_run_receipts, workflow_task_quality, workflow_task_publications, workflow_task_publication_receipts, workflow_task_publication_reports, workflow_task_feedback, workflow_task_recovery, workflow_task_recovery_confirmations, workflow_task_recovery_confirmation_receipts, workflow_assessment_authorizations, workflow_outcome_assessments, workflow_assessment_scans FROM {role};\
+               workflow_outbox, workflow_history_snapshots, workflow_report_receipts, workflow_transport_quarantine, workflow_watch_watermarks, workflow_pending_reports, workflow_transport_rejections, workflow_broker_capacity, workflow_agent_configurations, workflow_turn_inputs, workflow_sessions, workflow_turn_sessions, workflow_session_receipts, workflow_context_manifests, workflow_context_manifest_messages, workflow_provider_calls, workflow_cancellation_receipts, workflow_provider_uncertainty_receipts, workflow_plans, workflow_plan_versions, workflow_plan_receipts, workflow_plan_proposals, workflow_plan_approvals, workflow_tasks, workflow_task_preparations, workflow_task_attempts, workflow_task_runs, workflow_task_run_receipts, workflow_task_quality, workflow_candidate_reports, workflow_candidate_decisions, workflow_task_publications, workflow_task_publication_receipts, workflow_task_publication_reports, workflow_task_feedback, workflow_task_recovery, workflow_task_recovery_confirmations, workflow_task_recovery_confirmation_receipts, workflow_assessment_authorizations, workflow_outcome_assessments, workflow_assessment_scans FROM {role};\
              GRANT SELECT, INSERT ON TABLE \
                workflow_workspaces, workflow_projects, workflow_conversations, \
                workflow_command_receipts, workflow_messages, workflow_turns, \
                workflow_activities, workflow_updates, workflow_execution_timeline, workflow_execution_progress, workflow_dispatch_intents, \
-               workflow_outbox, workflow_history_snapshots, workflow_report_receipts, workflow_transport_quarantine, workflow_watch_watermarks, workflow_pending_reports, workflow_transport_rejections, workflow_broker_capacity, workflow_agent_configurations, workflow_turn_inputs, workflow_sessions, workflow_turn_sessions, workflow_session_receipts, workflow_context_manifests, workflow_context_manifest_messages, workflow_provider_calls, workflow_cancellation_receipts, workflow_provider_uncertainty_receipts, workflow_plans, workflow_plan_versions, workflow_plan_receipts, workflow_plan_proposals, workflow_plan_approvals, workflow_tasks, workflow_task_preparations, workflow_task_attempts, workflow_task_runs, workflow_task_run_receipts, workflow_task_quality, workflow_task_publications, workflow_task_publication_receipts, workflow_task_publication_reports, workflow_task_feedback, workflow_task_recovery, workflow_task_recovery_confirmations, workflow_task_recovery_confirmation_receipts, workflow_assessment_authorizations, workflow_outcome_assessments, workflow_assessment_scans TO {role};\
+               workflow_outbox, workflow_history_snapshots, workflow_report_receipts, workflow_transport_quarantine, workflow_watch_watermarks, workflow_pending_reports, workflow_transport_rejections, workflow_broker_capacity, workflow_agent_configurations, workflow_turn_inputs, workflow_sessions, workflow_turn_sessions, workflow_session_receipts, workflow_context_manifests, workflow_context_manifest_messages, workflow_provider_calls, workflow_cancellation_receipts, workflow_provider_uncertainty_receipts, workflow_plans, workflow_plan_versions, workflow_plan_receipts, workflow_plan_proposals, workflow_plan_approvals, workflow_tasks, workflow_task_preparations, workflow_task_attempts, workflow_task_runs, workflow_task_run_receipts, workflow_task_quality, workflow_candidate_reports, workflow_candidate_decisions, workflow_task_publications, workflow_task_publication_receipts, workflow_task_publication_reports, workflow_task_feedback, workflow_task_recovery, workflow_task_recovery_confirmations, workflow_task_recovery_confirmation_receipts, workflow_assessment_authorizations, workflow_outcome_assessments, workflow_assessment_scans TO {role};\
              REVOKE ALL ON workflow_hierarchy_rename_receipts FROM PUBLIC, {role};\
              GRANT SELECT, INSERT ON workflow_hierarchy_rename_receipts TO {role};\
              REVOKE ALL ON workflow_log_sources, workflow_log_records, workflow_log_retention FROM {role};\
@@ -363,6 +373,8 @@ async fn apply_runtime_privileges(
              REVOKE ALL ON workflow_repository_inspections FROM PUBLIC, {role};\
              GRANT SELECT, INSERT ON workflow_repository_inspections TO {role};\
              GRANT UPDATE (state,safe_reason,result,updated_at_unix_ms) ON workflow_repository_inspections TO {role};\
+             REVOKE ALL ON workflow_research_snapshots,workflow_research_reads FROM PUBLIC, {role};\
+             GRANT SELECT, INSERT ON workflow_research_snapshots,workflow_research_reads TO {role};\
              REVOKE ALL ON workflow_workspace_repositories FROM PUBLIC, {role};\
              GRANT SELECT, INSERT, DELETE ON workflow_workspace_repositories TO {role};\
              REVOKE ALL ON workflow_repositories,workflow_repository_operations,workflow_project_repositories,workflow_repository_association_receipts FROM PUBLIC, {role};\
@@ -419,7 +431,7 @@ fn validate_role_name(runtime_role: &str) -> Result<(), MigrationError> {
 }
 
 const SCHEMA_MANIFEST_CHECKSUM: &str =
-    "sha256:5f381cc8afe9626a029261b6141d240b2a430c367271eb5ebaa567f6a24f5641";
+    "sha256:08c948399042a1b7d6e7e65a5d160d8e80558bb049da674e959a0ba051bfa972";
 
 async fn validate_schema(transaction: &Transaction<'_>) -> Result<(), MigrationError> {
     let manifest: String = transaction
@@ -527,7 +539,7 @@ async fn validate_runtime_privileges(client: &Client) -> Result<(), MigrationErr
                    ) \
                    FROM unnest(ARRAY[ \
                        'public.workflow_log_sources','public.workflow_log_records','public.workflow_log_retention','public.workflow_execution_diagnostics','public.workflow_project_configuration_revisions','public.workflow_project_configuration_heads','public.workflow_project_configuration_receipts','public.workflow_workspace_repositories','public.workflow_repository_runtime_runs','public.workflow_hierarchy_rename_receipts','public.workflow_repositories','public.workflow_repository_operations','public.workflow_repository_inspections','public.workflow_runtime_preparations','public.workflow_runtime_preparation_selections','public.workflow_runtime_preparation_attempts','public.workflow_runtime_preparation_receipts','public.workflow_runtime_signer_provisioning','public.workflow_runtime_signers','public.workflow_runtime_signer_revisions','public.workflow_runtime_signer_receipts','public.workflow_project_repositories','public.workflow_repository_association_receipts','public.workflow_connection_credentials', 'public.workflow_connections', 'public.workflow_connection_operations', 'public.workflow_workspaces', 'public.workflow_projects', \
-                       'public.workflow_conversations', 'public.workflow_command_receipts', \
+                       'public.workflow_research_snapshots','public.workflow_research_reads', 'public.workflow_conversations', 'public.workflow_command_receipts', \
                        'public.workflow_messages', 'public.workflow_turns', \
                        'public.workflow_activities', 'public.workflow_updates', 'public.workflow_execution_timeline', 'public.workflow_execution_progress', \
                        'public.workflow_dispatch_intents', 'public.workflow_outbox', \

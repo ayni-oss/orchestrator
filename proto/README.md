@@ -37,6 +37,30 @@ submit the returned request to `StartTaskPublication` and reuse that request and
 key after a lost response. `GetTaskAttempt` returns the retained publication
 result. [Task messages](ayni/orchestrator/v1/plans.proto)
 
+## Repository planning
+
+For an ordinary project conversation, leave the source fields on `SendMessage`
+empty. To research a repository, pass its workspace catalog `repository_id`
+and an optional short `branch` such as `main`. The catalog default applies
+when omitted. For a revision, pass only `publication_id` from the same
+conversation. The server derives the original PR branch and links the
+proposed plan to the earlier plan. The `task/` branch namespace is reserved
+for this flow.
+
+Admission resolves the branch once and freezes the commit for queued turns
+and retries. Reuse the same idempotency key and payload to recover a lost
+response. A workspace repository grant and ready GitHub source connection
+allow [bounded reads](../docs/technical/architecture/conversation-execution.md#bounded-tool-authority)
+without a prepared runtime. This can send source excerpts to the configured
+model and uses the project’s provider allowance.
+
+Inspect `ListProviderCalls.repository_citations` for the turn. Match each
+invocation to the tool name, repository, commit, path, inclusive line range
+and result digest. Zero line numbers indicate a listing or a search without
+a matching line. Model-authored references remain separate. Use `CreatePlan`
+for an operator-authored fallback. Review and approve the draft, coding run
+and any publication independently.
+
 ## Recovering a project from a generated client
 
 1. Call `GetProjectExecutionSnapshot` with workspace and project IDs. Follow

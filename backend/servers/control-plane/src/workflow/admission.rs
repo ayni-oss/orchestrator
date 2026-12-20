@@ -35,6 +35,13 @@ pub(super) async fn send(
     let started = std::time::Instant::now();
     let admitted = async {
         let diagnostic = current_context().or_else(|| incoming.clone());
+        let traceparent = diagnostic.as_ref().map(|ctx| ctx.traceparent.as_str());
+        if !request.repository_id.is_empty()
+            || !request.branch.is_empty()
+            || !request.publication_id.is_empty()
+        {
+            return super::research::send(store, &request, traceparent, &context).await;
+        }
         store
             .send_message_traced(
                 &request.idempotency_key,
@@ -42,11 +49,10 @@ pub(super) async fn send(
                 &request.project_id,
                 &request.conversation_id,
                 &request.content,
-                diagnostic
-                    .as_ref()
-                    .map(|context| context.traceparent.as_str()),
+                traceparent,
             )
             .await
+            .map_err(|e| context.store(&e))
     }
     .instrument(span.clone())
     .await;
@@ -60,7 +66,7 @@ pub(super) async fn send(
         "workflow_message_admission_failures_total"
     });
     finish(&span, admitted.is_ok());
-    let accepted = admitted.map_err(|error| context.store(&error))?;
+    let accepted = admitted?;
     span.record("turn_id", accepted.turn_id.as_str());
     span.record("event_id", accepted.command_id.as_str());
     let handoff = std::time::Instant::now();

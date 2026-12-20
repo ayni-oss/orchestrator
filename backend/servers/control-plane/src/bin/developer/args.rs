@@ -71,6 +71,9 @@ impl Args {
             "project list" | "plan review" | "recovery list" | "resume" | "pending" | "help" => {
                 ("", 0)
             }
+            "plan checks" => ("grant output", 0),
+            "steps" => ("after limit", 0),
+            "decide" => ("candidate criterion verdict reason approve", 0),
             "status" => ("page-token", 0),
             "project use" => ("", 1),
             "repo status" => ("repo", 1),
@@ -96,6 +99,11 @@ impl Args {
                 )));
             }
         };
+        if self.cmd == "decide" && self.all("criterion").len() != 1 {
+            return Err(Error::usage(
+                "Provide exactly one --criterion for this judgment.",
+            ));
+        }
         if self.pos.len() > limit
             || (self.cmd.starts_with("repo ") && self.flag("repo") && !self.pos.is_empty())
         {

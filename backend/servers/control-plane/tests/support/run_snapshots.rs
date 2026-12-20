@@ -82,7 +82,7 @@ pub(super) async fn completed(
     let task = &run.tasks[0];
     assert_eq!(task.execution(), Stage::Succeeded);
     assert_eq!(task.quality(), Stage::Succeeded);
-    assert_eq!(task.acceptance(), Stage::Unobserved);
+    assert_eq!(task.acceptance(), Stage::Succeeded);
     assert_eq!(task.cleanup(), Stage::Succeeded);
     assert_eq!(task.publication(), Stage::Waiting);
     assert_eq!(task.actions, [Action::ReviewPublication as i32]);

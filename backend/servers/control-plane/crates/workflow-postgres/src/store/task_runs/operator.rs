@@ -257,6 +257,11 @@ async fn build_command(
             .ok_or(StoreError::InvalidInput("provider_connection"))?
     };
     let preparation: TaskExecutionPreparation = decode(row.get("preparation"))?;
+    if !preparation.reviewed_goal_digest.is_empty()
+        && preparation.reviewed_goal_digest != digest(row.get::<_, &str>("goal").as_bytes())
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
     // Validate the immutable revision target before locking repository membership.
     let revision_target = crate::store::publications::revision_target(
         tx,
@@ -265,8 +270,17 @@ async fn build_command(
         &inputs.source_ref,
     )
     .await?;
-    let runtime_preparation_id = runtime_binding(tx, scope, &inputs, &preparation, runtime).await?;
+    let runtime_preparation_id = runtime_binding(
+        tx,
+        scope,
+        row.get("plan_id"),
+        &inputs,
+        &preparation,
+        runtime,
+    )
+    .await?;
     Ok(TaskCommand {
+        engineering: spec.engineering,
         revision_target,
         runtime_preparation_id,
         provider_credential_revision,
@@ -307,6 +321,7 @@ async fn build_command(
 async fn runtime_binding(
     tx: &Transaction<'_>,
     scope: PlanScope<'_>,
+    plan: &str,
     inputs: &ExecutionInputs,
     preparation: &TaskExecutionPreparation,
     reviewed: Option<&ReviewedRuntime>,
@@ -323,6 +338,15 @@ async fn runtime_binding(
     )
     .await?;
     if reviewed.is_some() && selected.as_ref() != reviewed {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    // Even the trusted helper must resolve to the original catalog entry.
+    // The same URL can point at a different installation after re-onboarding.
+    if let Some(origin) = crate::store::research::plan_snapshot(tx, scope, plan).await?
+        && selected
+            .as_ref()
+            .is_none_or(|runtime| runtime.repository_id != origin.repository_id)
+    {
         return Err(StoreError::TaskExecutionConflict);
     }
     Ok(selected

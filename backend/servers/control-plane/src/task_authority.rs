@@ -108,6 +108,7 @@ async fn worker(
 ) -> Result<Json<WorkerResponse>, StatusCode> {
     let uid = worker_uid(&s, &attempt, generation, &headers)?;
     let stage = match &request {
+        WorkerRequest::ProbeReport { .. } => "task.behavior.accept",
         WorkerRequest::QualityReport { .. } => "task.quality.accept",
         WorkerRequest::Report { .. } => "task.coding.accept",
         WorkerRequest::Sending { .. } => "task.provider.admit",

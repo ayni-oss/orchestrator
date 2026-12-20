@@ -470,7 +470,30 @@ export interface PlanTaskSpecification {
    * Binds the initial attempt. If absent, ReviewTaskRun uses 1200 seconds
    * and 10240 tokens. Direct preparation still requires explicit limits.
    */
-  allowance?: TaskExecutionAllowance | undefined;
+  allowance?:
+    | TaskExecutionAllowance
+    | undefined;
+  /** Optional reviewed Rust work. Checks in order, then judgment IDs, map to acceptance criteria. */
+  engineering?: EngineeringGrant | undefined;
+  judgmentIds: string[];
+}
+
+export interface BehaviorProbe {
+  id: string;
+  bin: string;
+  args: string[];
+  expectedStdout: string;
+  expectSuccess: boolean;
+}
+
+export interface EngineeringGrant {
+  read: string[];
+  edit: string[];
+  create: string[];
+  delete: string[];
+  commands: string[];
+  checks: BehaviorProbe[];
+  maxRounds: number;
 }
 
 export interface PlanContent {
@@ -673,7 +696,15 @@ export interface PlanTaskValidation {
   /** An empty list still requires live source and lock checks at run review. */
   reviewBlockers: TaskReviewBlocker[];
   /** Effective time and token limits for the initial reviewed run. */
-  allowance?: TaskExecutionAllowance | undefined;
+  allowance?:
+    | TaskExecutionAllowance
+    | undefined;
+  /** Echo the exact permissions, commands, criteria, judgments and round cap of this version. */
+  reviewedTask?:
+    | PlanTaskSpecification
+    | undefined;
+  /** This workflow cannot change manifests or the reviewed lock. */
+  environmentPolicy: string;
 }
 
 export interface ValidatePlanVersionResponse {
@@ -811,6 +842,22 @@ export interface ReviewTaskRunResponse {
   repositoryId: string;
   preparationId: string;
   inputs?: TaskExecutionInputs | undefined;
+  preflight?: TaskPreflight | undefined;
+}
+
+export interface TaskPreflight {
+  configurationRevisionId: string;
+  model: string;
+  sourceBytes: string;
+  reservedInputTokens: string;
+  reservedOutputTokens: string;
+  maxInputTokens: string;
+  maxOutputTokens: string;
+  cumulativeTokens: string;
+  maxRounds: number;
+  planContentDigest: string;
+  goalDigest: string;
+  blockers: string[];
 }
 
 export interface StartReviewedTaskRequest {
@@ -1274,6 +1321,70 @@ export interface GetProjectExecutionSnapshotResponse {
   nextPageToken: string;
 }
 
+export interface GetCandidateEvidenceRequest {
+  attempt?: GetTaskAttemptRequest | undefined;
+}
+
+export interface IndependentCheckResult {
+  id: string;
+  state: string;
+  exitCode?: number | undefined;
+  stdoutDigest: string;
+}
+
+export interface CandidateDecision {
+  id: string;
+  approved: boolean;
+  reason: string;
+}
+
+export interface GetCandidateEvidenceResponse {
+  candidateDigest: string;
+  qualityDigest: string;
+  checks: IndependentCheckResult[];
+  decisions: CandidateDecision[];
+  pendingJudgments: string[];
+  accepted: boolean;
+  acceptanceDigest: string;
+}
+
+export interface RecordCandidateDecisionRequest {
+  attempt?: GetTaskAttemptRequest | undefined;
+  candidateDigest: string;
+  decision?: CandidateDecision | undefined;
+  idempotencyKey: string;
+}
+
+export interface RecordCandidateDecisionResponse {
+  candidateDigest: string;
+  decision?: CandidateDecision | undefined;
+}
+
+export interface ListTaskStepsRequest {
+  attempt?: GetTaskAttemptRequest | undefined;
+  afterSequence: number;
+  limit: number;
+}
+
+export interface TaskStep {
+  sequence: number;
+  kind: string;
+  name: string;
+  state: string;
+  digest: string;
+  totalTokens?: string | undefined;
+  inputTokens?: string | undefined;
+  outputTokens?: string | undefined;
+  availableTokens?: number | undefined;
+  availableSeconds?: number | undefined;
+  parentAttemptId: string;
+}
+
+export interface ListTaskStepsResponse {
+  steps: TaskStep[];
+  nextAfterSequence: number;
+}
+
 function createBaseTaskExecutionAllowance(): TaskExecutionAllowance {
   return { maxSeconds: 0, maxTokens: 0 };
 }
@@ -1381,6 +1492,8 @@ function createBasePlanTaskSpecification(): PlanTaskSpecification {
     dependsOn: [],
     sourcePaths: [],
     allowance: undefined,
+    engineering: undefined,
+    judgmentIds: [],
   };
 }
 
@@ -1421,6 +1534,12 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
     }
     if (message.allowance !== undefined) {
       TaskExecutionAllowance.encode(message.allowance, writer.uint32(98).fork()).join();
+    }
+    if (message.engineering !== undefined) {
+      EngineeringGrant.encode(message.engineering, writer.uint32(106).fork()).join();
+    }
+    for (const v of message.judgmentIds) {
+      writer.uint32(114).string(v!);
     }
     return writer;
   },
@@ -1534,6 +1653,22 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
             message.allowance = TaskExecutionAllowance.decode(reader, reader.uint32());
             continue;
           }
+          case 13: {
+            if (tag !== 106) {
+              break;
+            }
+
+            message.engineering = EngineeringGrant.decode(reader, reader.uint32());
+            continue;
+          }
+          case 14: {
+            if (tag !== 114) {
+              break;
+            }
+
+            message.judgmentIds.push(reader.string());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1588,6 +1723,12 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
         ? object.source_paths.map((e: any) => globalThis.String(e))
         : [],
       allowance: isSet(object.allowance) ? TaskExecutionAllowance.fromJSON(object.allowance) : undefined,
+      engineering: isSet(object.engineering) ? EngineeringGrant.fromJSON(object.engineering) : undefined,
+      judgmentIds: globalThis.Array.isArray(object?.judgmentIds)
+        ? object.judgmentIds.map((e: any) => globalThis.String(e))
+        : globalThis.Array.isArray(object?.judgment_ids)
+        ? object.judgment_ids.map((e: any) => globalThis.String(e))
+        : [],
     };
   },
 
@@ -1629,6 +1770,12 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
     if (message.allowance !== undefined) {
       obj.allowance = TaskExecutionAllowance.toJSON(message.allowance);
     }
+    if (message.engineering !== undefined) {
+      obj.engineering = EngineeringGrant.toJSON(message.engineering);
+    }
+    if (message.judgmentIds?.length) {
+      obj.judgmentIds = message.judgmentIds;
+    }
     return obj;
   },
 
@@ -1651,6 +1798,320 @@ export const PlanTaskSpecification: MessageFns<PlanTaskSpecification> = {
     message.allowance = (object.allowance !== undefined && object.allowance !== null)
       ? TaskExecutionAllowance.fromPartial(object.allowance)
       : undefined;
+    message.engineering = (object.engineering !== undefined && object.engineering !== null)
+      ? EngineeringGrant.fromPartial(object.engineering)
+      : undefined;
+    message.judgmentIds = object.judgmentIds?.map((e) => e) || [];
+    return message;
+  },
+};
+
+function createBaseBehaviorProbe(): BehaviorProbe {
+  return { id: "", bin: "", args: [], expectedStdout: "", expectSuccess: false };
+}
+
+export const BehaviorProbe: MessageFns<BehaviorProbe> = {
+  encode(message: BehaviorProbe, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.id !== "") {
+      writer.uint32(10).string(message.id);
+    }
+    if (message.bin !== "") {
+      writer.uint32(18).string(message.bin);
+    }
+    for (const v of message.args) {
+      writer.uint32(26).string(v!);
+    }
+    if (message.expectedStdout !== "") {
+      writer.uint32(34).string(message.expectedStdout);
+    }
+    if (message.expectSuccess !== false) {
+      writer.uint32(40).bool(message.expectSuccess);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BehaviorProbe {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseBehaviorProbe();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.id = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.bin = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.args.push(reader.string());
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.expectedStdout = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.expectSuccess = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): BehaviorProbe {
+    return {
+      id: isSet(object.id) ? globalThis.String(object.id) : "",
+      bin: isSet(object.bin) ? globalThis.String(object.bin) : "",
+      args: globalThis.Array.isArray(object?.args) ? object.args.map((e: any) => globalThis.String(e)) : [],
+      expectedStdout: isSet(object.expectedStdout)
+        ? globalThis.String(object.expectedStdout)
+        : isSet(object.expected_stdout)
+        ? globalThis.String(object.expected_stdout)
+        : "",
+      expectSuccess: isSet(object.expectSuccess)
+        ? globalThis.Boolean(object.expectSuccess)
+        : isSet(object.expect_success)
+        ? globalThis.Boolean(object.expect_success)
+        : false,
+    };
+  },
+
+  toJSON(message: BehaviorProbe): unknown {
+    const obj: any = {};
+    if (message.id !== "") {
+      obj.id = message.id;
+    }
+    if (message.bin !== "") {
+      obj.bin = message.bin;
+    }
+    if (message.args?.length) {
+      obj.args = message.args;
+    }
+    if (message.expectedStdout !== "") {
+      obj.expectedStdout = message.expectedStdout;
+    }
+    if (message.expectSuccess !== false) {
+      obj.expectSuccess = message.expectSuccess;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<BehaviorProbe>): BehaviorProbe {
+    return BehaviorProbe.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<BehaviorProbe>): BehaviorProbe {
+    const message = createBaseBehaviorProbe();
+    message.id = object.id ?? "";
+    message.bin = object.bin ?? "";
+    message.args = object.args?.map((e) => e) || [];
+    message.expectedStdout = object.expectedStdout ?? "";
+    message.expectSuccess = object.expectSuccess ?? false;
+    return message;
+  },
+};
+
+function createBaseEngineeringGrant(): EngineeringGrant {
+  return { read: [], edit: [], create: [], delete: [], commands: [], checks: [], maxRounds: 0 };
+}
+
+export const EngineeringGrant: MessageFns<EngineeringGrant> = {
+  encode(message: EngineeringGrant, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.read) {
+      writer.uint32(10).string(v!);
+    }
+    for (const v of message.edit) {
+      writer.uint32(18).string(v!);
+    }
+    for (const v of message.create) {
+      writer.uint32(26).string(v!);
+    }
+    for (const v of message.delete) {
+      writer.uint32(34).string(v!);
+    }
+    for (const v of message.commands) {
+      writer.uint32(42).string(v!);
+    }
+    for (const v of message.checks) {
+      BehaviorProbe.encode(v!, writer.uint32(50).fork()).join();
+    }
+    if (message.maxRounds !== 0) {
+      writer.uint32(56).uint32(message.maxRounds);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): EngineeringGrant {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseEngineeringGrant();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.read.push(reader.string());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.edit.push(reader.string());
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.create.push(reader.string());
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.delete.push(reader.string());
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.commands.push(reader.string());
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.checks.push(BehaviorProbe.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.maxRounds = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): EngineeringGrant {
+    return {
+      read: globalThis.Array.isArray(object?.read) ? object.read.map((e: any) => globalThis.String(e)) : [],
+      edit: globalThis.Array.isArray(object?.edit) ? object.edit.map((e: any) => globalThis.String(e)) : [],
+      create: globalThis.Array.isArray(object?.create) ? object.create.map((e: any) => globalThis.String(e)) : [],
+      delete: globalThis.Array.isArray(object?.delete) ? object.delete.map((e: any) => globalThis.String(e)) : [],
+      commands: globalThis.Array.isArray(object?.commands) ? object.commands.map((e: any) => globalThis.String(e)) : [],
+      checks: globalThis.Array.isArray(object?.checks) ? object.checks.map((e: any) => BehaviorProbe.fromJSON(e)) : [],
+      maxRounds: isSet(object.maxRounds)
+        ? globalThis.Number(object.maxRounds)
+        : isSet(object.max_rounds)
+        ? globalThis.Number(object.max_rounds)
+        : 0,
+    };
+  },
+
+  toJSON(message: EngineeringGrant): unknown {
+    const obj: any = {};
+    if (message.read?.length) {
+      obj.read = message.read;
+    }
+    if (message.edit?.length) {
+      obj.edit = message.edit;
+    }
+    if (message.create?.length) {
+      obj.create = message.create;
+    }
+    if (message.delete?.length) {
+      obj.delete = message.delete;
+    }
+    if (message.commands?.length) {
+      obj.commands = message.commands;
+    }
+    if (message.checks?.length) {
+      obj.checks = message.checks.map((e) => BehaviorProbe.toJSON(e));
+    }
+    if (message.maxRounds !== 0) {
+      obj.maxRounds = Math.round(message.maxRounds);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<EngineeringGrant>): EngineeringGrant {
+    return EngineeringGrant.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<EngineeringGrant>): EngineeringGrant {
+    const message = createBaseEngineeringGrant();
+    message.read = object.read?.map((e) => e) || [];
+    message.edit = object.edit?.map((e) => e) || [];
+    message.create = object.create?.map((e) => e) || [];
+    message.delete = object.delete?.map((e) => e) || [];
+    message.commands = object.commands?.map((e) => e) || [];
+    message.checks = object.checks?.map((e) => BehaviorProbe.fromPartial(e)) || [];
+    message.maxRounds = object.maxRounds ?? 0;
     return message;
   },
 };
@@ -5024,7 +5485,14 @@ export const ValidatePlanVersionRequest: MessageFns<ValidatePlanVersionRequest> 
 };
 
 function createBasePlanTaskValidation(): PlanTaskValidation {
-  return { taskKey: "", missingAcceptanceCriteria: false, reviewBlockers: [], allowance: undefined };
+  return {
+    taskKey: "",
+    missingAcceptanceCriteria: false,
+    reviewBlockers: [],
+    allowance: undefined,
+    reviewedTask: undefined,
+    environmentPolicy: "",
+  };
 }
 
 export const PlanTaskValidation: MessageFns<PlanTaskValidation> = {
@@ -5042,6 +5510,12 @@ export const PlanTaskValidation: MessageFns<PlanTaskValidation> = {
     writer.join();
     if (message.allowance !== undefined) {
       TaskExecutionAllowance.encode(message.allowance, writer.uint32(34).fork()).join();
+    }
+    if (message.reviewedTask !== undefined) {
+      PlanTaskSpecification.encode(message.reviewedTask, writer.uint32(42).fork()).join();
+    }
+    if (message.environmentPolicy !== "") {
+      writer.uint32(50).string(message.environmentPolicy);
     }
     return writer;
   },
@@ -5101,6 +5575,22 @@ export const PlanTaskValidation: MessageFns<PlanTaskValidation> = {
             message.allowance = TaskExecutionAllowance.decode(reader, reader.uint32());
             continue;
           }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.reviewedTask = PlanTaskSpecification.decode(reader, reader.uint32());
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.environmentPolicy = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -5131,6 +5621,16 @@ export const PlanTaskValidation: MessageFns<PlanTaskValidation> = {
         ? object.review_blockers.map((e: any) => taskReviewBlockerFromJSON(e))
         : [],
       allowance: isSet(object.allowance) ? TaskExecutionAllowance.fromJSON(object.allowance) : undefined,
+      reviewedTask: isSet(object.reviewedTask)
+        ? PlanTaskSpecification.fromJSON(object.reviewedTask)
+        : isSet(object.reviewed_task)
+        ? PlanTaskSpecification.fromJSON(object.reviewed_task)
+        : undefined,
+      environmentPolicy: isSet(object.environmentPolicy)
+        ? globalThis.String(object.environmentPolicy)
+        : isSet(object.environment_policy)
+        ? globalThis.String(object.environment_policy)
+        : "",
     };
   },
 
@@ -5148,6 +5648,12 @@ export const PlanTaskValidation: MessageFns<PlanTaskValidation> = {
     if (message.allowance !== undefined) {
       obj.allowance = TaskExecutionAllowance.toJSON(message.allowance);
     }
+    if (message.reviewedTask !== undefined) {
+      obj.reviewedTask = PlanTaskSpecification.toJSON(message.reviewedTask);
+    }
+    if (message.environmentPolicy !== "") {
+      obj.environmentPolicy = message.environmentPolicy;
+    }
     return obj;
   },
 
@@ -5162,6 +5668,10 @@ export const PlanTaskValidation: MessageFns<PlanTaskValidation> = {
     message.allowance = (object.allowance !== undefined && object.allowance !== null)
       ? TaskExecutionAllowance.fromPartial(object.allowance)
       : undefined;
+    message.reviewedTask = (object.reviewedTask !== undefined && object.reviewedTask !== null)
+      ? PlanTaskSpecification.fromPartial(object.reviewedTask)
+      : undefined;
+    message.environmentPolicy = object.environmentPolicy ?? "";
     return message;
   },
 };
@@ -7292,7 +7802,7 @@ export const StartReviewedTaskResponse: MessageFns<StartReviewedTaskResponse> = 
 };
 
 function createBaseReviewTaskRunResponse(): ReviewTaskRunResponse {
-  return { repositoryId: "", preparationId: "", inputs: undefined };
+  return { repositoryId: "", preparationId: "", inputs: undefined, preflight: undefined };
 }
 
 export const ReviewTaskRunResponse: MessageFns<ReviewTaskRunResponse> = {
@@ -7305,6 +7815,9 @@ export const ReviewTaskRunResponse: MessageFns<ReviewTaskRunResponse> = {
     }
     if (message.inputs !== undefined) {
       TaskExecutionInputs.encode(message.inputs, writer.uint32(26).fork()).join();
+    }
+    if (message.preflight !== undefined) {
+      TaskPreflight.encode(message.preflight, writer.uint32(34).fork()).join();
     }
     return writer;
   },
@@ -7346,6 +7859,14 @@ export const ReviewTaskRunResponse: MessageFns<ReviewTaskRunResponse> = {
             message.inputs = TaskExecutionInputs.decode(reader, reader.uint32());
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.preflight = TaskPreflight.decode(reader, reader.uint32());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -7371,6 +7892,7 @@ export const ReviewTaskRunResponse: MessageFns<ReviewTaskRunResponse> = {
         ? globalThis.String(object.preparation_id)
         : "",
       inputs: isSet(object.inputs) ? TaskExecutionInputs.fromJSON(object.inputs) : undefined,
+      preflight: isSet(object.preflight) ? TaskPreflight.fromJSON(object.preflight) : undefined,
     };
   },
 
@@ -7385,6 +7907,9 @@ export const ReviewTaskRunResponse: MessageFns<ReviewTaskRunResponse> = {
     if (message.inputs !== undefined) {
       obj.inputs = TaskExecutionInputs.toJSON(message.inputs);
     }
+    if (message.preflight !== undefined) {
+      obj.preflight = TaskPreflight.toJSON(message.preflight);
+    }
     return obj;
   },
 
@@ -7398,6 +7923,309 @@ export const ReviewTaskRunResponse: MessageFns<ReviewTaskRunResponse> = {
     message.inputs = (object.inputs !== undefined && object.inputs !== null)
       ? TaskExecutionInputs.fromPartial(object.inputs)
       : undefined;
+    message.preflight = (object.preflight !== undefined && object.preflight !== null)
+      ? TaskPreflight.fromPartial(object.preflight)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseTaskPreflight(): TaskPreflight {
+  return {
+    configurationRevisionId: "",
+    model: "",
+    sourceBytes: "0",
+    reservedInputTokens: "0",
+    reservedOutputTokens: "0",
+    maxInputTokens: "0",
+    maxOutputTokens: "0",
+    cumulativeTokens: "0",
+    maxRounds: 0,
+    planContentDigest: "",
+    goalDigest: "",
+    blockers: [],
+  };
+}
+
+export const TaskPreflight: MessageFns<TaskPreflight> = {
+  encode(message: TaskPreflight, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.configurationRevisionId !== "") {
+      writer.uint32(10).string(message.configurationRevisionId);
+    }
+    if (message.model !== "") {
+      writer.uint32(18).string(message.model);
+    }
+    if (message.sourceBytes !== "0") {
+      writer.uint32(24).uint64(message.sourceBytes);
+    }
+    if (message.reservedInputTokens !== "0") {
+      writer.uint32(32).uint64(message.reservedInputTokens);
+    }
+    if (message.reservedOutputTokens !== "0") {
+      writer.uint32(40).uint64(message.reservedOutputTokens);
+    }
+    if (message.maxInputTokens !== "0") {
+      writer.uint32(48).uint64(message.maxInputTokens);
+    }
+    if (message.maxOutputTokens !== "0") {
+      writer.uint32(56).uint64(message.maxOutputTokens);
+    }
+    if (message.cumulativeTokens !== "0") {
+      writer.uint32(64).uint64(message.cumulativeTokens);
+    }
+    if (message.maxRounds !== 0) {
+      writer.uint32(72).uint32(message.maxRounds);
+    }
+    if (message.planContentDigest !== "") {
+      writer.uint32(82).string(message.planContentDigest);
+    }
+    if (message.goalDigest !== "") {
+      writer.uint32(90).string(message.goalDigest);
+    }
+    for (const v of message.blockers) {
+      writer.uint32(98).string(v!);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): TaskPreflight {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseTaskPreflight();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.configurationRevisionId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.model = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.sourceBytes = reader.uint64().toString();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.reservedInputTokens = reader.uint64().toString();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.reservedOutputTokens = reader.uint64().toString();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.maxInputTokens = reader.uint64().toString();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.maxOutputTokens = reader.uint64().toString();
+            continue;
+          }
+          case 8: {
+            if (tag !== 64) {
+              break;
+            }
+
+            message.cumulativeTokens = reader.uint64().toString();
+            continue;
+          }
+          case 9: {
+            if (tag !== 72) {
+              break;
+            }
+
+            message.maxRounds = reader.uint32();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.planContentDigest = reader.string();
+            continue;
+          }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.goalDigest = reader.string();
+            continue;
+          }
+          case 12: {
+            if (tag !== 98) {
+              break;
+            }
+
+            message.blockers.push(reader.string());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): TaskPreflight {
+    return {
+      configurationRevisionId: isSet(object.configurationRevisionId)
+        ? globalThis.String(object.configurationRevisionId)
+        : isSet(object.configuration_revision_id)
+        ? globalThis.String(object.configuration_revision_id)
+        : "",
+      model: isSet(object.model) ? globalThis.String(object.model) : "",
+      sourceBytes: isSet(object.sourceBytes)
+        ? globalThis.String(object.sourceBytes)
+        : isSet(object.source_bytes)
+        ? globalThis.String(object.source_bytes)
+        : "0",
+      reservedInputTokens: isSet(object.reservedInputTokens)
+        ? globalThis.String(object.reservedInputTokens)
+        : isSet(object.reserved_input_tokens)
+        ? globalThis.String(object.reserved_input_tokens)
+        : "0",
+      reservedOutputTokens: isSet(object.reservedOutputTokens)
+        ? globalThis.String(object.reservedOutputTokens)
+        : isSet(object.reserved_output_tokens)
+        ? globalThis.String(object.reserved_output_tokens)
+        : "0",
+      maxInputTokens: isSet(object.maxInputTokens)
+        ? globalThis.String(object.maxInputTokens)
+        : isSet(object.max_input_tokens)
+        ? globalThis.String(object.max_input_tokens)
+        : "0",
+      maxOutputTokens: isSet(object.maxOutputTokens)
+        ? globalThis.String(object.maxOutputTokens)
+        : isSet(object.max_output_tokens)
+        ? globalThis.String(object.max_output_tokens)
+        : "0",
+      cumulativeTokens: isSet(object.cumulativeTokens)
+        ? globalThis.String(object.cumulativeTokens)
+        : isSet(object.cumulative_tokens)
+        ? globalThis.String(object.cumulative_tokens)
+        : "0",
+      maxRounds: isSet(object.maxRounds)
+        ? globalThis.Number(object.maxRounds)
+        : isSet(object.max_rounds)
+        ? globalThis.Number(object.max_rounds)
+        : 0,
+      planContentDigest: isSet(object.planContentDigest)
+        ? globalThis.String(object.planContentDigest)
+        : isSet(object.plan_content_digest)
+        ? globalThis.String(object.plan_content_digest)
+        : "",
+      goalDigest: isSet(object.goalDigest)
+        ? globalThis.String(object.goalDigest)
+        : isSet(object.goal_digest)
+        ? globalThis.String(object.goal_digest)
+        : "",
+      blockers: globalThis.Array.isArray(object?.blockers)
+        ? object.blockers.map((e: any) => globalThis.String(e))
+        : [],
+    };
+  },
+
+  toJSON(message: TaskPreflight): unknown {
+    const obj: any = {};
+    if (message.configurationRevisionId !== "") {
+      obj.configurationRevisionId = message.configurationRevisionId;
+    }
+    if (message.model !== "") {
+      obj.model = message.model;
+    }
+    if (message.sourceBytes !== "0") {
+      obj.sourceBytes = message.sourceBytes;
+    }
+    if (message.reservedInputTokens !== "0") {
+      obj.reservedInputTokens = message.reservedInputTokens;
+    }
+    if (message.reservedOutputTokens !== "0") {
+      obj.reservedOutputTokens = message.reservedOutputTokens;
+    }
+    if (message.maxInputTokens !== "0") {
+      obj.maxInputTokens = message.maxInputTokens;
+    }
+    if (message.maxOutputTokens !== "0") {
+      obj.maxOutputTokens = message.maxOutputTokens;
+    }
+    if (message.cumulativeTokens !== "0") {
+      obj.cumulativeTokens = message.cumulativeTokens;
+    }
+    if (message.maxRounds !== 0) {
+      obj.maxRounds = Math.round(message.maxRounds);
+    }
+    if (message.planContentDigest !== "") {
+      obj.planContentDigest = message.planContentDigest;
+    }
+    if (message.goalDigest !== "") {
+      obj.goalDigest = message.goalDigest;
+    }
+    if (message.blockers?.length) {
+      obj.blockers = message.blockers;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<TaskPreflight>): TaskPreflight {
+    return TaskPreflight.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<TaskPreflight>): TaskPreflight {
+    const message = createBaseTaskPreflight();
+    message.configurationRevisionId = object.configurationRevisionId ?? "";
+    message.model = object.model ?? "";
+    message.sourceBytes = object.sourceBytes ?? "0";
+    message.reservedInputTokens = object.reservedInputTokens ?? "0";
+    message.reservedOutputTokens = object.reservedOutputTokens ?? "0";
+    message.maxInputTokens = object.maxInputTokens ?? "0";
+    message.maxOutputTokens = object.maxOutputTokens ?? "0";
+    message.cumulativeTokens = object.cumulativeTokens ?? "0";
+    message.maxRounds = object.maxRounds ?? 0;
+    message.planContentDigest = object.planContentDigest ?? "";
+    message.goalDigest = object.goalDigest ?? "";
+    message.blockers = object.blockers?.map((e) => e) || [];
     return message;
   },
 };
@@ -15264,6 +16092,1175 @@ export const GetProjectExecutionSnapshotResponse: MessageFns<GetProjectExecution
     const message = createBaseGetProjectExecutionSnapshotResponse();
     message.runs = object.runs?.map((e) => PlanRunSnapshot.fromPartial(e)) || [];
     message.nextPageToken = object.nextPageToken ?? "";
+    return message;
+  },
+};
+
+function createBaseGetCandidateEvidenceRequest(): GetCandidateEvidenceRequest {
+  return { attempt: undefined };
+}
+
+export const GetCandidateEvidenceRequest: MessageFns<GetCandidateEvidenceRequest> = {
+  encode(message: GetCandidateEvidenceRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.attempt !== undefined) {
+      GetTaskAttemptRequest.encode(message.attempt, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetCandidateEvidenceRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetCandidateEvidenceRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.attempt = GetTaskAttemptRequest.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetCandidateEvidenceRequest {
+    return { attempt: isSet(object.attempt) ? GetTaskAttemptRequest.fromJSON(object.attempt) : undefined };
+  },
+
+  toJSON(message: GetCandidateEvidenceRequest): unknown {
+    const obj: any = {};
+    if (message.attempt !== undefined) {
+      obj.attempt = GetTaskAttemptRequest.toJSON(message.attempt);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<GetCandidateEvidenceRequest>): GetCandidateEvidenceRequest {
+    return GetCandidateEvidenceRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<GetCandidateEvidenceRequest>): GetCandidateEvidenceRequest {
+    const message = createBaseGetCandidateEvidenceRequest();
+    message.attempt = (object.attempt !== undefined && object.attempt !== null)
+      ? GetTaskAttemptRequest.fromPartial(object.attempt)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseIndependentCheckResult(): IndependentCheckResult {
+  return { id: "", state: "", exitCode: undefined, stdoutDigest: "" };
+}
+
+export const IndependentCheckResult: MessageFns<IndependentCheckResult> = {
+  encode(message: IndependentCheckResult, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.id !== "") {
+      writer.uint32(10).string(message.id);
+    }
+    if (message.state !== "") {
+      writer.uint32(18).string(message.state);
+    }
+    if (message.exitCode !== undefined) {
+      writer.uint32(24).int32(message.exitCode);
+    }
+    if (message.stdoutDigest !== "") {
+      writer.uint32(34).string(message.stdoutDigest);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): IndependentCheckResult {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseIndependentCheckResult();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.id = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.state = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.exitCode = reader.int32();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.stdoutDigest = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): IndependentCheckResult {
+    return {
+      id: isSet(object.id) ? globalThis.String(object.id) : "",
+      state: isSet(object.state) ? globalThis.String(object.state) : "",
+      exitCode: isSet(object.exitCode)
+        ? globalThis.Number(object.exitCode)
+        : isSet(object.exit_code)
+        ? globalThis.Number(object.exit_code)
+        : undefined,
+      stdoutDigest: isSet(object.stdoutDigest)
+        ? globalThis.String(object.stdoutDigest)
+        : isSet(object.stdout_digest)
+        ? globalThis.String(object.stdout_digest)
+        : "",
+    };
+  },
+
+  toJSON(message: IndependentCheckResult): unknown {
+    const obj: any = {};
+    if (message.id !== "") {
+      obj.id = message.id;
+    }
+    if (message.state !== "") {
+      obj.state = message.state;
+    }
+    if (message.exitCode !== undefined) {
+      obj.exitCode = Math.round(message.exitCode);
+    }
+    if (message.stdoutDigest !== "") {
+      obj.stdoutDigest = message.stdoutDigest;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<IndependentCheckResult>): IndependentCheckResult {
+    return IndependentCheckResult.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<IndependentCheckResult>): IndependentCheckResult {
+    const message = createBaseIndependentCheckResult();
+    message.id = object.id ?? "";
+    message.state = object.state ?? "";
+    message.exitCode = object.exitCode ?? undefined;
+    message.stdoutDigest = object.stdoutDigest ?? "";
+    return message;
+  },
+};
+
+function createBaseCandidateDecision(): CandidateDecision {
+  return { id: "", approved: false, reason: "" };
+}
+
+export const CandidateDecision: MessageFns<CandidateDecision> = {
+  encode(message: CandidateDecision, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.id !== "") {
+      writer.uint32(10).string(message.id);
+    }
+    if (message.approved !== false) {
+      writer.uint32(16).bool(message.approved);
+    }
+    if (message.reason !== "") {
+      writer.uint32(26).string(message.reason);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CandidateDecision {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCandidateDecision();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.id = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.approved = reader.bool();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.reason = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): CandidateDecision {
+    return {
+      id: isSet(object.id) ? globalThis.String(object.id) : "",
+      approved: isSet(object.approved) ? globalThis.Boolean(object.approved) : false,
+      reason: isSet(object.reason) ? globalThis.String(object.reason) : "",
+    };
+  },
+
+  toJSON(message: CandidateDecision): unknown {
+    const obj: any = {};
+    if (message.id !== "") {
+      obj.id = message.id;
+    }
+    if (message.approved !== false) {
+      obj.approved = message.approved;
+    }
+    if (message.reason !== "") {
+      obj.reason = message.reason;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<CandidateDecision>): CandidateDecision {
+    return CandidateDecision.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<CandidateDecision>): CandidateDecision {
+    const message = createBaseCandidateDecision();
+    message.id = object.id ?? "";
+    message.approved = object.approved ?? false;
+    message.reason = object.reason ?? "";
+    return message;
+  },
+};
+
+function createBaseGetCandidateEvidenceResponse(): GetCandidateEvidenceResponse {
+  return {
+    candidateDigest: "",
+    qualityDigest: "",
+    checks: [],
+    decisions: [],
+    pendingJudgments: [],
+    accepted: false,
+    acceptanceDigest: "",
+  };
+}
+
+export const GetCandidateEvidenceResponse: MessageFns<GetCandidateEvidenceResponse> = {
+  encode(message: GetCandidateEvidenceResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.candidateDigest !== "") {
+      writer.uint32(10).string(message.candidateDigest);
+    }
+    if (message.qualityDigest !== "") {
+      writer.uint32(18).string(message.qualityDigest);
+    }
+    for (const v of message.checks) {
+      IndependentCheckResult.encode(v!, writer.uint32(26).fork()).join();
+    }
+    for (const v of message.decisions) {
+      CandidateDecision.encode(v!, writer.uint32(34).fork()).join();
+    }
+    for (const v of message.pendingJudgments) {
+      writer.uint32(42).string(v!);
+    }
+    if (message.accepted !== false) {
+      writer.uint32(48).bool(message.accepted);
+    }
+    if (message.acceptanceDigest !== "") {
+      writer.uint32(58).string(message.acceptanceDigest);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetCandidateEvidenceResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetCandidateEvidenceResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.candidateDigest = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.qualityDigest = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.checks.push(IndependentCheckResult.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.decisions.push(CandidateDecision.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.pendingJudgments.push(reader.string());
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.accepted = reader.bool();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.acceptanceDigest = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetCandidateEvidenceResponse {
+    return {
+      candidateDigest: isSet(object.candidateDigest)
+        ? globalThis.String(object.candidateDigest)
+        : isSet(object.candidate_digest)
+        ? globalThis.String(object.candidate_digest)
+        : "",
+      qualityDigest: isSet(object.qualityDigest)
+        ? globalThis.String(object.qualityDigest)
+        : isSet(object.quality_digest)
+        ? globalThis.String(object.quality_digest)
+        : "",
+      checks: globalThis.Array.isArray(object?.checks)
+        ? object.checks.map((e: any) => IndependentCheckResult.fromJSON(e))
+        : [],
+      decisions: globalThis.Array.isArray(object?.decisions)
+        ? object.decisions.map((e: any) => CandidateDecision.fromJSON(e))
+        : [],
+      pendingJudgments: globalThis.Array.isArray(object?.pendingJudgments)
+        ? object.pendingJudgments.map((e: any) => globalThis.String(e))
+        : globalThis.Array.isArray(object?.pending_judgments)
+        ? object.pending_judgments.map((e: any) => globalThis.String(e))
+        : [],
+      accepted: isSet(object.accepted) ? globalThis.Boolean(object.accepted) : false,
+      acceptanceDigest: isSet(object.acceptanceDigest)
+        ? globalThis.String(object.acceptanceDigest)
+        : isSet(object.acceptance_digest)
+        ? globalThis.String(object.acceptance_digest)
+        : "",
+    };
+  },
+
+  toJSON(message: GetCandidateEvidenceResponse): unknown {
+    const obj: any = {};
+    if (message.candidateDigest !== "") {
+      obj.candidateDigest = message.candidateDigest;
+    }
+    if (message.qualityDigest !== "") {
+      obj.qualityDigest = message.qualityDigest;
+    }
+    if (message.checks?.length) {
+      obj.checks = message.checks.map((e) => IndependentCheckResult.toJSON(e));
+    }
+    if (message.decisions?.length) {
+      obj.decisions = message.decisions.map((e) => CandidateDecision.toJSON(e));
+    }
+    if (message.pendingJudgments?.length) {
+      obj.pendingJudgments = message.pendingJudgments;
+    }
+    if (message.accepted !== false) {
+      obj.accepted = message.accepted;
+    }
+    if (message.acceptanceDigest !== "") {
+      obj.acceptanceDigest = message.acceptanceDigest;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<GetCandidateEvidenceResponse>): GetCandidateEvidenceResponse {
+    return GetCandidateEvidenceResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<GetCandidateEvidenceResponse>): GetCandidateEvidenceResponse {
+    const message = createBaseGetCandidateEvidenceResponse();
+    message.candidateDigest = object.candidateDigest ?? "";
+    message.qualityDigest = object.qualityDigest ?? "";
+    message.checks = object.checks?.map((e) => IndependentCheckResult.fromPartial(e)) || [];
+    message.decisions = object.decisions?.map((e) => CandidateDecision.fromPartial(e)) || [];
+    message.pendingJudgments = object.pendingJudgments?.map((e) => e) || [];
+    message.accepted = object.accepted ?? false;
+    message.acceptanceDigest = object.acceptanceDigest ?? "";
+    return message;
+  },
+};
+
+function createBaseRecordCandidateDecisionRequest(): RecordCandidateDecisionRequest {
+  return { attempt: undefined, candidateDigest: "", decision: undefined, idempotencyKey: "" };
+}
+
+export const RecordCandidateDecisionRequest: MessageFns<RecordCandidateDecisionRequest> = {
+  encode(message: RecordCandidateDecisionRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.attempt !== undefined) {
+      GetTaskAttemptRequest.encode(message.attempt, writer.uint32(10).fork()).join();
+    }
+    if (message.candidateDigest !== "") {
+      writer.uint32(18).string(message.candidateDigest);
+    }
+    if (message.decision !== undefined) {
+      CandidateDecision.encode(message.decision, writer.uint32(26).fork()).join();
+    }
+    if (message.idempotencyKey !== "") {
+      writer.uint32(34).string(message.idempotencyKey);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): RecordCandidateDecisionRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseRecordCandidateDecisionRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.attempt = GetTaskAttemptRequest.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.candidateDigest = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.decision = CandidateDecision.decode(reader, reader.uint32());
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.idempotencyKey = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): RecordCandidateDecisionRequest {
+    return {
+      attempt: isSet(object.attempt) ? GetTaskAttemptRequest.fromJSON(object.attempt) : undefined,
+      candidateDigest: isSet(object.candidateDigest)
+        ? globalThis.String(object.candidateDigest)
+        : isSet(object.candidate_digest)
+        ? globalThis.String(object.candidate_digest)
+        : "",
+      decision: isSet(object.decision) ? CandidateDecision.fromJSON(object.decision) : undefined,
+      idempotencyKey: isSet(object.idempotencyKey)
+        ? globalThis.String(object.idempotencyKey)
+        : isSet(object.idempotency_key)
+        ? globalThis.String(object.idempotency_key)
+        : "",
+    };
+  },
+
+  toJSON(message: RecordCandidateDecisionRequest): unknown {
+    const obj: any = {};
+    if (message.attempt !== undefined) {
+      obj.attempt = GetTaskAttemptRequest.toJSON(message.attempt);
+    }
+    if (message.candidateDigest !== "") {
+      obj.candidateDigest = message.candidateDigest;
+    }
+    if (message.decision !== undefined) {
+      obj.decision = CandidateDecision.toJSON(message.decision);
+    }
+    if (message.idempotencyKey !== "") {
+      obj.idempotencyKey = message.idempotencyKey;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<RecordCandidateDecisionRequest>): RecordCandidateDecisionRequest {
+    return RecordCandidateDecisionRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<RecordCandidateDecisionRequest>): RecordCandidateDecisionRequest {
+    const message = createBaseRecordCandidateDecisionRequest();
+    message.attempt = (object.attempt !== undefined && object.attempt !== null)
+      ? GetTaskAttemptRequest.fromPartial(object.attempt)
+      : undefined;
+    message.candidateDigest = object.candidateDigest ?? "";
+    message.decision = (object.decision !== undefined && object.decision !== null)
+      ? CandidateDecision.fromPartial(object.decision)
+      : undefined;
+    message.idempotencyKey = object.idempotencyKey ?? "";
+    return message;
+  },
+};
+
+function createBaseRecordCandidateDecisionResponse(): RecordCandidateDecisionResponse {
+  return { candidateDigest: "", decision: undefined };
+}
+
+export const RecordCandidateDecisionResponse: MessageFns<RecordCandidateDecisionResponse> = {
+  encode(message: RecordCandidateDecisionResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.candidateDigest !== "") {
+      writer.uint32(10).string(message.candidateDigest);
+    }
+    if (message.decision !== undefined) {
+      CandidateDecision.encode(message.decision, writer.uint32(18).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): RecordCandidateDecisionResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseRecordCandidateDecisionResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.candidateDigest = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.decision = CandidateDecision.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): RecordCandidateDecisionResponse {
+    return {
+      candidateDigest: isSet(object.candidateDigest)
+        ? globalThis.String(object.candidateDigest)
+        : isSet(object.candidate_digest)
+        ? globalThis.String(object.candidate_digest)
+        : "",
+      decision: isSet(object.decision) ? CandidateDecision.fromJSON(object.decision) : undefined,
+    };
+  },
+
+  toJSON(message: RecordCandidateDecisionResponse): unknown {
+    const obj: any = {};
+    if (message.candidateDigest !== "") {
+      obj.candidateDigest = message.candidateDigest;
+    }
+    if (message.decision !== undefined) {
+      obj.decision = CandidateDecision.toJSON(message.decision);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<RecordCandidateDecisionResponse>): RecordCandidateDecisionResponse {
+    return RecordCandidateDecisionResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<RecordCandidateDecisionResponse>): RecordCandidateDecisionResponse {
+    const message = createBaseRecordCandidateDecisionResponse();
+    message.candidateDigest = object.candidateDigest ?? "";
+    message.decision = (object.decision !== undefined && object.decision !== null)
+      ? CandidateDecision.fromPartial(object.decision)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseListTaskStepsRequest(): ListTaskStepsRequest {
+  return { attempt: undefined, afterSequence: 0, limit: 0 };
+}
+
+export const ListTaskStepsRequest: MessageFns<ListTaskStepsRequest> = {
+  encode(message: ListTaskStepsRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.attempt !== undefined) {
+      GetTaskAttemptRequest.encode(message.attempt, writer.uint32(10).fork()).join();
+    }
+    if (message.afterSequence !== 0) {
+      writer.uint32(16).uint32(message.afterSequence);
+    }
+    if (message.limit !== 0) {
+      writer.uint32(24).uint32(message.limit);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListTaskStepsRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListTaskStepsRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.attempt = GetTaskAttemptRequest.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.afterSequence = reader.uint32();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.limit = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ListTaskStepsRequest {
+    return {
+      attempt: isSet(object.attempt) ? GetTaskAttemptRequest.fromJSON(object.attempt) : undefined,
+      afterSequence: isSet(object.afterSequence)
+        ? globalThis.Number(object.afterSequence)
+        : isSet(object.after_sequence)
+        ? globalThis.Number(object.after_sequence)
+        : 0,
+      limit: isSet(object.limit) ? globalThis.Number(object.limit) : 0,
+    };
+  },
+
+  toJSON(message: ListTaskStepsRequest): unknown {
+    const obj: any = {};
+    if (message.attempt !== undefined) {
+      obj.attempt = GetTaskAttemptRequest.toJSON(message.attempt);
+    }
+    if (message.afterSequence !== 0) {
+      obj.afterSequence = Math.round(message.afterSequence);
+    }
+    if (message.limit !== 0) {
+      obj.limit = Math.round(message.limit);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ListTaskStepsRequest>): ListTaskStepsRequest {
+    return ListTaskStepsRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ListTaskStepsRequest>): ListTaskStepsRequest {
+    const message = createBaseListTaskStepsRequest();
+    message.attempt = (object.attempt !== undefined && object.attempt !== null)
+      ? GetTaskAttemptRequest.fromPartial(object.attempt)
+      : undefined;
+    message.afterSequence = object.afterSequence ?? 0;
+    message.limit = object.limit ?? 0;
+    return message;
+  },
+};
+
+function createBaseTaskStep(): TaskStep {
+  return {
+    sequence: 0,
+    kind: "",
+    name: "",
+    state: "",
+    digest: "",
+    totalTokens: undefined,
+    inputTokens: undefined,
+    outputTokens: undefined,
+    availableTokens: undefined,
+    availableSeconds: undefined,
+    parentAttemptId: "",
+  };
+}
+
+export const TaskStep: MessageFns<TaskStep> = {
+  encode(message: TaskStep, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.sequence !== 0) {
+      writer.uint32(8).uint32(message.sequence);
+    }
+    if (message.kind !== "") {
+      writer.uint32(18).string(message.kind);
+    }
+    if (message.name !== "") {
+      writer.uint32(26).string(message.name);
+    }
+    if (message.state !== "") {
+      writer.uint32(34).string(message.state);
+    }
+    if (message.digest !== "") {
+      writer.uint32(42).string(message.digest);
+    }
+    if (message.totalTokens !== undefined) {
+      writer.uint32(48).uint64(message.totalTokens);
+    }
+    if (message.inputTokens !== undefined) {
+      writer.uint32(56).uint64(message.inputTokens);
+    }
+    if (message.outputTokens !== undefined) {
+      writer.uint32(64).uint64(message.outputTokens);
+    }
+    if (message.availableTokens !== undefined) {
+      writer.uint32(72).uint32(message.availableTokens);
+    }
+    if (message.availableSeconds !== undefined) {
+      writer.uint32(80).uint32(message.availableSeconds);
+    }
+    if (message.parentAttemptId !== "") {
+      writer.uint32(90).string(message.parentAttemptId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): TaskStep {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseTaskStep();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.sequence = reader.uint32();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.kind = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.name = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.state = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.digest = reader.string();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.totalTokens = reader.uint64().toString();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.inputTokens = reader.uint64().toString();
+            continue;
+          }
+          case 8: {
+            if (tag !== 64) {
+              break;
+            }
+
+            message.outputTokens = reader.uint64().toString();
+            continue;
+          }
+          case 9: {
+            if (tag !== 72) {
+              break;
+            }
+
+            message.availableTokens = reader.uint32();
+            continue;
+          }
+          case 10: {
+            if (tag !== 80) {
+              break;
+            }
+
+            message.availableSeconds = reader.uint32();
+            continue;
+          }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.parentAttemptId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): TaskStep {
+    return {
+      sequence: isSet(object.sequence) ? globalThis.Number(object.sequence) : 0,
+      kind: isSet(object.kind) ? globalThis.String(object.kind) : "",
+      name: isSet(object.name) ? globalThis.String(object.name) : "",
+      state: isSet(object.state) ? globalThis.String(object.state) : "",
+      digest: isSet(object.digest) ? globalThis.String(object.digest) : "",
+      totalTokens: isSet(object.totalTokens)
+        ? globalThis.String(object.totalTokens)
+        : isSet(object.total_tokens)
+        ? globalThis.String(object.total_tokens)
+        : undefined,
+      inputTokens: isSet(object.inputTokens)
+        ? globalThis.String(object.inputTokens)
+        : isSet(object.input_tokens)
+        ? globalThis.String(object.input_tokens)
+        : undefined,
+      outputTokens: isSet(object.outputTokens)
+        ? globalThis.String(object.outputTokens)
+        : isSet(object.output_tokens)
+        ? globalThis.String(object.output_tokens)
+        : undefined,
+      availableTokens: isSet(object.availableTokens)
+        ? globalThis.Number(object.availableTokens)
+        : isSet(object.available_tokens)
+        ? globalThis.Number(object.available_tokens)
+        : undefined,
+      availableSeconds: isSet(object.availableSeconds)
+        ? globalThis.Number(object.availableSeconds)
+        : isSet(object.available_seconds)
+        ? globalThis.Number(object.available_seconds)
+        : undefined,
+      parentAttemptId: isSet(object.parentAttemptId)
+        ? globalThis.String(object.parentAttemptId)
+        : isSet(object.parent_attempt_id)
+        ? globalThis.String(object.parent_attempt_id)
+        : "",
+    };
+  },
+
+  toJSON(message: TaskStep): unknown {
+    const obj: any = {};
+    if (message.sequence !== 0) {
+      obj.sequence = Math.round(message.sequence);
+    }
+    if (message.kind !== "") {
+      obj.kind = message.kind;
+    }
+    if (message.name !== "") {
+      obj.name = message.name;
+    }
+    if (message.state !== "") {
+      obj.state = message.state;
+    }
+    if (message.digest !== "") {
+      obj.digest = message.digest;
+    }
+    if (message.totalTokens !== undefined) {
+      obj.totalTokens = message.totalTokens;
+    }
+    if (message.inputTokens !== undefined) {
+      obj.inputTokens = message.inputTokens;
+    }
+    if (message.outputTokens !== undefined) {
+      obj.outputTokens = message.outputTokens;
+    }
+    if (message.availableTokens !== undefined) {
+      obj.availableTokens = Math.round(message.availableTokens);
+    }
+    if (message.availableSeconds !== undefined) {
+      obj.availableSeconds = Math.round(message.availableSeconds);
+    }
+    if (message.parentAttemptId !== "") {
+      obj.parentAttemptId = message.parentAttemptId;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<TaskStep>): TaskStep {
+    return TaskStep.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<TaskStep>): TaskStep {
+    const message = createBaseTaskStep();
+    message.sequence = object.sequence ?? 0;
+    message.kind = object.kind ?? "";
+    message.name = object.name ?? "";
+    message.state = object.state ?? "";
+    message.digest = object.digest ?? "";
+    message.totalTokens = object.totalTokens ?? undefined;
+    message.inputTokens = object.inputTokens ?? undefined;
+    message.outputTokens = object.outputTokens ?? undefined;
+    message.availableTokens = object.availableTokens ?? undefined;
+    message.availableSeconds = object.availableSeconds ?? undefined;
+    message.parentAttemptId = object.parentAttemptId ?? "";
+    return message;
+  },
+};
+
+function createBaseListTaskStepsResponse(): ListTaskStepsResponse {
+  return { steps: [], nextAfterSequence: 0 };
+}
+
+export const ListTaskStepsResponse: MessageFns<ListTaskStepsResponse> = {
+  encode(message: ListTaskStepsResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.steps) {
+      TaskStep.encode(v!, writer.uint32(10).fork()).join();
+    }
+    if (message.nextAfterSequence !== 0) {
+      writer.uint32(16).uint32(message.nextAfterSequence);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListTaskStepsResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListTaskStepsResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.steps.push(TaskStep.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.nextAfterSequence = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ListTaskStepsResponse {
+    return {
+      steps: globalThis.Array.isArray(object?.steps) ? object.steps.map((e: any) => TaskStep.fromJSON(e)) : [],
+      nextAfterSequence: isSet(object.nextAfterSequence)
+        ? globalThis.Number(object.nextAfterSequence)
+        : isSet(object.next_after_sequence)
+        ? globalThis.Number(object.next_after_sequence)
+        : 0,
+    };
+  },
+
+  toJSON(message: ListTaskStepsResponse): unknown {
+    const obj: any = {};
+    if (message.steps?.length) {
+      obj.steps = message.steps.map((e) => TaskStep.toJSON(e));
+    }
+    if (message.nextAfterSequence !== 0) {
+      obj.nextAfterSequence = Math.round(message.nextAfterSequence);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ListTaskStepsResponse>): ListTaskStepsResponse {
+    return ListTaskStepsResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ListTaskStepsResponse>): ListTaskStepsResponse {
+    const message = createBaseListTaskStepsResponse();
+    message.steps = object.steps?.map((e) => TaskStep.fromPartial(e)) || [];
+    message.nextAfterSequence = object.nextAfterSequence ?? 0;
     return message;
   },
 };

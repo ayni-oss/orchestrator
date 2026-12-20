@@ -8,6 +8,7 @@ mod projects;
 mod publications;
 mod recovery;
 mod repositories;
+pub(crate) mod research;
 mod runtime_preparation;
 mod server;
 pub(crate) use repositories::runtime_source_inputs;
@@ -138,6 +139,24 @@ impl v1::project_conversation_service_server::ProjectConversationService for Wor
         request: Request<v1::CancelTaskExecutionRequest>,
     ) -> Result<Response<v1::CancelTaskExecutionResponse>, Status> {
         tasks::cancel(&self.store, request).await
+    }
+    async fn get_candidate_evidence(
+        &self,
+        request: Request<v1::GetCandidateEvidenceRequest>,
+    ) -> Result<Response<v1::GetCandidateEvidenceResponse>, Status> {
+        tasks::candidate(&self.store, request).await
+    }
+    async fn record_candidate_decision(
+        &self,
+        request: Request<v1::RecordCandidateDecisionRequest>,
+    ) -> Result<Response<v1::RecordCandidateDecisionResponse>, Status> {
+        tasks::decide(&self.store, request).await
+    }
+    async fn list_task_steps(
+        &self,
+        request: Request<v1::ListTaskStepsRequest>,
+    ) -> Result<Response<v1::ListTaskStepsResponse>, Status> {
+        tasks::steps(&self.store, request).await
     }
     async fn get_task_attempt(
         &self,
@@ -458,6 +477,11 @@ impl v1::project_conversation_service_server::ProjectConversationService for Wor
                     let evidence = call.evidence;
                     v1::ProviderCall {
                         turn_id: call.turn_id,
+                        repository_citations: call
+                            .citations
+                            .into_iter()
+                            .map(research::citation)
+                            .collect(),
                         call_id: evidence.call_id,
                         provider: evidence.provider,
                         model: evidence.model,

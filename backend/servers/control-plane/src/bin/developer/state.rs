@@ -22,6 +22,8 @@ pub(super) struct State {
     pub task: String,
     pub attempt: String,
     pub cursor: String,
+    #[serde(default)]
+    pub receipts: std::collections::BTreeMap<String, String>,
     revision: u64,
     pub(super) endpoint: String,
     pending: Option<Pending>,
@@ -69,6 +71,7 @@ impl State {
             self.workspace = workspace.into();
             self.project = project.into();
             self.repository.clear();
+            self.receipts.clear();
             self.conversation.clear();
             self.cursor.clear();
             self.plan.clear();
@@ -88,7 +91,7 @@ impl State {
     pub fn summary(&self) -> Value {
         json!({"workspace":self.workspace,"project":self.project,"repository":self.repository,
            "conversation":self.conversation,"plan":self.plan,"task":self.task,"attempt":self.attempt,
-           "pending":self.pending.as_ref().map(|p| &p.method)})
+           "lastReceipts":self.receipts,"pending":self.pending.as_ref().map(|p| &p.method)})
     }
 
     pub fn prepare(&mut self, args: &mut Args) -> Result<()> {

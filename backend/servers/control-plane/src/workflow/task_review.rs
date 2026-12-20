@@ -10,6 +10,7 @@ use ayni_orchestrator_workflow_postgres::{
 use tonic::{Code, Request, Response, Status};
 use zeroize::Zeroizing;
 mod pack;
+mod preflight;
 
 struct Reviewed {
     preview: v1::ReviewTaskRunResponse,
@@ -62,6 +63,20 @@ async fn resolve(
             ),
             _ => c.store(&e),
         })?;
+    let selected = store
+        .planning_source(scope, &admitted.plan_id)
+        .await
+        .map_err(|e| c.store(&e))?;
+    if selected.as_ref().is_some_and(|source| {
+        source.repository_id != op.repository_id
+            || source.repository != spec.repository
+            || source.source_ref != spec.source_ref
+    }) {
+        return Err(precondition(
+            c,
+            "The repository or branch changed. Request a new plan against the intended source.",
+        ));
+    }
     let (repo, source) =
         repository_source(store, scope, &op.repository_id, &spec.repository, c).await?;
     let github = repositories::github::Github::new(&source).map_err(|e| provider(c, e))?;
@@ -71,6 +86,13 @@ async fn resolve(
         .reviewed_source(repo.installation_id, repo.provider_repository_id, &branch)
         .await
         .map_err(|e| provider(c, e))?;
+    if selected.is_some_and(|source| source.commit_sha != commit) {
+        return Err(c.status(
+            Code::FailedPrecondition,
+            v1::ErrorReason::TaskReviewChanged,
+            "The branch moved since planning. Request a new plan against the current commit.",
+        ));
+    }
     let lock = github
         .frozen_blob(&tree, ".ayni.lock")
         .await
@@ -82,7 +104,17 @@ async fn resolve(
             "Prepare a runtime for the changed Ayni lock.",
         ));
     }
+    let preflight = preflight::inspect(
+        store,
+        scope,
+        (&github, &tree),
+        &spec,
+        (&commit, &admitted.content_digest),
+        c,
+    )
+    .await?;
     let preview = v1::ReviewTaskRunResponse {
+        preflight: Some(preflight),
         repository_id: repo.id,
         preparation_id: op.id,
         inputs: Some(reviewed_inputs(
@@ -209,13 +241,22 @@ pub(super) async fn start(
                     "Task inputs changed. Review the current commit and runtime.",
                 ));
             }
+            let preflight = reviewed
+                .preview
+                .preflight
+                .as_ref()
+                .ok_or_else(|| precondition(&c, "Review execution limits again."))?;
+            if !preflight.blockers.is_empty() {
+                return Err(precondition(&c, &preflight.blockers.join(" ")));
+            }
             let prep = store
-                .prepare_reviewed_task_execution(
+                .prepare_checked_task_execution(
                     scope,
                     &req.idempotency_key,
                     &task.task_id,
                     &inputs,
                     &runtime,
+                    (&preflight.configuration_revision_id, &preflight.goal_digest),
                 )
                 .await
                 .map_err(|e| c.store(&e))?;

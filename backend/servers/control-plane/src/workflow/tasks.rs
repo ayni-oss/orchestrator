@@ -1,8 +1,117 @@
 use super::{RequestContext, WorkflowStore, plans, v1};
 use ayni_orchestrator_observability::workflow::{Workflow, finish, identity_context};
+use ayni_orchestrator_workflow_postgres::store::engineering::Decision;
 use ayni_orchestrator_workflow_postgres::store::task_runs::{RunReceipt, TaskAttemptSnapshot};
 use tonic::{Request, Response, Status};
 use tracing::Instrument as _;
+
+pub(super) async fn candidate(
+    store: &WorkflowStore,
+    request: Request<v1::GetCandidateEvidenceRequest>,
+) -> Result<Response<v1::GetCandidateEvidenceResponse>, Status> {
+    let context = RequestContext::new(&request);
+    let a = request
+        .into_inner()
+        .attempt
+        .ok_or_else(|| Status::invalid_argument("attempt"))?;
+    let scope = plans::scope(&a.workspace_id, &a.project_id, &a.conversation_id);
+    let ev = store
+        .candidate_evidence(scope, &a.task_id, &a.attempt_id)
+        .await
+        .map_err(|e| context.store(&e))?;
+    Ok(context.response(v1::GetCandidateEvidenceResponse {
+        candidate_digest: ev.candidate,
+        quality_digest: ev.quality,
+        checks: ev
+            .checks
+            .into_iter()
+            .map(|r| v1::IndependentCheckResult {
+                id: r.id,
+                state: r.state,
+                exit_code: r.exit_code,
+                stdout_digest: r.stdout_digest,
+            })
+            .collect(),
+        decisions: ev
+            .decisions
+            .into_iter()
+            .map(|d| v1::CandidateDecision {
+                id: d.id,
+                approved: d.approved,
+                reason: d.reason,
+            })
+            .collect(),
+        pending_judgments: ev.pending,
+        accepted: ev.accepted,
+        acceptance_digest: ev.acceptance,
+    }))
+}
+
+pub(super) async fn decide(
+    store: &WorkflowStore,
+    request: Request<v1::RecordCandidateDecisionRequest>,
+) -> Result<Response<v1::RecordCandidateDecisionResponse>, Status> {
+    let context = RequestContext::new(&request);
+    let v = request.into_inner();
+    let a = v
+        .attempt
+        .ok_or_else(|| Status::invalid_argument("attempt"))?;
+    let scope = plans::scope(&a.workspace_id, &a.project_id, &a.conversation_id);
+    let d = v
+        .decision
+        .as_ref()
+        .ok_or_else(|| Status::invalid_argument("decision"))?;
+    let input = Decision {
+        digest: &v.candidate_digest,
+        id: &d.id,
+        approved: d.approved,
+        reason: &d.reason,
+        key: &v.idempotency_key,
+    };
+    store
+        .decide_candidate(scope, &a.task_id, &a.attempt_id, input)
+        .await
+        .map_err(|e| context.store(&e))?;
+    Ok(context.response(v1::RecordCandidateDecisionResponse {
+        candidate_digest: v.candidate_digest,
+        decision: v.decision,
+    }))
+}
+
+pub(super) async fn steps(
+    store: &WorkflowStore,
+    request: Request<v1::ListTaskStepsRequest>,
+) -> Result<Response<v1::ListTaskStepsResponse>, Status> {
+    let context = RequestContext::new(&request);
+    let v = request.into_inner();
+    let a = v
+        .attempt
+        .ok_or_else(|| Status::invalid_argument("attempt"))?;
+    let scope = plans::scope(&a.workspace_id, &a.project_id, &a.conversation_id);
+    let (page, next) = store
+        .task_steps(scope, &a.task_id, &a.attempt_id, v.after_sequence, v.limit)
+        .await
+        .map_err(|e| context.store(&e))?;
+    Ok(context.response(v1::ListTaskStepsResponse {
+        steps: page
+            .into_iter()
+            .map(|s| v1::TaskStep {
+                sequence: s.sequence,
+                kind: s.kind,
+                name: s.name,
+                state: s.state,
+                digest: s.digest,
+                total_tokens: s.total_tokens,
+                input_tokens: s.input_tokens,
+                output_tokens: s.output_tokens,
+                available_tokens: s.available_tokens,
+                available_seconds: s.available_seconds,
+                parent_attempt_id: s.parent_attempt_id,
+            })
+            .collect(),
+        next_after_sequence: next,
+    }))
+}
 pub(super) async fn start(
     store: &WorkflowStore,
     request: Request<v1::StartTaskExecutionRequest>,

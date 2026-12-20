@@ -16,6 +16,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "provider_session/anthropic_tests.rs"]
 mod anthropic_tests;
+#[path = "provider_session/research_tests.rs"]
+mod research_tests;
 
 struct Fixture {
     url: String,
@@ -105,6 +107,7 @@ fn worker(path: &std::path::Path, endpoint: &str, prior: Option<&WorkerState>) -
         last_request: Mutex::new(Instant::now()),
         idle_timeout: Mutex::new(Duration::from_secs(30)),
         active: Mutex::new(std::collections::HashSet::new()),
+        research: Mutex::default(),
         provider: Mutex::new(Some(ResponsesClient::new("fixture-key", endpoint).unwrap())),
     })
 }
@@ -166,6 +169,7 @@ fn command(state: &WorkerState) -> PrepareInput {
             inline_complete: true,
         }),
         project_status: None,
+        repository: None,
     };
     let command_bytes = encode_command(
         &EventIdentity {

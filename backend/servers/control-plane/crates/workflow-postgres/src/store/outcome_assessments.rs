@@ -275,9 +275,16 @@ impl WorkflowStore {
                 std::str::from_utf8(&bytes).map_err(|_| StoreError::CorruptState)?
             );
             support::validate_text(&content, 16_384, false, "assessment_content")?;
-            let receipt =
-                super::admit_message(&tx, &id, &workspace, &project, &conversation, &content)
-                    .await?;
+            let receipt = super::admit_message(
+                &tx,
+                &id,
+                &workspace,
+                &project,
+                &conversation,
+                &content,
+                None,
+            )
+            .await?;
             tx.execute("INSERT INTO workflow_outcome_assessments(id,workspace_id,project_id,conversation_id,authorization_id,snapshot_digest,snapshot,turn_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", &[&id,&workspace,&project,&conversation,&authorization,&digest,&bytes,&receipt.turn_id]).await?;
             admitted += 1;
         }

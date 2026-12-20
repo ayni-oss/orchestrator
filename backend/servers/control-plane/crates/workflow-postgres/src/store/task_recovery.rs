@@ -1,5 +1,5 @@
 //! Immutable review records; exact confirmation alone admits a linked execution segment.
-mod confirmation;
+pub(super) mod confirmation;
 mod records;
 mod worker;
 use super::{StoreError, WorkflowStore, support};
@@ -39,7 +39,7 @@ fn projection(row: &Row) -> Result<RecoveryRecord, StoreError> {
 }
 const SELECT: &str = "SELECT id,workspace_id,project_id,conversation_id,task_id,attempt_id,kind,content,workflow_ts_seconds(created_at),workflow_ts_nanos(created_at),idempotency_key FROM workflow_task_recovery";
 
-async fn frozen_evidence(
+pub(super) async fn frozen_evidence(
     tx: &Transaction<'_>,
     scope: PlanScope<'_>,
     task: &str,

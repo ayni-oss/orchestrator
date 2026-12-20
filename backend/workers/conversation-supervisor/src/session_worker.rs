@@ -22,6 +22,7 @@ const SCHEMA: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE T
 
 pub mod progress;
 pub mod provider_session;
+mod research;
 
 pub const FIXTURE_TURN_RESPONSE: &str = "The fixture provider completed this turn.";
 const MAX_RETAINED_BYTES: i64 = 256 * 1024 * 1024;
@@ -40,6 +41,7 @@ pub struct ExecutionResult {
 }
 
 struct WorkerState {
+    research: research::Pending,
     active: Mutex<std::collections::HashSet<String>>,
     provider: Mutex<Option<ayni_orchestrator_providers::responses::ResponsesClient>>,
     session_id: String,
@@ -94,6 +96,7 @@ fn load_state() -> Result<Arc<WorkerState>, io::Error> {
     )?;
     Ok(Arc::new(WorkerState {
         active: Mutex::new(std::collections::HashSet::new()),
+        research: Mutex::default(),
         provider: Mutex::new(provider_session::credential_client().ok()),
         session_id,
         generation,
@@ -169,6 +172,7 @@ pub async fn run() -> Result<(), io::Error> {
         .route("/v1/provider-send", post(provider_session::send))
         .route("/v1/cancel", post(provider_session::cancel))
         .route("/v1/provider-progress", post(progress::read))
+        .route("/v1/provider-research", post(research::relay))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8081").await?;
@@ -396,6 +400,7 @@ mod tests {
         connection.execute_batch(progress::SCHEMA).unwrap();
         Arc::new(WorkerState {
             active: Mutex::new(std::collections::HashSet::new()),
+            research: Mutex::default(),
             provider: Mutex::new(None),
             session_id: uuid::Uuid::now_v7().to_string(),
             generation: 1,
@@ -617,6 +622,7 @@ mod tests {
         .0;
         let restarted = Arc::new(WorkerState {
             active: Mutex::new(std::collections::HashSet::new()),
+            research: Mutex::default(),
             provider: Mutex::new(original.provider.lock().unwrap().clone()),
             session_id: original.session_id.clone(),
             generation: original.generation,

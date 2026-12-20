@@ -3,12 +3,16 @@
 use super::{Cli, Error, Result, v1};
 use serde_json::Value;
 
+#[path = "observe/candidate.rs"]
+mod candidate;
 #[path = "observe/evidence.rs"]
 mod evidence;
 #[path = "observe/publication.rs"]
 mod publication;
 #[path = "observe/recovery.rs"]
 mod recovery;
+#[path = "observe/signing.rs"]
+mod signing;
 #[path = "observe/status.rs"]
 mod status;
 
@@ -16,6 +20,8 @@ pub(super) async fn execute(c: &mut Cli) -> Result<Value> {
     match c.args.cmd.as_str() {
         "status" | "watch" => status::observe(c).await,
         "diff" | "quality" | "evidence" => evidence::show(c).await,
+        "steps" => candidate::steps(c).await,
+        "decide" => candidate::decide(c).await,
         "publish" => publication::publish(c).await,
         "cancel" => publication::cancel(c).await,
         "recovery list" => recovery::list(c).await,

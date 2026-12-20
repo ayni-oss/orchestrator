@@ -42,6 +42,10 @@ pub struct PlanTaskSpecification {
     pub source_paths: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowance: Option<TaskExecutionAllowance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engineering: Option<ayni_orchestrator_events::task_execution::EngineeringGrant>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub judgment_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -194,12 +198,24 @@ fn validate_tasks(tasks: &[PlanTaskSpecification]) -> Result<(), StoreError> {
             return Err(StoreError::InvalidInput("task_allowance"));
         }
         items(&task.acceptance_criteria)?;
+        validate_engineering(task)?;
         items(&task.unresolved_inputs)?;
         if !ayni_orchestrator_events::task_execution::valid_source_paths(&task.source_paths) {
             return Err(StoreError::InvalidInput("task_source_paths"));
         }
     }
     validate_graph(tasks, &keys)
+}
+
+fn validate_engineering(task: &PlanTaskSpecification) -> Result<(), StoreError> {
+    ayni_orchestrator_events::plan_proposals::validate_engineering(
+        task.engineering.as_ref(),
+        &task.source_paths,
+        task.allowance.is_some(),
+        task.acceptance_criteria.len(),
+        &task.judgment_ids,
+    )
+    .map_err(StoreError::InvalidInput)
 }
 
 fn validate_graph(

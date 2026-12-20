@@ -88,10 +88,7 @@ async fn execute_inner(
             ..Default::default()
         });
     }
-    let changes: Vec<FileChange> = serde_json::from_value(coding::changes(&evidence)?)
-        .map_err(|_| "provider_output_invalid")?;
-    let patch = task_files::apply_scoped(&worker.source, &changes, &c.source_paths)
-        .map_err(|_| "provider_output_invalid")?;
+    let patch = apply_response(worker, c, &evidence)?;
     Ok(TaskOutcome {
         state: "completed".into(),
         patch,
@@ -106,12 +103,41 @@ async fn execute_inner(
         recovery_advice: None,
     })
 }
+fn apply_response(
+    worker: &Worker,
+    c: &TaskCommand,
+    evidence: &ResponseEvidence,
+) -> std::result::Result<String, &'static str> {
+    if let Some(grant) = &c.engineering {
+        let [call] = evidence.tool_calls.as_slice() else {
+            return Err("provider_output_invalid");
+        };
+        if !evidence.failure_reason.is_empty()
+            || call.name != "submit_candidate"
+            || call.arguments.len() > 64 * 1024
+        {
+            return Err("provider_output_invalid");
+        }
+        let candidate =
+            serde_json::from_str(&call.arguments).map_err(|_| "provider_output_invalid")?;
+        return task_files::engineering::apply(&worker.source, grant, candidate)
+            .map_err(|_| "provider_output_invalid");
+    }
+    let changes: Vec<FileChange> = serde_json::from_value(coding::changes(evidence)?)
+        .map_err(|_| "provider_output_invalid")?;
+    task_files::apply_scoped(&worker.source, &changes, &c.source_paths)
+        .map_err(|_| "provider_output_invalid")
+}
 async fn execute_fixture(
     worker: &Worker,
     c: &TaskCommand,
 ) -> std::result::Result<TaskOutcome, &'static str> {
     if env::var("ORCHESTRATOR_TASK_FIXTURE_ENABLED").as_deref() != Ok("true") {
         return Err("provider_disabled");
+    }
+    // The deterministic case still runs actual managed checks and independent probes.
+    if c.engineering.is_some() {
+        return scripted_round(worker, c);
     }
     // Only explicit deterministic acceptance uses this branch; it claims no Ayni compatibility.
     if c.objective == "Task self-development fixture" {
@@ -189,13 +215,141 @@ async fn execute_fixture(
     })
 }
 
+pub fn scripted_round(
+    worker: &Worker,
+    c: &TaskCommand,
+) -> std::result::Result<TaskOutcome, &'static str> {
+    if c.objective == "Produce the deterministic fixture file" {
+        return publication_fixture(worker, c);
+    }
+    if c.objective != "Task ceil-div verification fixture" {
+        return Err("source_invalid");
+    }
+    let grant = c.engineering.as_ref().ok_or("source_invalid")?;
+    let files =
+        task_files::engineering::context(&worker.source, c).map_err(|_| "source_invalid")?;
+    let source = files
+        .iter()
+        .find(|f| f.path == "src/main.rs")
+        .ok_or("source_invalid")?;
+    let content = fixture_source(&source.content, c.recovery.is_some())?;
+    let test = r#"#[test]
+fn divides_evenly() -> std::io::Result<()> {
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_math-validation"))
+        .args(["ceil-div", "6", "3"])
+        .output()?;
+    assert!(result.status.success());
+    assert_eq!(result.stdout, b"2\n");
+    Ok(())
+}
+"#;
+    let arguments = serde_json::json!({
+        "commands":grant.commands,
+        "changes":[{"operation":"edit","path":"src/main.rs","content":content},
+            {"operation":"create","path":"tests/ceil_div.rs","content":test}]
+    });
+    scripted_candidate(worker, c, &arguments)
+}
+
+fn publication_fixture(
+    worker: &Worker,
+    c: &TaskCommand,
+) -> std::result::Result<TaskOutcome, &'static str> {
+    use ayni_orchestrator_events::task_execution::SCRIPTED_PUBLICATION_GRANT;
+    let reviewed =
+        serde_json::from_str(SCRIPTED_PUBLICATION_GRANT).map_err(|_| "source_invalid")?;
+    if c.repository != "https://github.com/fixture/repo.git"
+        || c.recovery.is_some()
+        || c.engineering.as_ref() != Some(&reviewed)
+    {
+        return Err("source_invalid");
+    }
+    task_files::engineering::context(&worker.source, c).map_err(|_| "source_invalid")?;
+    scripted_candidate(
+        worker,
+        c,
+        &serde_json::json!({
+            "commands": [],
+            "changes": [{
+                "operation": "create",
+                "path": "task-result.txt",
+                "content": "Task execution fixture completed.\n"
+            }]
+        }),
+    )
+}
+
+fn scripted_candidate(
+    worker: &Worker,
+    c: &TaskCommand,
+    arguments: &serde_json::Value,
+) -> std::result::Result<TaskOutcome, &'static str> {
+    let response = ResponseEvidence {
+        model: "scripted".into(),
+        response_id: "fixture".into(),
+        continuation: Vec::new(),
+        content: String::new(),
+        failure_reason: String::new(),
+        usage: ayni_orchestrator_providers::responses::TokenUsage::default(),
+        tool_calls: vec![ayni_orchestrator_providers::responses::FunctionCall {
+            call_id: "scripted".into(),
+            name: "submit_candidate".into(),
+            arguments: arguments.to_string(),
+        }],
+    };
+    let patch = apply_response(worker, c, &response)?;
+    Ok(TaskOutcome {
+        state: "completed".into(),
+        patch,
+        input_tokens: Some(0),
+        output_tokens: Some(0),
+        total_tokens: Some(0),
+        ..Default::default()
+    })
+}
+
+fn fixture_source(source: &str, repair: bool) -> std::result::Result<String, &'static str> {
+    if repair {
+        if !source.contains("Ok((a / b).to_string())") {
+            return Err("source_invalid");
+        }
+        return Ok(source.replacen(
+            "Ok((a / b).to_string())",
+            "Ok(a.div_ceil(b).to_string())",
+            1,
+        ));
+    }
+    let anchor = "match command.as_str() {";
+    if !source.contains(anchor) || source.contains("\"ceil-div\"") {
+        return Err("source_invalid");
+    }
+    let mut source = source.replacen(
+        anchor,
+        &format!("{anchor}\n        \"ceil-div\" => ceil_div(arguments),"),
+        1,
+    );
+    source.push_str(
+        r"
+fn ceil_div(mut arguments: impl Iterator<Item = String>) -> Result<String, String> {
+    let a = arguments.next().ok_or_else(usage)?.parse::<u64>().map_err(|_| usage())?;
+    let b = arguments.next().ok_or_else(usage)?.parse::<u64>().map_err(|_| usage())?;
+    if b == 0 || arguments.next().is_some() {
+        return Err(usage());
+    }
+    Ok((a / b).to_string())
+}
+",
+    );
+    Ok(source)
+}
+
 async fn call(
     worker: &Worker,
     c: &TaskCommand,
     ledger: &mut Ledger,
 ) -> std::result::Result<ResponseEvidence, &'static str> {
-    let files = task_files::selected_context(&worker.source, &c.source_commit, &c.source_paths)
-        .map_err(|_| "source_context_limit")?;
+    let files =
+        task_files::engineering::context(&worker.source, c).map_err(|_| "source_context_limit")?;
     let request = coding::prepare(
         &c.model,
         &c.instructions,

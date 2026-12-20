@@ -46,6 +46,7 @@ pub struct AuthorityResponse {
 }
 
 pub struct ProviderCall {
+    pub citations: Vec<ayni_orchestrator_events::research::Citation>,
     pub turn_id: String,
     pub evidence: ProviderCallEvidence,
     pub state: String,
@@ -175,12 +176,13 @@ impl WorkflowStore {
         let (mut client, driver) = crate::connect(&self.database_url).await?;
         let tx = client.transaction().await?;
         support::conversation(&tx, workspace, project, conversation).await?;
-        let rows=tx.query("SELECT p.turn_id,p.evidence,p.state,p.safe_reason,EXISTS(SELECT 1 FROM workflow_cancellation_receipts c WHERE c.turn_id=p.turn_id AND c.cancellation_requested),EXISTS(SELECT 1 FROM workflow_provider_uncertainty_receipts r WHERE r.turn_id=p.turn_id) FROM workflow_provider_calls p JOIN workflow_turns t ON t.id=p.turn_id WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.conversation_id=$3 ORDER BY t.sequence DESC LIMIT 100", &[&workspace,&project,&conversation]).await?;
+        let rows=tx.query("SELECT p.turn_id,p.evidence,p.state,p.safe_reason,EXISTS(SELECT 1 FROM workflow_cancellation_receipts c WHERE c.turn_id=p.turn_id AND c.cancellation_requested),EXISTS(SELECT 1 FROM workflow_provider_uncertainty_receipts r WHERE r.turn_id=p.turn_id),ARRAY(SELECT citation FROM workflow_research_reads WHERE turn_id=p.turn_id ORDER BY invocation_id) FROM workflow_provider_calls p JOIN workflow_turns t ON t.id=p.turn_id WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.conversation_id=$3 ORDER BY t.sequence DESC LIMIT 100", &[&workspace,&project,&conversation]).await?;
         let result = rows
             .iter()
             .map(|row| {
                 let bytes: Vec<u8> = row.get(1);
                 Ok(ProviderCall {
+                    citations: super::research::citations(row.get(6))?,
                     turn_id: row.get(0),
                     evidence: ProviderCallEvidence::decode(bytes.as_slice())
                         .map_err(|_| StoreError::CorruptState)?,
@@ -387,6 +389,17 @@ async fn admit_call(
             tx.execute("UPDATE workflow_provider_calls SET state='uncertain',safe_reason='provider_uncertain' WHERE turn_id=$1", &[&binding.turn_id]).await?;
         }
     } else if response.allowed {
+        if let Some(selected) = command.repository.as_ref() {
+            match super::research::current(tx, binding, selected).await {
+                Ok(_) => {}
+                Err(StoreError::NotFound | StoreError::ConfigurationRevisionConflict) => {
+                    response.allowed = false;
+                    response.state = "cancelled".into();
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+            }
+        }
         let evidence = ProviderCallEvidence {
             call_id: request.call_id.clone(),
             provider: config.provider.clone(),

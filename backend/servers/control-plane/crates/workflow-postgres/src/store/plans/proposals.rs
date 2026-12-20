@@ -11,6 +11,7 @@ use prost::Message as _;
 use tokio_postgres::Transaction;
 
 pub(in crate::store) struct PreparedProposal {
+    follows: String,
     content: PlanContent,
     bytes: Vec<u8>,
     provenance: AgentPlanProvenance,
@@ -74,6 +75,11 @@ pub(in crate::store) async fn prepare(
     let Ok(parsed) = validate_proposal(&proposal.proposal_json) else {
         return Ok(Err("invalid_plan_proposal"));
     };
+    let Some(follows) =
+        super::super::research::proposal(tx, binding, &parsed.content, evidence).await?
+    else {
+        return Ok(Err("invalid_plan_proposal"));
+    };
     let bytes = serde_json::to_vec(&parsed.content).map_err(|_| StoreError::CorruptState)?;
     let content: PlanContent =
         serde_json::from_slice(&bytes).map_err(|_| StoreError::CorruptState)?;
@@ -91,6 +97,7 @@ pub(in crate::store) async fn prepare(
         return Ok(Err("plan_capacity"));
     }
     Ok(Ok(Some(PreparedProposal {
+        follows,
         content,
         bytes,
         provenance: AgentPlanProvenance {
@@ -135,7 +142,7 @@ pub(in crate::store) async fn retain(
     };
     let plan = support::new_id();
     let version = support::new_id();
-    prepare_head(tx, scope, &plan, true, "", "", &version).await?;
+    prepare_head(tx, scope, &plan, true, "", &proposal.follows, &version).await?;
     tx.execute("INSERT INTO workflow_plan_versions (id,workspace_id,project_id,conversation_id,plan_id,ordinal,content,content_digest,title,author) VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8,'agent')", &[&version,&scope.workspace,&scope.project,&scope.conversation,&plan,&proposal.bytes,&plans::content_digest(&proposal.bytes),&proposal.content.title]).await?;
     let p = &proposal.provenance;
     tx.execute("INSERT INTO workflow_plan_proposals (version_id,plan_id,workspace_id,project_id,conversation_id,source_turn_id,configuration_revision_id,context_digest,provider_call_id,provider_response_id,assignment_id,executor_generation,report_source,report_id,report_digest,invocation_id,assumptions,evidence) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)", &[&version,&plan,&scope.workspace,&scope.project,&scope.conversation,&p.source_turn_id,&p.configuration_revision_id,&p.context_digest,&p.provider_call_id,&p.provider_response_id,&p.assignment_id,&i64::try_from(p.executor_generation).map_err(|_| StoreError::CorruptState)?,&p.report_source,&p.report_id,&p.report_digest,&p.invocation_id,&p.assumptions,&p.evidence]).await?;

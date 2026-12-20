@@ -30,6 +30,30 @@ pub(super) fn content(
             .tasks
             .into_iter()
             .map(|t| model::PlanTaskSpecification {
+                judgment_ids: t.judgment_ids,
+                engineering: t.engineering.map(|g| {
+                    ayni_orchestrator_events::task_execution::EngineeringGrant {
+                        read: g.read,
+                        edit: g.edit,
+                        create: g.create,
+                        delete: g.delete,
+                        commands: g.commands,
+                        max_rounds: g.max_rounds,
+                        checks: g
+                            .checks
+                            .into_iter()
+                            .map(
+                                |p| ayni_orchestrator_events::task_execution::BehaviorProbe {
+                                    id: p.id,
+                                    bin: p.bin,
+                                    args: p.args,
+                                    expected_stdout: p.expected_stdout,
+                                    expect_success: p.expect_success,
+                                },
+                            )
+                            .collect(),
+                    }
+                }),
                 key: t.key,
                 objective: t.objective,
                 scope: t.scope,
@@ -52,6 +76,26 @@ pub(super) fn content(
 
 fn specification(t: model::PlanTaskSpecification) -> v1::PlanTaskSpecification {
     v1::PlanTaskSpecification {
+        judgment_ids: t.judgment_ids,
+        engineering: t.engineering.map(|g| v1::EngineeringGrant {
+            read: g.read,
+            edit: g.edit,
+            create: g.create,
+            delete: g.delete,
+            commands: g.commands,
+            max_rounds: g.max_rounds,
+            checks: g
+                .checks
+                .into_iter()
+                .map(|p| v1::BehaviorProbe {
+                    id: p.id,
+                    bin: p.bin,
+                    args: p.args,
+                    expected_stdout: p.expected_stdout,
+                    expect_success: p.expect_success,
+                })
+                .collect(),
+        }),
         key: t.key,
         objective: t.objective,
         scope: t.scope,
@@ -242,6 +286,8 @@ pub(super) fn validation(report: model::PlanValidation) -> v1::ValidatePlanVersi
             .tasks
             .into_iter()
             .map(|task| v1::PlanTaskValidation {
+                reviewed_task: Some(specification(task.reviewed_task)),
+                environment_policy: "fixed_manifests_lock_and_quality_policy".into(),
                 task_key: task.task_key,
                 missing_acceptance_criteria: task.missing_acceptance_criteria,
                 review_blockers: task

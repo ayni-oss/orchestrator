@@ -64,6 +64,26 @@ Helm retains these settings for upgrades that reuse release values.
 
 ## Editing and recovery
 
+If a fresh Docker Desktop installation reports an HTTP 500 from its registry
+mirror while pulling a pinned broker image, inspect the failing Pod event and
+the image name in the chart. With the verified repository name and digest from
+that event, the native arm64 Docker Desktop node can reuse a successful host
+pull. Check free space first. For each affected image set `ref` to the complete
+`docker.io/owner/name@sha256:…` reference and run
+
+```sh
+docker --context desktop-linux image pull --platform linux/arm64 "$ref"
+docker --context desktop-linux image save "$ref" |
+  docker --context desktop-linux exec -i desktop-control-plane \
+    ctr --namespace k8s.io images import --base-name "${ref%@*}" --digests --platform linux/arm64 -
+docker --context desktop-linux exec desktop-control-plane \
+  ctr --namespace k8s.io images ls | grep -F "$ref"
+```
+
+Verify the imported digest equals the pin and let Kubernetes retry. Keep
+certificate verification enabled. Confirm the broker and provisioning job
+succeed before using the deployment.
+
 Frontend components and CSS use Vite HMR. Backend, worker, collector and chart
 changes are debounced. The controller freezes source files, rebuilds affected
 components using persistent compiler caches and checks source identity before

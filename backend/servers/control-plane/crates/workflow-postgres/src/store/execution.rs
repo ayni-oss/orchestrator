@@ -19,7 +19,7 @@ impl WorkflowStore {
         task: &str,
         inputs: &ExecutionInputs,
     ) -> Result<TaskExecutionPreparation, StoreError> {
-        self.prepare(scope, key, task, inputs, None).await
+        self.prepare(scope, key, task, inputs, None, None).await
     }
 
     /// Retain the exact catalog runtime identity accepted in the task review.
@@ -34,7 +34,41 @@ impl WorkflowStore {
         inputs: &ExecutionInputs,
         runtime: &ReviewedRuntime,
     ) -> Result<TaskExecutionPreparation, StoreError> {
-        self.prepare(scope, key, task, inputs, Some(runtime)).await
+        self.prepare(scope, key, task, inputs, Some(runtime), None)
+            .await
+    }
+
+    /// Retain the reviewed inputs only if preflight still describes this project.
+    /// # Errors
+    /// Returns a conflict for a changed goal or model configuration.
+    pub async fn prepare_checked_task_execution(
+        &self,
+        scope: PlanScope<'_>,
+        key: &str,
+        task: &str,
+        inputs: &ExecutionInputs,
+        runtime: &ReviewedRuntime,
+        review: (&str, &str),
+    ) -> Result<TaskExecutionPreparation, StoreError> {
+        self.prepare(scope, key, task, inputs, Some(runtime), Some(review))
+            .await
+    }
+
+    /// Resolve the goal included in a reviewed model request.
+    /// # Errors
+    /// Returns an error when the project is missing.
+    pub async fn task_goal(&self, scope: PlanScope<'_>) -> Result<String, StoreError> {
+        let (client, driver) = crate::connect(&self.database_url).await?;
+        let goal = client
+            .query_opt(
+                "SELECT goal FROM workflow_projects WHERE workspace_id=$1 AND id=$2",
+                &[&scope.workspace, &scope.project],
+            )
+            .await?
+            .ok_or(StoreError::NotFound)?
+            .get(0);
+        driver.abort();
+        Ok(goal)
     }
 
     async fn prepare(
@@ -44,6 +78,7 @@ impl WorkflowStore {
         task: &str,
         inputs: &ExecutionInputs,
         runtime: Option<&ReviewedRuntime>,
+        review: Option<(&str, &str)>,
     ) -> Result<TaskExecutionPreparation, StoreError> {
         let (bytes, digest) = reviewed::request(scope, key, task, inputs, runtime)?;
         let (mut client, driver) = crate::connect(&self.database_url).await?;
@@ -79,7 +114,23 @@ impl WorkflowStore {
             .get::<_, i64>(0)
             .checked_add(1)
             .ok_or(StoreError::CorruptState)?;
+        check_source(&tx, scope, row.get("plan_id"), inputs, runtime).await?;
         let mut result = preparation_result(&tx, scope, task, inputs, &row, revision).await?;
+        if let Some((revision, goal_digest)) = review {
+            let goal: String = tx
+                .query_one(
+                    "SELECT goal FROM workflow_projects WHERE workspace_id=$1 AND id=$2 FOR SHARE",
+                    &[&scope.workspace, &scope.project],
+                )
+                .await?
+                .get(0);
+            if result.configuration_revision_id != revision
+                || ayni_orchestrator_events::task_execution::digest(goal.as_bytes()) != goal_digest
+            {
+                return Err(StoreError::TaskExecutionConflict);
+            }
+            result.reviewed_goal_digest = goal_digest.to_owned();
+        }
         result.reviewed_runtime = runtime.cloned();
         let command = &result.command_id;
         let attempt = &result.attempt_id;
@@ -215,6 +266,7 @@ async fn preparation_result(
     let update = record_update(tx, scope, revision, task, &attempt).await?;
     let time = tx.query_one("SELECT workflow_ts_seconds(t),workflow_ts_nanos(t) FROM (SELECT clock_timestamp() AS t) AS time", &[]).await?;
     Ok(TaskExecutionPreparation {
+        reviewed_goal_digest: String::new(),
         command_id: command,
         task_id: task.to_owned(),
         attempt_id: attempt,
@@ -262,6 +314,13 @@ async fn dependency_blockers(
         if !missing.remove(&key) || upstream.repository != inputs.repository {
             return Err(StoreError::InvalidInput("upstream_selection"));
         }
+        crate::store::engineering::require_accepted(
+            tx,
+            scope,
+            &selection.task_id,
+            &selection.attempt_id,
+        )
+        .await?;
         if row.get::<_, String>(2) != "completed"
             || coding.is_none_or(|value| value.state != "completed")
             || quality.state != "passed"
@@ -277,4 +336,33 @@ async fn dependency_blockers(
         ));
     }
     Ok(blockers)
+}
+
+async fn check_source(
+    tx: &tokio_postgres::Transaction<'_>,
+    scope: PlanScope<'_>,
+    plan_id: &str,
+    inputs: &ExecutionInputs,
+    runtime: Option<&ReviewedRuntime>,
+) -> Result<(), StoreError> {
+    // The helper and reviewed API share this gate. A changed branch head
+    // requires a new plan. An exact retry returned its original receipt above.
+    if let Some(selected) = super::research::plan_snapshot(tx, scope, plan_id).await? {
+        let origin = (
+            &selected.repository,
+            &selected.source_ref,
+            &selected.commit_sha,
+        );
+        let requested = (
+            &inputs.repository,
+            &inputs.source_ref,
+            &inputs.source_commit,
+        );
+        if origin != requested || runtime.is_some_and(|r| r.repository_id != selected.repository_id)
+        {
+            return Err(StoreError::TaskExecutionConflict);
+        }
+    }
+
+    Ok(())
 }

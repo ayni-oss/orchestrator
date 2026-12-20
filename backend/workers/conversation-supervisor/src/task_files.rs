@@ -1,5 +1,7 @@
 //! Bounded file changes, with no shell tools and no symlink traversal.
 pub use ayni_orchestrator_events::task_execution::TaskFile as FileChange;
+pub mod engineering;
+mod protected;
 use ayni_orchestrator_events::task_execution::{MAX_PATCH, TaskCommand, digest};
 use rustix::fs::{Mode, OFlags, mkdirat, open, openat, renameat};
 use std::{
@@ -110,25 +112,37 @@ pub fn checkout_for_coding(root: &Path, pack: &[u8], command: &TaskCommand) -> i
         ],
         Some(recovery.seed_patch.as_bytes()),
     )?;
+    verify_candidate(root, command)
+}
+
+/// Recheck the retained diff on an independently reconstructed checkout.
+/// # Errors
+/// Rejects changes to the lock, protected inputs or files outside the grant.
+pub fn verify_candidate(root: &Path, command: &TaskCommand) -> io::Result<()> {
+    if digest(read_file(root, ".ayni.lock", 4 * 1024 * 1024)?.as_bytes()) != command.lock_digest {
+        return Err(io::Error::other("saved lock changed"));
+    }
+    if let Some(grant) = &command.engineering {
+        return engineering::verify(root, grant);
+    }
     let names = git(
         root,
         &["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"],
         None,
     )?;
-    for name in names.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-        let path = std::str::from_utf8(name).map_err(|_| io::Error::other("saved path invalid"))?;
+    let names = std::str::from_utf8(&names).map_err(|_| io::Error::other("saved path invalid"))?;
+    protected::check(root, names.split_terminator('\0'))?;
+    for path in names.split_terminator('\0') {
         parts(path)?;
-        if matches!(path, ".ayni.lock" | ".ayni.toml")
-            || (!command.source_paths.is_empty()
-                && !command.source_paths.iter().any(|allowed| allowed == path))
+        if !command.source_paths.is_empty()
+            && !command.source_paths.iter().any(|allowed| allowed == path)
         {
             return Err(io::Error::other("saved protected input"));
         }
         // No deletions, symlinks, binary content or unavailable file content may reach coding.
-        read_file(root, path, 128 * 1024)?;
-    }
-    if digest(read_file(root, ".ayni.lock", 4 * 1024 * 1024)?.as_bytes()) != command.lock_digest {
-        return Err(io::Error::other("saved lock changed"));
+        if read_file(root, path, 128 * 1024)?.contains('\0') {
+            return Err(io::Error::other("binary task input"));
+        }
     }
     Ok(())
 }
@@ -249,7 +263,13 @@ pub fn selected_context(
     let mut result = Vec::new();
     for name in names {
         let path = std::str::from_utf8(name).map_err(|_| io::Error::other("task path invalid"))?;
+        if !ayni_orchestrator_events::task_execution::readable_source_path(path) {
+            continue;
+        }
         let text = read_file(root, path, 128 * 1024)?;
+        if text.contains('\0') {
+            return Err(io::Error::other("binary task input"));
+        }
         size += text.len();
         if size > 128 * 1024 {
             return Err(io::Error::other("source context limit"));
@@ -286,10 +306,10 @@ pub fn apply(root: &Path, changes: &[FileChange]) -> io::Result<String> {
     }
     let mut seen = std::collections::BTreeSet::new();
     // Validate content bounds and lexical paths before writing file contents.
+    protected::check(root, changes.iter().map(|change| change.path.as_str()))?;
     for change in changes {
         parts(&change.path)?;
-        if !seen.insert(&change.path) || matches!(change.path.as_str(), ".ayni.lock" | ".ayni.toml")
-        {
+        if !seen.insert(&change.path) || change.content.contains('\0') {
             return Err(io::Error::other("task changes invalid"));
         }
     }
@@ -310,8 +330,22 @@ pub fn apply(root: &Path, changes: &[FileChange]) -> io::Result<String> {
         file.write_all(change.content.as_bytes())?;
         file.sync_all()?;
         renameat(&dir, name.as_str(), &dir, *leaf)?;
-        git(root, &["add", "--intent-to-add", "--", &change.path], None)?;
+        git(
+            root,
+            &[
+                "--literal-pathspecs",
+                "add",
+                "--intent-to-add",
+                "--",
+                &change.path,
+            ],
+            None,
+        )?;
     }
+    candidate_patch(root)
+}
+
+fn candidate_patch(root: &Path) -> io::Result<String> {
     let patch = git(
         root,
         &[

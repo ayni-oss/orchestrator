@@ -472,6 +472,34 @@ async fn task_rpc(gateway: &Gateway, method: &str, body: Value) -> Result<Json<V
             v1::StartReviewedTaskRequest,
             60
         ),
+        _ => evidence_rpc(gateway, method, body).await,
+    }
+}
+
+async fn evidence_rpc(
+    gateway: &Gateway,
+    method: &str,
+    body: Value,
+) -> Result<Json<Value>, ApiError> {
+    match method {
+        "GetCandidateEvidence" => forward!(
+            body,
+            gateway.conversations(),
+            get_candidate_evidence,
+            v1::GetCandidateEvidenceRequest
+        ),
+        "RecordCandidateDecision" => forward!(
+            body,
+            gateway.conversations(),
+            record_candidate_decision,
+            v1::RecordCandidateDecisionRequest
+        ),
+        "ListTaskSteps" => forward!(
+            body,
+            gateway.conversations(),
+            list_task_steps,
+            v1::ListTaskStepsRequest
+        ),
         "GetTaskAttempt" => forward!(
             body,
             gateway.conversations(),
@@ -941,7 +969,14 @@ fn error_body(status: &Status) -> Value {
         .and_then(|detail| v1::ErrorDetail::decode(detail.value.as_slice()).ok())
         .and_then(|detail| v1::ErrorReason::try_from(detail.reason).ok())
         .map(|reason| reason.as_str_name());
-    json!({"code": format!("{:?}", status.code()), "reason": reason, "message": "Workflow request could not complete", "requestId": status.metadata().get("x-request-id").and_then(|value| value.to_str().ok())})
+    // Keep diagnostics private. This fixed operator instruction is safe to show.
+    let message = match (status.code(), status.message()) {
+        (Code::FailedPrecondition, crate::publication_review::INDEPENDENT_CHECKS_REQUIRED) => {
+            crate::publication_review::INDEPENDENT_CHECKS_REQUIRED
+        }
+        _ => "Workflow request could not complete",
+    };
+    json!({"code": format!("{:?}", status.code()), "reason": reason, "message": message, "requestId": status.metadata().get("x-request-id").and_then(|value| value.to_str().ok())})
 }
 
 #[derive(Clone, PartialEq, prost::Message)]

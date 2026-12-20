@@ -14,8 +14,10 @@ This extends [durable plan review](plan-review.md) and the
 
 ## Structured provider result
 
-The existing foreground Responses request advertises `propose_plan` alongside
-three scoped read tools. The agent discusses constraints and missing evidence in
+In a repository-scoped turn the worker advertises `propose_plan` only after a
+successful `read_repository_file` call. Ordinary conversations retain their
+existing draft and [read tools](conversation-execution.md#bounded-tool-authority).
+The agent discusses constraints and missing evidence in
 ordinary conversation, then returns one terminal `propose_plan` function call.
 It must be the sole call in that response. The worker does not invoke another
 paid continuation after receiving a proposal.
@@ -41,7 +43,45 @@ proposal bytes, originating assignment/generation and provider-call evidence.
 A retained response can reconstruct the same report without another provider call.
 An unconfirmed sending outcome preserves the existing uncertainty rules.
 
+## Reviewing a proposed engineering task
+
+The source-aware planner can propose a Rust task with an `engineering` section.
+Review it separately from the description before approving the exact version.
+Operator-authored drafts and model proposals use the same validation.
+
+1. Compare existing `source_paths` with `engineering.read` in order. Review
+   edits and deletions as subsets of those paths, and new files under
+   `create`. No path may appear in multiple write lists. The combined write
+   limit is 16. The read and creation lists together may contain up to 64.
+2. Review the initial time and token allowance and the proposed one to eight
+   rounds. Commands are limited to `cargo-build` and `cargo-test`.
+3. Match each acceptance criterion to an independent executable check, followed
+   by any explicit manual decisions in `judgment_ids`. Inspect the binary,
+   exact arguments, expected stdout including newline and expected exit status.
+   A `cargo-test-exact` check identifies a package, target and fully qualified
+   test. A `rust-harness` check contains separately reviewed Rust source.
+   Each engineering task requires at least one executable check.
+4. To change scope or expected behavior, submit a new plan version. Review
+   the changed digest and limits before approval. The proposal grants no
+   permission to run verification code or publish a change.
+
+For a task without executable checks, use `engineering: null` and empty
+`judgment_ids`. A generic conversation cannot propose expanded permissions.
+
 ## Application acceptance
+
+When the caller selects a repository, the application checks that every
+task names its canonical URL and full source ref. At least one successful
+`read_repository_file` must match an independently recorded invocation and
+its input and output digests on this turn. Model-authored `evidence` cannot
+satisfy that check. `ListProviderCalls` exposes the recorded citations. A
+follow-up draft links to the plan behind the selected publication. Operator
+revisions retain the original repository and branch. The server checks the
+repository and commit again during run review and before creating an attempt,
+including attempts prepared by the trusted helper. A moved branch requires a
+fresh plan. An interrupted approved start resumes its original preparation by
+commit. Source access authorizes no execution or publication. Operators can still submit a
+scoped plan directly if the provider cannot complete a proposal.
 
 The control plane derives scope from the authenticated assignment. It validates
 the proposal against the admitted provider/configuration/context identity and

@@ -33,6 +33,7 @@ pub async fn retain(client: &mut Client, start: &v1::StartTaskExecutionRequest) 
         conversation_id: conversation.id,
         idempotency_key: Uuid::now_v7().to_string(),
         content: "Inspect accepted project facts.".into(),
+        ..Default::default()
     };
     let receipt = client.send_message(request.clone()).await?.into_inner();
     let turn_id = receipt

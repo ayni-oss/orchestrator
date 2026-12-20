@@ -189,6 +189,7 @@ fn fixture_command(
             idle_timeout_seconds: 3600,
         }),
         project_status: None,
+        repository: None,
     };
     let bytes = encode_command(
         &EventIdentity {

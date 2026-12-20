@@ -1,6 +1,6 @@
 //! Read-only views of current plan heads. An admission row is immutable. A
 //! recovery confirmation selects a new leaf attempt without rewriting its parent.
-use super::{StoreError, WorkflowStore, support};
+use super::{StoreError, WorkflowStore, engineering, support, task_runs};
 use crate::{
     execution::{ExecutionInputs, TaskExecutionPreparation},
     plans::{PlanScope, PlanTaskSpecification},
@@ -47,6 +47,7 @@ pub struct TaskRunFacts {
     pub outcome: Option<TaskOutcome>,
     pub quality_state: String,
     pub quality_digest: String,
+    pub acceptance: Option<engineering::Evidence>,
     pub publication_id: String,
     pub publication_state: String,
     pub publication: Option<PublicationOutcome>,
@@ -69,9 +70,9 @@ const HEADS: &str = "
     LEFT JOIN workflow_plan_approvals a ON a.plan_id=p.id
     WHERE p.workspace_id=$1 AND p.project_id=$2";
 
-// Never transfer the source pack, worker command or quality artifact. The
-// publication outcome is bounded, and the coding outcome supplies usage and
-// the exact bytes for the same patch digest exposed by GetTaskAttempt.
+// The page query excludes source packs, worker commands and quality artifacts.
+// Only engineering attempts with retained quality require a separate evidence
+// lookup, in this same repeatable-read transaction.
 const TASKS: &str = "
     SELECT t.id, t.proposed_task_key, t.specification, prep.result, prep.idempotency_key, a.inputs,
            workflow_ts_seconds(r.deadline_at) AS deadline,
@@ -112,9 +113,26 @@ fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, StoreError>
     serde_json::from_slice(bytes).map_err(|_| StoreError::CorruptState)
 }
 
-fn task(row: &Row) -> Result<TaskRunFacts, StoreError> {
+async fn task(
+    tx: &Transaction<'_>,
+    scope: PlanScope<'_>,
+    row: &Row,
+) -> Result<TaskRunFacts, StoreError> {
     let optional = |name| row.get::<_, Option<String>>(name).unwrap_or_default();
     let spec: PlanTaskSpecification = decode(row.get("specification"))?;
+    let id: String = row.get("id");
+    let attempt_id = optional("attempt_id");
+    let quality_digest = optional("quality_digest");
+    let acceptance = if spec.engineering.is_some() && !quality_digest.is_empty() {
+        let run = task_runs::read(tx, scope, &id, &attempt_id).await?;
+        if run.command.engineering.is_some() && run.quality.is_some() {
+            Some(engineering::evidence(tx, &run).await?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let publication = row
         .get::<_, Option<&[u8]>>("publication")
         .map(decode)
@@ -128,7 +146,7 @@ fn task(row: &Row) -> Result<TaskRunFacts, StoreError> {
         publication.as_ref(),
     );
     Ok(TaskRunFacts {
-        id: row.get("id"),
+        id,
         key: row.get("proposed_task_key"),
         dependencies: spec.depends_on,
         allowance: spec.allowance,
@@ -142,7 +160,7 @@ fn task(row: &Row) -> Result<TaskRunFacts, StoreError> {
             .get::<_, Option<&[u8]>>("inputs")
             .map(decode)
             .transpose()?,
-        attempt_id: optional("attempt_id"),
+        attempt_id,
         parent_attempt_id: optional("parent_attempt_id"),
         state: optional("state"),
         has_feedback: row.get("has_feedback"),
@@ -152,7 +170,8 @@ fn task(row: &Row) -> Result<TaskRunFacts, StoreError> {
             .map(decode)
             .transpose()?,
         quality_state: optional("quality_state"),
-        quality_digest: optional("quality_digest"),
+        quality_digest,
+        acceptance,
         publication_id: optional("publication_id"),
         publication_state,
         publication,
@@ -172,12 +191,15 @@ async fn plan(
     let conversation_id: String = row.get("conversation_id");
     let approval_id: Option<String> = row.get("approval_id");
     let tasks = if let Some(id) = &approval_id {
-        let tasks = tx
-            .query(TASKS, &[id])
-            .await?
-            .iter()
-            .map(task)
-            .collect::<Result<Vec<_>, _>>()?;
+        let scope = PlanScope {
+            workspace,
+            project,
+            conversation: &conversation_id,
+        };
+        let mut tasks = Vec::new();
+        for row in tx.query(TASKS, &[id]).await? {
+            tasks.push(task(tx, scope, &row).await?);
+        }
         let expected: Vec<String> = row.get("task_ids");
         if tasks.iter().map(|t| &t.id).ne(&expected) {
             return Err(StoreError::CorruptState);

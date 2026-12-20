@@ -41,6 +41,11 @@ impl RequestContext {
 
     pub(super) fn store(&self, error: &StoreError) -> Status {
         match error {
+            StoreError::InvalidInput("independent_checks_required") => self.status(
+                Code::FailedPrecondition,
+                v1::ErrorReason::FailedPrecondition,
+                crate::publication_review::INDEPENDENT_CHECKS_REQUIRED,
+            ),
             StoreError::InvalidInput(_) => self.status(
                 Code::InvalidArgument,
                 v1::ErrorReason::InvalidInput,

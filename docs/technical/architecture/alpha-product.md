@@ -61,9 +61,9 @@ fresh project association before execution and does not reactivate old grants.
 Every project has independent model configuration revisions. Workspace-level
 model defaults are not supported.
 
-Fresh source research, skill discovery and automated task source selection still
-need implementation and qualification. The settings and membership APIs alone do
-not establish that execution flow.
+The [planning API](../../../proto/README.md#repository-planning) accepts one
+repository per turn. Qualification with live providers, cross-repository
+research, skill discovery and automated task source selection remain open.
 
 ## Project chat, context and capabilities
 

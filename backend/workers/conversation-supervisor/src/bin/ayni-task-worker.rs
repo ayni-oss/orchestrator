@@ -60,6 +60,7 @@ fn main() -> ExitCode {
         Some("quality-child") => quality::child(&env::args().nth(2).unwrap_or_default()),
         Some("quality-prepare") => quality::launch("prepare"),
         Some("quality-run") => quality::launch("quality"),
+        Some("verify-candidate") => quality::probes::launch(),
         Some("quality-seal") => quality::seal(),
         _ => asynchronous(),
     };
@@ -68,9 +69,9 @@ fn main() -> ExitCode {
         Err(error) => {
             if env::args().nth(1).as_deref() == Some("quality-child") {
                 eprintln!("quality sandbox setup failed: {error}");
-            } else {
-                eprintln!("task worker stopped; retained source and ledger require inspection");
+                return ExitCode::from(125);
             }
+            eprintln!("task worker stopped; retained source and ledger require inspection");
             ExitCode::FAILURE
         }
     }
@@ -183,7 +184,7 @@ async fn execute_command(worker: &Worker, command: &TaskCommand) -> Result {
     let stage = env::args().nth(1);
     match stage.as_deref() {
         Some("quality-freeze") => return quality::freeze(worker, command),
-        Some("quality-collect") => return quality::collect(worker).await,
+        Some("quality-collect") => return quality::collect(worker, command).await,
         _ => {}
     }
     let mut ledger = ledger::Ledger::open(&worker.root, command)?;

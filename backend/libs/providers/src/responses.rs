@@ -34,9 +34,49 @@ pub struct ResponseEvidence {
     pub content: String,
     pub usage: TokenUsage,
     pub failure_reason: String,
-    /// Validated function-call envelopes only; provider reasoning is discarded.
+    /// Only opaque provider continuation tokens, never plaintext reasoning or summaries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub continuation: Vec<Continuation>,
+    /// Validated function calls.
     #[serde(default)]
     pub tool_calls: Vec<FunctionCall>,
+}
+
+/// Stateless continuation belongs to the provider and is never projected or logged.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Continuation {
+    pub before_call: usize,
+    pub encrypted_content: String,
+    pub id: String,
+}
+
+impl std::fmt::Debug for Continuation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Continuation([redacted])")
+    }
+}
+
+fn encrypted_item(output: &Value, before_call: usize) -> Option<Continuation> {
+    let id = output.get("id")?.as_str()?;
+    let token = output.get("encrypted_content")?.as_str()?;
+    if id.is_empty()
+        || id.len() > 256
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+        || token.is_empty()
+        || token.len() > 65536
+        || !token
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_=+/".contains(&c))
+    {
+        return None;
+    }
+    Some(Continuation {
+        before_call,
+        encrypted_content: token.into(),
+        id: id.into(),
+    })
 }
 
 /// A model request has no authority until the session validates it against its frozen scope.
@@ -169,7 +209,7 @@ pub fn prepare_items_with_tools(
         "model":model,"instructions":instructions,"input":input,
         "tools":tools,
         "max_output_tokens":output,"store":false,"background":false,
-        "stream":true,"truncation":"disabled"
+        "stream":true,"truncation":"disabled","include":["reasoning.encrypted_content"]
     }))
     .map_err(|_| ResponseError::Configuration)?;
     Ok(PreparedRequest {
@@ -383,8 +423,9 @@ pub(crate) fn parse_response(bytes: &[u8]) -> Result<ResponseEvidence, ResponseE
     let response_id = text("id")?;
     let model = text("model")?;
     let mut tool_calls = Vec::new();
+    let mut continuation = Vec::new();
     let (content, failure_reason) = match body.get("status").and_then(Value::as_str) {
-        Some("completed") => match response_content(&body, &mut tool_calls) {
+        Some("completed") => match response_content(&body, &mut tool_calls, &mut continuation) {
             Ok(content) => (content, String::new()),
             Err(reason) => (String::new(), reason.into()),
         },
@@ -414,8 +455,13 @@ pub(crate) fn parse_response(bytes: &[u8]) -> Result<ResponseEvidence, ResponseE
         response_id,
         model,
         content,
-        failure_reason,
         tool_calls,
+        continuation: if failure_reason.is_empty() {
+            continuation
+        } else {
+            Vec::new()
+        },
+        failure_reason,
         usage: TokenUsage {
             input_tokens: count("input_tokens"),
             output_tokens: count("output_tokens"),
@@ -424,71 +470,85 @@ pub(crate) fn parse_response(bytes: &[u8]) -> Result<ResponseEvidence, ResponseE
     })
 }
 
+fn append_message(output: &Value, content: &mut String) -> Result<(), &'static str> {
+    if output.get("role").and_then(Value::as_str) != Some("assistant") {
+        return Err("provider_rejected");
+    }
+    for item in output
+        .get("content")
+        .and_then(Value::as_array)
+        .ok_or("provider_rejected")?
+    {
+        if item.get("type").and_then(Value::as_str) != Some("output_text") {
+            return Err("provider_rejected");
+        }
+        content.push_str(
+            item.get("text")
+                .and_then(Value::as_str)
+                .ok_or("provider_rejected")?,
+        );
+        if content.len() > 16384 {
+            return Err("provider_output_limit");
+        }
+    }
+    Ok(())
+}
+
+fn parse_function_call(output: &Value) -> Result<FunctionCall, &'static str> {
+    let field = |name: &str, max: usize| {
+        output
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|value| {
+                !value.is_empty() && value.len() <= max && !value.chars().any(char::is_control)
+            })
+            .map(str::to_owned)
+            .ok_or("provider_tool_rejected")
+    };
+    Ok(FunctionCall {
+        call_id: field("call_id", 128)?,
+        name: field("name", 128)?,
+        arguments: output
+            .get("arguments")
+            .and_then(Value::as_str)
+            .filter(|value| {
+                value.len()
+                    <= match output.get("name").and_then(Value::as_str) {
+                        Some("propose_plan") => 40960,
+                        Some("propose_file_changes") => 64 * 1024,
+                        _ => 4096,
+                    }
+            })
+            .ok_or("provider_tool_rejected")?
+            .to_owned(),
+    })
+}
+
 fn response_content(
     body: &Value,
     tool_calls: &mut Vec<FunctionCall>,
+    continuation: &mut Vec<Continuation>,
 ) -> Result<String, &'static str> {
     let outputs = body
         .get("output")
         .and_then(Value::as_array)
         .ok_or("provider_rejected")?;
     let mut content = String::new();
-    let mut reasoning = false;
+    let mut missing_token = false;
     for output in outputs {
         match output.get("type").and_then(Value::as_str) {
-            Some("message") => {
-                if output.get("role").and_then(Value::as_str) != Some("assistant") {
-                    return Err("provider_rejected");
-                }
-                for item in output
-                    .get("content")
-                    .and_then(Value::as_array)
-                    .ok_or("provider_rejected")?
+            Some("message") => append_message(output, &mut content)?,
+            Some("reasoning") => {
+                if let Some(item) =
+                    encrypted_item(output, tool_calls.len()).filter(|_| continuation.len() < 8)
                 {
-                    if item.get("type").and_then(Value::as_str) != Some("output_text") {
-                        return Err("provider_rejected");
-                    }
-                    content.push_str(
-                        item.get("text")
-                            .and_then(Value::as_str)
-                            .ok_or("provider_rejected")?,
-                    );
-                    if content.len() > 16384 {
-                        return Err("provider_output_limit");
-                    }
+                    continuation.push(item);
+                } else {
+                    missing_token = true;
                 }
             }
-            Some("reasoning") => reasoning = true, // Never retain or project reasoning.
             Some("function_call") => {
-                let field = |name: &str, max: usize| {
-                    output
-                        .get(name)
-                        .and_then(Value::as_str)
-                        .filter(|value| {
-                            !value.is_empty()
-                                && value.len() <= max
-                                && !value.chars().any(char::is_control)
-                        })
-                        .map(str::to_owned)
-                        .ok_or("provider_tool_rejected")
-                };
-                let call = FunctionCall {
-                    call_id: field("call_id", 128)?,
-                    name: field("name", 128)?,
-                    arguments: output
-                        .get("arguments")
-                        .and_then(Value::as_str)
-                        .filter(|value| {
-                            value.len()
-                                <= match output.get("name").and_then(Value::as_str) {
-                                    Some("propose_plan") => 40960,
-                                    Some("propose_file_changes") => 64 * 1024,
-                                    _ => 4096,
-                                }
-                        })
-                        .ok_or("provider_tool_rejected")?
-                        .to_owned(),
-                };
+                let call = parse_function_call(output)?;
                 if tool_calls.len() >= 8 {
                     return Err("provider_tool_limit");
                 }
@@ -497,12 +557,14 @@ fn response_content(
             _ => return Err("provider_rejected"),
         }
     }
-    // Reasoning models require these items on continuation. This execution
-    // profile discards them. A single terminal proposal needs no continuation.
+    // A final answer or proposal needs no opaque state. Read calls must be
+    // resumable with store=false and without projecting provider reasoning.
     let terminal_proposal = matches!(tool_calls.as_slice(), [call] if matches!(
         call.name.as_str(), "propose_plan" | "propose_file_changes" | "request_task_recovery"
     ));
-    if reasoning && !tool_calls.is_empty() && !terminal_proposal {
+    if tool_calls.is_empty() || terminal_proposal {
+        continuation.clear();
+    } else if missing_token {
         return Err("provider_tool_rejected");
     }
     if content.is_empty() && tool_calls.is_empty() {
@@ -540,6 +602,7 @@ mod tests {
         .unwrap();
         let body: Value = serde_json::from_slice(&request.bytes).unwrap();
         assert_eq!(body["store"], false);
+        assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
         assert_eq!(body["background"], false);
         assert_eq!(body["truncation"], "disabled");
         assert!(body.get("previous_response_id").is_none());
@@ -577,6 +640,38 @@ mod tests {
                 parsed.failure_reason.is_empty(),
                 name != "read_project_status"
             );
+        }
+    }
+
+    #[test]
+    fn read_continuation_preserves_only_ordered_bounded_opaque_items() {
+        let mut body = json!({"id":"resp","model":"model","status":"completed","output":[
+            {"type":"reasoning","id":"rs_a","encrypted_content":"opaque-one","summary":[{"text":"do not persist"}]},
+            {"type":"function_call","call_id":"call_1","name":"read_project_status","arguments":"{}"},
+            {"type":"reasoning","id":"rs_b","encrypted_content":"opaque-two","content":"do not persist"},
+            {"type":"function_call","call_id":"call_2","name":"read_project_instructions","arguments":"{}"}]});
+        let parse = |body: &Value| parse_response(&serde_json::to_vec(body).unwrap()).unwrap();
+        let response = parse(&body);
+        assert!(response.failure_reason.is_empty());
+        assert_eq!(response.continuation.len(), 2);
+        assert_eq!(response.continuation[0].before_call, 0);
+        assert_eq!(response.continuation[1].before_call, 1);
+        assert!(!format!("{response:?}").contains("opaque"));
+        assert!(
+            !serde_json::to_string(&response)
+                .unwrap()
+                .contains("do not persist")
+        );
+        for invalid in [
+            json!(""),
+            json!("bad token"),
+            json!("a".repeat(65_537)),
+            Value::Null,
+        ] {
+            body["output"][2]["encrypted_content"] = invalid;
+            let response = parse(&body);
+            assert_eq!(response.failure_reason, "provider_tool_rejected");
+            assert!(response.continuation.is_empty());
         }
     }
 

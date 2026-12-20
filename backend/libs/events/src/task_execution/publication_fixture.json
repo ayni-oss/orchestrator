@@ -1,0 +1,21 @@
+{
+  "read": ["src/lib.rs"],
+  "edit": [],
+  "create": ["task-result.txt"],
+  "delete": [],
+  "commands": [],
+  "checks": [
+    {
+      "id": "result-bytes",
+      "bin": "rust-harness",
+      "args": [
+        "task-quality-fixture",
+        "task_quality_fixture",
+        "fn main() -> std::io::Result<()> { print!(\"{}\", std::fs::read_to_string(\"task-result.txt\")?); Ok(()) }"
+      ],
+      "expected_stdout": "Task execution fixture completed.\n",
+      "expect_success": true
+    }
+  ],
+  "max_rounds": 1
+}

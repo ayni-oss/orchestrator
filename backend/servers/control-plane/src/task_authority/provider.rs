@@ -23,10 +23,12 @@ pub(super) async fn dispatch(
         .task_provider_inputs(&attempt, generation, uid)
         .await
         .map_err(|_| StatusCode::CONFLICT)?;
+    let mut paths = std::collections::BTreeSet::new();
     if files.len() > 64
-        || files
-            .iter()
-            .any(|f| !command.source_paths.is_empty() && !command.source_paths.contains(&f.path))
+        || files.iter().map(|f| f.content.len()).sum::<usize>() > 128 * 1024
+        || files.iter().any(|f| {
+            !command.can_read(&f.path) || !paths.insert(&f.path) || f.content.contains('\0')
+        })
     {
         return Err(StatusCode::BAD_REQUEST);
     }

@@ -1,5 +1,5 @@
 use super::{
-    Fixture, PublicationOutcome, Result, StoreError, Supervisor, Uuid, Worker, fixture, key,
+    Fixture, PublicationOutcome, Result, StoreError, Supervisor, Uuid, Worker, engineering, key,
 };
 use ayni_orchestrator_workflow_postgres::store::{
     connections::SaveGithub,
@@ -136,6 +136,53 @@ async fn claim(f: &Fixture, url: &str, uid: &str) -> Result<String> {
     Ok(receipt.publication_id)
 }
 
+async fn verify_research(f: &Fixture, publication_id: &str, repository: &str) -> Result {
+    use ayni_orchestrator_workflow_postgres::store::research::{Admission, Request};
+    let scope = f.scope();
+    let request = Request {
+        scope,
+        publication_id,
+        key: &key(),
+        content: "Revise the original PR",
+        repository_id: "",
+        branch: "",
+    };
+    assert!(matches!(
+        f.store.research_target(request).await,
+        Err(StoreError::TaskExecutionConflict)
+    ));
+    grant(f, repository).await?;
+    let Admission::Resolve(target) = f.store.research_target(request).await? else {
+        return Err("unexpected replay".into());
+    };
+    assert_eq!(target.snapshot.repository_id, repository);
+    assert_eq!(target.snapshot.publication_id, publication_id);
+    assert_eq!(
+        target.snapshot.source_ref,
+        format!("refs/heads/task/{publication_id}")
+    );
+    let task = f.store.get_task(scope, &f.attempts[0].task_id).await?;
+    assert_eq!(target.snapshot.follows_plan_id, task.plan_id);
+
+    let other = f
+        .store
+        .create_conversation(&key(), &f.workspace, &f.project, "Different request")
+        .await?
+        .resource;
+    let foreign = Request {
+        scope: ayni_orchestrator_workflow_postgres::plans::PlanScope {
+            conversation: &other.id,
+            ..scope
+        },
+        ..request
+    };
+    assert!(matches!(
+        f.store.research_target(foreign).await,
+        Err(StoreError::NotFound)
+    ));
+    Ok(())
+}
+
 async fn signing_permit(f: &Fixture, binding: (&str, &str), id: &str, uid: &str) -> Result {
     let permit = Worker::BeginSigning {
         tree_sha: "c".repeat(40),
@@ -181,7 +228,7 @@ pub async fn prove() -> Result {
     // The completed helper task becomes catalog-backed before publication review.
     let full_name = format!("example/membership-{}", key());
     let url = format!("https://github.com/{full_name}.git");
-    let mut f = fixture(1, None, &url).await?;
+    let mut f = engineering::verified(&url).await?;
     let repository = connect_catalog(&f, &full_name).await?;
     grant(&f, &repository).await?;
     let attempt = &f.attempts[0];
@@ -276,5 +323,5 @@ pub async fn prove() -> Result {
                 .authorized
         );
     }
-    Ok(())
+    verify_research(&f, id, &repository).await
 }

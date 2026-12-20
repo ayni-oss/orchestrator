@@ -32,7 +32,7 @@ pub(super) fn can_recheck(
         && outcome.is_some_and(|o| o.safe_reason == "publication_identity_conflict")
 }
 
-const SELECT: &str = "SELECT command,state,generation,pod_uid,COALESCE(workflow_ts_seconds(lease_until),0),commit_sha,tree_sha,outcome FROM workflow_task_publications";
+pub(super) const SELECT: &str = "SELECT command,state,generation,pod_uid,COALESCE(workflow_ts_seconds(lease_until),0),commit_sha,tree_sha,outcome FROM workflow_task_publications";
 pub(super) async fn lock(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.query_one(
         "SELECT pg_advisory_xact_lock($1)",
@@ -47,7 +47,7 @@ fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, StoreError> {
 fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, StoreError> {
     serde_json::from_slice(bytes).map_err(|_| StoreError::CorruptState)
 }
-fn row(row: &Row) -> Result<PublicationRun, StoreError> {
+pub(super) fn row(row: &Row) -> Result<PublicationRun, StoreError> {
     Ok(PublicationRun {
         command: decode(&row.get::<_, Vec<u8>>(0))?,
         state: row.get(1),

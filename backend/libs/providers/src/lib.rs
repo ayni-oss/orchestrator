@@ -4,6 +4,7 @@ use rig_core::providers::openai;
 mod anthropic;
 pub mod coding;
 mod plan_proposals;
+pub use plan_proposals::engineering_tool;
 pub mod responses;
 mod streaming;
 
