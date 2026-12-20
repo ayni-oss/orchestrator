@@ -1,3 +1,4 @@
+mod bootstrap;
 mod credentials;
 mod images;
 mod import;
@@ -125,7 +126,7 @@ fn print_status(status: &Status, running: bool) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(&value)?);
     Ok(())
 }
-fn preflight() -> Result<()> {
+fn preflight() -> Result<bool> {
     for name in [
         "AYNI_ORCHESTRATOR_CONTEXT",
         "AYNI_ORCHESTRATOR_NAMESPACE",
@@ -151,16 +152,17 @@ fn preflight() -> Result<()> {
         "Docker Desktop Kubernetes context unavailable"
     );
     images::validate_node()?;
-    credentials::ensure_local()?;
     ensure!(
         process::output(Command::new("helm").args(["version", "--template", "{{ .Version }}"]))?
             .starts_with("v4.1.1"),
         "Helm 4.1.1 required"
     );
-    Ok(())
+    let installed = bootstrap::installed()?;
+    credentials::ensure_local()?;
+    Ok(installed)
 }
 fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
-    preflight()?;
+    let installed = preflight()?;
     let previous = state::read(directory).unwrap_or_default();
     let checkout = env::current_dir()?;
     let mut status = Status {
@@ -171,7 +173,7 @@ fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
         url: URL.into(),
         ..Status::default()
     };
-    if previous.checkout == checkout {
+    if installed && previous.checkout == checkout {
         status.active = previous.active;
         status.images = previous.images;
     }
@@ -187,6 +189,8 @@ fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
     if !Path::new("target/debug/workflow-gateway").is_file() {
         process::run(Command::new("cargo").args([
             "build",
+            "--target-dir",
+            "target",
             "--locked",
             "-p",
             "ayni-orchestrator-control-plane",

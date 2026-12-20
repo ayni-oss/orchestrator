@@ -1,6 +1,6 @@
 # Installation
 
-To run the web application, start the local controller against a provisioned
+To run the web application, start the local controller against a running
 Docker Desktop installation. It builds the images, updates the release and
 serves the application on loopback. For a backend-only installation on a
 trusted cluster with its own PostgreSQL and JetStream services, follow
@@ -17,22 +17,25 @@ trusted cluster with its own PostgreSQL and JetStream services, follow
 
 ## Check the cluster
 
-The current controller starts an existing local installation. On a fresh
-cluster it expects the application namespace and deployed migration container
-to exist before its first Helm upgrade. Clean-cluster bootstrap is an open
-installation requirement.
-
-Check the node, namespace ownership and release before starting the controller.
+Check the node before starting the controller.
 
 ```sh
 kubectl --context docker-desktop get nodes -L kubernetes.io/arch
+```
+
+The node should be `Ready` and `arm64`. On an empty cluster the controller
+creates the local namespace and installs the release. On a cluster with an
+existing installation, check ownership and the running deployment.
+
+```sh
 kubectl --context docker-desktop get namespace ayni-orchestrator-live -L orchestrator.ayni.dev/environment
 helm --kube-context docker-desktop -n ayni-orchestrator-live status ayni-orchestrator
 kubectl --context docker-desktop -n ayni-orchestrator-live get deployment/control-plane
 ```
 
-The node should be `Ready` and `arm64`, the namespace label should read
-`local`, and the release and Deployment should exist.
+The namespace label should read `local` and the release should own the
+Deployment. If volumes remain without the release, restore the original
+installation before starting. The controller will preserve the volumes.
 
 ## Start the application
 
