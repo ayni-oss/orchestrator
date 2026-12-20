@@ -12,7 +12,16 @@ struct TreeEntry {
     mode: String,
     #[serde(rename = "type")]
     kind: &'static str,
-    content: String,
+    #[serde(flatten)]
+    edit: BlobEdit,
+}
+
+// GitHub accepts either content or a SHA. Only a null SHA deletes a path.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum BlobEdit {
+    Write { content: String },
+    Delete { sha: () },
 }
 
 #[derive(Serialize)]
@@ -119,31 +128,35 @@ async fn tree_input(prepared: &Prepared, source: &str) -> Result<TreeRequest> {
         .ok_or("invalid tree listing")?
         .split(|byte| *byte == 0);
     let mut tree = Vec::new();
-    let mut bytes = 0;
     while let Some(header) = fields.next() {
         let path = str::from_utf8(fields.next().ok_or("missing tree path")?)?;
         let parts: Vec<_> = str::from_utf8(header)?.split(' ').collect();
-        let [_, mode, _, blob, action] = parts.as_slice() else {
-            return Err("invalid git entry".into());
-        };
-        if !matches!(*mode, "100644" | "100755")
-            || !matches!(*action, "A" | "M")
-            || !oid(blob)
-            || path.is_empty()
-            || tree.len() >= 16
-        {
+        if path.is_empty() || tree.len() >= 16 {
             return Err("unsupported publication entry".into());
         }
-        let content = git::git(root, &["cat-file", "blob", blob], None).await?;
-        bytes += content.len();
-        if bytes > 32 * 1024 {
-            return Err("publication tree exceeds reviewed worker scope".into());
-        }
+        let (mode, edit) = match parts.as_slice() {
+            [":100644", "000000", _, _, "D"] => ("100644", BlobEdit::Delete { sha: () }),
+            [_, mode @ ("100644" | "100755"), _, blob, "A" | "M"] if oid(blob) => {
+                let content = git::git(root, &["cat-file", "blob", blob], None).await?;
+                // Each reviewed file is bounded independently. A later repair
+                // can retain an earlier round's edits in its cumulative patch.
+                if content.len() > 32 * 1024 || content.contains(&0) {
+                    return Err("publication blob exceeds reviewed worker scope".into());
+                }
+                (
+                    *mode,
+                    BlobEdit::Write {
+                        content: String::from_utf8(content)?,
+                    },
+                )
+            }
+            _ => return Err("unsupported publication entry".into()),
+        };
         tree.push(TreeEntry {
             path: path.into(),
-            mode: (*mode).into(),
+            mode: mode.into(),
             kind: "blob",
-            content: String::from_utf8(content)?,
+            edit,
         });
     }
     if tree.is_empty() || !oid(&base_tree) {

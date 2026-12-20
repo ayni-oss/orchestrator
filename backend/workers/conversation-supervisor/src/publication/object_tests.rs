@@ -27,6 +27,43 @@ fn github_supplies_identity_and_signature() -> Result {
 }
 
 #[tokio::test]
+async fn cumulative_deletion_uses_a_null_sha_without_content() -> Result {
+    let root = tempfile::tempdir()?;
+    let (mut conf, mut command, pack) = git::tests::fixture(root.path())?;
+    conf.fixture = false;
+    conf.app = Some(bot());
+    command.app = conf.app.clone();
+    command.patch_digest = digest(command.patch.as_bytes());
+    let first = git::prepare(&conf, &command, &pack).await?;
+    git::git(
+        &first.root,
+        &["update-index", "--force-remove", "src/lib.rs"],
+        None,
+    )
+    .await?;
+    command.patch = String::from_utf8(
+        git::git(
+            &first.root,
+            &["diff", "--cached", "--no-renames", &command.source_commit],
+            None,
+        )
+        .await?,
+    )?;
+    command.patch_digest = digest(command.patch.as_bytes());
+    let final_patch = git::prepare(&conf, &command, &pack).await?;
+    assert_ne!(first.tree, final_patch.tree);
+    let request = tree_input(&final_patch, &command.source_commit).await?;
+    assert_eq!(
+        serde_json::to_value(&request.tree)?,
+        serde_json::json!([
+            {"path":"publication-result.txt","mode":"100644","type":"blob","content":"accepted\n"},
+            {"path":"src/lib.rs","mode":"100644","type":"blob","sha":null}
+        ])
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn candidate_and_signed_payload_must_be_identical() -> Result {
     let root = tempfile::tempdir()?;
     let (mut conf, mut command, pack) = git::tests::fixture(root.path())?;
@@ -44,7 +81,10 @@ async fn candidate_and_signed_payload_must_be_identical() -> Result {
     let tree = tree_input(&prepared, &command.source_commit).await?;
     assert_eq!(tree.tree.len(), 1);
     assert_eq!(tree.tree[0].path, "publication-result.txt");
-    assert_eq!(tree.tree[0].content, "accepted\n");
+    assert_eq!(
+        serde_json::to_value(&tree.tree[0])?["content"],
+        "accepted\n"
+    );
     let headers = format!(
         "tree {}\nparent {}\nauthor {} <{}> 1700000000 +0000\ncommitter GitHub <noreply@github.com> 1700000000 +0000",
         prepared.tree,

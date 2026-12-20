@@ -81,9 +81,11 @@ the original coding workspace.
 ### Commit and branch
 
 The publisher applies the accepted patch to the frozen Git index without
-checking out files or running repository hooks. It sends supported UTF-8 file
-changes to GitHub’s Git Trees API and compares the returned tree ID to
-`git write-tree`. GitHub must already have the exact base tree and parent commit.
+checking out files or running repository hooks. It sends the cumulative
+changes to the [Git Trees API](https://docs.github.com/en/rest/git/trees#create-a-tree).
+Added and edited UTF-8 files carry content. A deletion carries only a null
+SHA alongside the file metadata. The returned tree must match `git write-tree`.
+GitHub must already have the exact base tree and parent commit.
 An unpublished integration snapshot cannot be substituted with a moving branch.
 
 The [Git commits API](https://docs.github.com/en/rest/git/commits#create-a-commit)
