@@ -748,6 +748,20 @@ async fn runtime_preparation_rpc(
             get_repository_runtime,
             v1::GetRepositoryRuntimeRequest
         ),
+        "ReviewRepositoryUpgrade" => forward!(
+            body,
+            gateway.runtime_preparation(),
+            review_repository_upgrade,
+            v1::ReviewRepositoryUpgradeRequest,
+            55
+        ),
+        "OpenRepositoryUpgrade" => forward!(
+            body,
+            gateway.runtime_preparation(),
+            open_repository_upgrade,
+            v1::OpenRepositoryUpgradeRequest,
+            105
+        ),
         "GetRuntimeSigningPullRequest" => forward!(
             body,
             gateway.runtime_preparation(),

@@ -85,6 +85,7 @@ impl Args {
             "repo status" => ("repo", 1),
             "repo allow" | "repo attach" => ("repo approve", 1),
             "repo inspect" => ("repo base", 1),
+            "repo upgrade" => ("repo base approve", 1),
             "repo prepare" => ("repo base seconds build registry signer approve", 1),
             "request" => (
                 "repo base file criterion seconds tokens approve",
@@ -109,6 +110,11 @@ impl Args {
 
     fn check(&self) -> Result<()> {
         let (keys, limit) = self.allowed_arguments()?;
+        if self.cmd == "repo upgrade"
+            && (!self.flag("base") || (self.pos.is_empty() && !self.flag("repo")))
+        {
+            return Err(Error::usage("Use repo upgrade REPO --base BRANCH."));
+        }
         if self.cmd == "project model"
             && self.pos.is_empty()
             && ["input-tokens", "output-tokens", "total-tokens", "approve"]
@@ -202,6 +208,10 @@ mod tests {
             "run --approve",
             "run --build",
             "repo prepare a b",
+            "repo upgrade --base main",
+            "repo upgrade org/tool",
+            "repo upgrade org/tool --base main --build",
+            "repo upgrade org/tool --base main --repo other",
             "publish --approve abc --approve xyz",
             "project",
             "status typo",

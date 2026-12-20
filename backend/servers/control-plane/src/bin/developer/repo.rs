@@ -13,6 +13,8 @@ mod connect;
 mod inspect;
 #[path = "repo/prepare.rs"]
 mod prepare;
+#[path = "repo/upgrade.rs"]
+mod upgrade;
 
 pub(super) async fn execute(c: &mut Cli) -> Result<Value> {
     let selector = c
@@ -27,9 +29,10 @@ pub(super) async fn execute(c: &mut Cli) -> Result<Value> {
         "repo allow" => allow(c, &selector).await,
         "repo attach" => attach(c, &selector).await,
         "repo inspect" => inspect::execute(c, &selector).await,
+        "repo upgrade" => upgrade::execute(c, &selector).await,
         "repo prepare" => prepare::execute(c, &selector).await,
         _ => Err(Error::usage(
-            "Choose repo status, allow, attach, inspect or prepare.",
+            "Choose repo connect, status, allow, attach, inspect, upgrade or prepare.",
         )),
     }
 }

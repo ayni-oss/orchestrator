@@ -1,5 +1,6 @@
 //! Candidate observations are read from the selected attempt. A human verdict
 //! is scoped to one pending criterion and cannot replace an executable check.
+use super::super::validation::digest;
 use super::{Cli, Error, Result, attempt, evidence, selection, v1};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -63,14 +64,6 @@ pub(super) async fn fetch(
         .into_inner();
     validate(run, spec, &ev)?;
     Ok(ev)
-}
-
-pub(super) fn digest(value: &str) -> bool {
-    value.strip_prefix("sha256:").is_some_and(|v| {
-        v.len() == 64
-            && v.bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    })
 }
 
 fn validate(run: &v1::TaskAttempt, spec: &v1::PlanTaskSpecification, ev: &Evidence) -> Result<()> {

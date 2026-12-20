@@ -458,6 +458,50 @@ export interface GetRepositoryRuntimeReceiptResponse {
   run?: RepositoryRuntimeRun | undefined;
 }
 
+/** Operator-reviewed, lock-only upgrade before a compatible runtime exists. */
+export interface ReviewRepositoryUpgradeRequest {
+  workspaceId: string;
+  projectId: string;
+  repositoryId: string;
+  inspectionId: string;
+  expectedConnectionRevision: string;
+  baseBranch: string;
+  expectedCommitSha: string;
+}
+
+export interface RepositoryUpgrade {
+  source?: ReviewRepositoryUpgradeRequest | undefined;
+  repository: string;
+  providerRepositoryId: string;
+  fromVersion: string;
+  toVersion: string;
+  policyDigest: string;
+  lockDigest: string;
+  lockFingerprint: string;
+  proposedLockDigest: string;
+  proposedLockFingerprint: string;
+  branch: string;
+  title: string;
+  botLogin: string;
+  botUserId: string;
+}
+
+export interface ReviewRepositoryUpgradeResponse {
+  review?: RepositoryUpgrade | undefined;
+  publicationAllowed: boolean;
+}
+
+export interface OpenRepositoryUpgradeRequest {
+  review?: RepositoryUpgrade | undefined;
+}
+
+export interface OpenRepositoryUpgradeResponse {
+  url: string;
+  headSha: string;
+  branch: string;
+  state: string;
+}
+
 function createBaseRuntimeSigner(): RuntimeSigner {
   return {
     id: "",
@@ -6290,6 +6334,822 @@ export const GetRepositoryRuntimeReceiptResponse: MessageFns<GetRepositoryRuntim
   },
 };
 
+function createBaseReviewRepositoryUpgradeRequest(): ReviewRepositoryUpgradeRequest {
+  return {
+    workspaceId: "",
+    projectId: "",
+    repositoryId: "",
+    inspectionId: "",
+    expectedConnectionRevision: "0",
+    baseBranch: "",
+    expectedCommitSha: "",
+  };
+}
+
+export const ReviewRepositoryUpgradeRequest: MessageFns<ReviewRepositoryUpgradeRequest> = {
+  encode(message: ReviewRepositoryUpgradeRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.workspaceId !== "") {
+      writer.uint32(10).string(message.workspaceId);
+    }
+    if (message.projectId !== "") {
+      writer.uint32(18).string(message.projectId);
+    }
+    if (message.repositoryId !== "") {
+      writer.uint32(26).string(message.repositoryId);
+    }
+    if (message.inspectionId !== "") {
+      writer.uint32(34).string(message.inspectionId);
+    }
+    if (message.expectedConnectionRevision !== "0") {
+      writer.uint32(40).uint64(message.expectedConnectionRevision);
+    }
+    if (message.baseBranch !== "") {
+      writer.uint32(50).string(message.baseBranch);
+    }
+    if (message.expectedCommitSha !== "") {
+      writer.uint32(58).string(message.expectedCommitSha);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReviewRepositoryUpgradeRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseReviewRepositoryUpgradeRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.workspaceId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.projectId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.repositoryId = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.inspectionId = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.expectedConnectionRevision = reader.uint64().toString();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.baseBranch = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.expectedCommitSha = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ReviewRepositoryUpgradeRequest {
+    return {
+      workspaceId: isSet(object.workspaceId)
+        ? globalThis.String(object.workspaceId)
+        : isSet(object.workspace_id)
+        ? globalThis.String(object.workspace_id)
+        : "",
+      projectId: isSet(object.projectId)
+        ? globalThis.String(object.projectId)
+        : isSet(object.project_id)
+        ? globalThis.String(object.project_id)
+        : "",
+      repositoryId: isSet(object.repositoryId)
+        ? globalThis.String(object.repositoryId)
+        : isSet(object.repository_id)
+        ? globalThis.String(object.repository_id)
+        : "",
+      inspectionId: isSet(object.inspectionId)
+        ? globalThis.String(object.inspectionId)
+        : isSet(object.inspection_id)
+        ? globalThis.String(object.inspection_id)
+        : "",
+      expectedConnectionRevision: isSet(object.expectedConnectionRevision)
+        ? globalThis.String(object.expectedConnectionRevision)
+        : isSet(object.expected_connection_revision)
+        ? globalThis.String(object.expected_connection_revision)
+        : "0",
+      baseBranch: isSet(object.baseBranch)
+        ? globalThis.String(object.baseBranch)
+        : isSet(object.base_branch)
+        ? globalThis.String(object.base_branch)
+        : "",
+      expectedCommitSha: isSet(object.expectedCommitSha)
+        ? globalThis.String(object.expectedCommitSha)
+        : isSet(object.expected_commit_sha)
+        ? globalThis.String(object.expected_commit_sha)
+        : "",
+    };
+  },
+
+  toJSON(message: ReviewRepositoryUpgradeRequest): unknown {
+    const obj: any = {};
+    if (message.workspaceId !== "") {
+      obj.workspaceId = message.workspaceId;
+    }
+    if (message.projectId !== "") {
+      obj.projectId = message.projectId;
+    }
+    if (message.repositoryId !== "") {
+      obj.repositoryId = message.repositoryId;
+    }
+    if (message.inspectionId !== "") {
+      obj.inspectionId = message.inspectionId;
+    }
+    if (message.expectedConnectionRevision !== "0") {
+      obj.expectedConnectionRevision = message.expectedConnectionRevision;
+    }
+    if (message.baseBranch !== "") {
+      obj.baseBranch = message.baseBranch;
+    }
+    if (message.expectedCommitSha !== "") {
+      obj.expectedCommitSha = message.expectedCommitSha;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ReviewRepositoryUpgradeRequest>): ReviewRepositoryUpgradeRequest {
+    return ReviewRepositoryUpgradeRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ReviewRepositoryUpgradeRequest>): ReviewRepositoryUpgradeRequest {
+    const message = createBaseReviewRepositoryUpgradeRequest();
+    message.workspaceId = object.workspaceId ?? "";
+    message.projectId = object.projectId ?? "";
+    message.repositoryId = object.repositoryId ?? "";
+    message.inspectionId = object.inspectionId ?? "";
+    message.expectedConnectionRevision = object.expectedConnectionRevision ?? "0";
+    message.baseBranch = object.baseBranch ?? "";
+    message.expectedCommitSha = object.expectedCommitSha ?? "";
+    return message;
+  },
+};
+
+function createBaseRepositoryUpgrade(): RepositoryUpgrade {
+  return {
+    source: undefined,
+    repository: "",
+    providerRepositoryId: "0",
+    fromVersion: "",
+    toVersion: "",
+    policyDigest: "",
+    lockDigest: "",
+    lockFingerprint: "",
+    proposedLockDigest: "",
+    proposedLockFingerprint: "",
+    branch: "",
+    title: "",
+    botLogin: "",
+    botUserId: "0",
+  };
+}
+
+export const RepositoryUpgrade: MessageFns<RepositoryUpgrade> = {
+  encode(message: RepositoryUpgrade, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.source !== undefined) {
+      ReviewRepositoryUpgradeRequest.encode(message.source, writer.uint32(10).fork()).join();
+    }
+    if (message.repository !== "") {
+      writer.uint32(18).string(message.repository);
+    }
+    if (message.providerRepositoryId !== "0") {
+      writer.uint32(24).uint64(message.providerRepositoryId);
+    }
+    if (message.fromVersion !== "") {
+      writer.uint32(34).string(message.fromVersion);
+    }
+    if (message.toVersion !== "") {
+      writer.uint32(42).string(message.toVersion);
+    }
+    if (message.policyDigest !== "") {
+      writer.uint32(50).string(message.policyDigest);
+    }
+    if (message.lockDigest !== "") {
+      writer.uint32(58).string(message.lockDigest);
+    }
+    if (message.lockFingerprint !== "") {
+      writer.uint32(66).string(message.lockFingerprint);
+    }
+    if (message.proposedLockDigest !== "") {
+      writer.uint32(74).string(message.proposedLockDigest);
+    }
+    if (message.proposedLockFingerprint !== "") {
+      writer.uint32(82).string(message.proposedLockFingerprint);
+    }
+    if (message.branch !== "") {
+      writer.uint32(90).string(message.branch);
+    }
+    if (message.title !== "") {
+      writer.uint32(98).string(message.title);
+    }
+    if (message.botLogin !== "") {
+      writer.uint32(106).string(message.botLogin);
+    }
+    if (message.botUserId !== "0") {
+      writer.uint32(112).uint64(message.botUserId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): RepositoryUpgrade {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseRepositoryUpgrade();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.source = ReviewRepositoryUpgradeRequest.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.repository = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.providerRepositoryId = reader.uint64().toString();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.fromVersion = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.toVersion = reader.string();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.policyDigest = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.lockDigest = reader.string();
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.lockFingerprint = reader.string();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.proposedLockDigest = reader.string();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.proposedLockFingerprint = reader.string();
+            continue;
+          }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.branch = reader.string();
+            continue;
+          }
+          case 12: {
+            if (tag !== 98) {
+              break;
+            }
+
+            message.title = reader.string();
+            continue;
+          }
+          case 13: {
+            if (tag !== 106) {
+              break;
+            }
+
+            message.botLogin = reader.string();
+            continue;
+          }
+          case 14: {
+            if (tag !== 112) {
+              break;
+            }
+
+            message.botUserId = reader.uint64().toString();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): RepositoryUpgrade {
+    return {
+      source: isSet(object.source) ? ReviewRepositoryUpgradeRequest.fromJSON(object.source) : undefined,
+      repository: isSet(object.repository) ? globalThis.String(object.repository) : "",
+      providerRepositoryId: isSet(object.providerRepositoryId)
+        ? globalThis.String(object.providerRepositoryId)
+        : isSet(object.provider_repository_id)
+        ? globalThis.String(object.provider_repository_id)
+        : "0",
+      fromVersion: isSet(object.fromVersion)
+        ? globalThis.String(object.fromVersion)
+        : isSet(object.from_version)
+        ? globalThis.String(object.from_version)
+        : "",
+      toVersion: isSet(object.toVersion)
+        ? globalThis.String(object.toVersion)
+        : isSet(object.to_version)
+        ? globalThis.String(object.to_version)
+        : "",
+      policyDigest: isSet(object.policyDigest)
+        ? globalThis.String(object.policyDigest)
+        : isSet(object.policy_digest)
+        ? globalThis.String(object.policy_digest)
+        : "",
+      lockDigest: isSet(object.lockDigest)
+        ? globalThis.String(object.lockDigest)
+        : isSet(object.lock_digest)
+        ? globalThis.String(object.lock_digest)
+        : "",
+      lockFingerprint: isSet(object.lockFingerprint)
+        ? globalThis.String(object.lockFingerprint)
+        : isSet(object.lock_fingerprint)
+        ? globalThis.String(object.lock_fingerprint)
+        : "",
+      proposedLockDigest: isSet(object.proposedLockDigest)
+        ? globalThis.String(object.proposedLockDigest)
+        : isSet(object.proposed_lock_digest)
+        ? globalThis.String(object.proposed_lock_digest)
+        : "",
+      proposedLockFingerprint: isSet(object.proposedLockFingerprint)
+        ? globalThis.String(object.proposedLockFingerprint)
+        : isSet(object.proposed_lock_fingerprint)
+        ? globalThis.String(object.proposed_lock_fingerprint)
+        : "",
+      branch: isSet(object.branch) ? globalThis.String(object.branch) : "",
+      title: isSet(object.title) ? globalThis.String(object.title) : "",
+      botLogin: isSet(object.botLogin)
+        ? globalThis.String(object.botLogin)
+        : isSet(object.bot_login)
+        ? globalThis.String(object.bot_login)
+        : "",
+      botUserId: isSet(object.botUserId)
+        ? globalThis.String(object.botUserId)
+        : isSet(object.bot_user_id)
+        ? globalThis.String(object.bot_user_id)
+        : "0",
+    };
+  },
+
+  toJSON(message: RepositoryUpgrade): unknown {
+    const obj: any = {};
+    if (message.source !== undefined) {
+      obj.source = ReviewRepositoryUpgradeRequest.toJSON(message.source);
+    }
+    if (message.repository !== "") {
+      obj.repository = message.repository;
+    }
+    if (message.providerRepositoryId !== "0") {
+      obj.providerRepositoryId = message.providerRepositoryId;
+    }
+    if (message.fromVersion !== "") {
+      obj.fromVersion = message.fromVersion;
+    }
+    if (message.toVersion !== "") {
+      obj.toVersion = message.toVersion;
+    }
+    if (message.policyDigest !== "") {
+      obj.policyDigest = message.policyDigest;
+    }
+    if (message.lockDigest !== "") {
+      obj.lockDigest = message.lockDigest;
+    }
+    if (message.lockFingerprint !== "") {
+      obj.lockFingerprint = message.lockFingerprint;
+    }
+    if (message.proposedLockDigest !== "") {
+      obj.proposedLockDigest = message.proposedLockDigest;
+    }
+    if (message.proposedLockFingerprint !== "") {
+      obj.proposedLockFingerprint = message.proposedLockFingerprint;
+    }
+    if (message.branch !== "") {
+      obj.branch = message.branch;
+    }
+    if (message.title !== "") {
+      obj.title = message.title;
+    }
+    if (message.botLogin !== "") {
+      obj.botLogin = message.botLogin;
+    }
+    if (message.botUserId !== "0") {
+      obj.botUserId = message.botUserId;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<RepositoryUpgrade>): RepositoryUpgrade {
+    return RepositoryUpgrade.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<RepositoryUpgrade>): RepositoryUpgrade {
+    const message = createBaseRepositoryUpgrade();
+    message.source = (object.source !== undefined && object.source !== null)
+      ? ReviewRepositoryUpgradeRequest.fromPartial(object.source)
+      : undefined;
+    message.repository = object.repository ?? "";
+    message.providerRepositoryId = object.providerRepositoryId ?? "0";
+    message.fromVersion = object.fromVersion ?? "";
+    message.toVersion = object.toVersion ?? "";
+    message.policyDigest = object.policyDigest ?? "";
+    message.lockDigest = object.lockDigest ?? "";
+    message.lockFingerprint = object.lockFingerprint ?? "";
+    message.proposedLockDigest = object.proposedLockDigest ?? "";
+    message.proposedLockFingerprint = object.proposedLockFingerprint ?? "";
+    message.branch = object.branch ?? "";
+    message.title = object.title ?? "";
+    message.botLogin = object.botLogin ?? "";
+    message.botUserId = object.botUserId ?? "0";
+    return message;
+  },
+};
+
+function createBaseReviewRepositoryUpgradeResponse(): ReviewRepositoryUpgradeResponse {
+  return { review: undefined, publicationAllowed: false };
+}
+
+export const ReviewRepositoryUpgradeResponse: MessageFns<ReviewRepositoryUpgradeResponse> = {
+  encode(message: ReviewRepositoryUpgradeResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.review !== undefined) {
+      RepositoryUpgrade.encode(message.review, writer.uint32(10).fork()).join();
+    }
+    if (message.publicationAllowed !== false) {
+      writer.uint32(16).bool(message.publicationAllowed);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReviewRepositoryUpgradeResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseReviewRepositoryUpgradeResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.review = RepositoryUpgrade.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.publicationAllowed = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ReviewRepositoryUpgradeResponse {
+    return {
+      review: isSet(object.review) ? RepositoryUpgrade.fromJSON(object.review) : undefined,
+      publicationAllowed: isSet(object.publicationAllowed)
+        ? globalThis.Boolean(object.publicationAllowed)
+        : isSet(object.publication_allowed)
+        ? globalThis.Boolean(object.publication_allowed)
+        : false,
+    };
+  },
+
+  toJSON(message: ReviewRepositoryUpgradeResponse): unknown {
+    const obj: any = {};
+    if (message.review !== undefined) {
+      obj.review = RepositoryUpgrade.toJSON(message.review);
+    }
+    if (message.publicationAllowed !== false) {
+      obj.publicationAllowed = message.publicationAllowed;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ReviewRepositoryUpgradeResponse>): ReviewRepositoryUpgradeResponse {
+    return ReviewRepositoryUpgradeResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ReviewRepositoryUpgradeResponse>): ReviewRepositoryUpgradeResponse {
+    const message = createBaseReviewRepositoryUpgradeResponse();
+    message.review = (object.review !== undefined && object.review !== null)
+      ? RepositoryUpgrade.fromPartial(object.review)
+      : undefined;
+    message.publicationAllowed = object.publicationAllowed ?? false;
+    return message;
+  },
+};
+
+function createBaseOpenRepositoryUpgradeRequest(): OpenRepositoryUpgradeRequest {
+  return { review: undefined };
+}
+
+export const OpenRepositoryUpgradeRequest: MessageFns<OpenRepositoryUpgradeRequest> = {
+  encode(message: OpenRepositoryUpgradeRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.review !== undefined) {
+      RepositoryUpgrade.encode(message.review, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): OpenRepositoryUpgradeRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseOpenRepositoryUpgradeRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.review = RepositoryUpgrade.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): OpenRepositoryUpgradeRequest {
+    return { review: isSet(object.review) ? RepositoryUpgrade.fromJSON(object.review) : undefined };
+  },
+
+  toJSON(message: OpenRepositoryUpgradeRequest): unknown {
+    const obj: any = {};
+    if (message.review !== undefined) {
+      obj.review = RepositoryUpgrade.toJSON(message.review);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<OpenRepositoryUpgradeRequest>): OpenRepositoryUpgradeRequest {
+    return OpenRepositoryUpgradeRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<OpenRepositoryUpgradeRequest>): OpenRepositoryUpgradeRequest {
+    const message = createBaseOpenRepositoryUpgradeRequest();
+    message.review = (object.review !== undefined && object.review !== null)
+      ? RepositoryUpgrade.fromPartial(object.review)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseOpenRepositoryUpgradeResponse(): OpenRepositoryUpgradeResponse {
+  return { url: "", headSha: "", branch: "", state: "" };
+}
+
+export const OpenRepositoryUpgradeResponse: MessageFns<OpenRepositoryUpgradeResponse> = {
+  encode(message: OpenRepositoryUpgradeResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.url !== "") {
+      writer.uint32(10).string(message.url);
+    }
+    if (message.headSha !== "") {
+      writer.uint32(18).string(message.headSha);
+    }
+    if (message.branch !== "") {
+      writer.uint32(26).string(message.branch);
+    }
+    if (message.state !== "") {
+      writer.uint32(34).string(message.state);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): OpenRepositoryUpgradeResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseOpenRepositoryUpgradeResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.url = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.headSha = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.branch = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.state = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): OpenRepositoryUpgradeResponse {
+    return {
+      url: isSet(object.url) ? globalThis.String(object.url) : "",
+      headSha: isSet(object.headSha)
+        ? globalThis.String(object.headSha)
+        : isSet(object.head_sha)
+        ? globalThis.String(object.head_sha)
+        : "",
+      branch: isSet(object.branch) ? globalThis.String(object.branch) : "",
+      state: isSet(object.state) ? globalThis.String(object.state) : "",
+    };
+  },
+
+  toJSON(message: OpenRepositoryUpgradeResponse): unknown {
+    const obj: any = {};
+    if (message.url !== "") {
+      obj.url = message.url;
+    }
+    if (message.headSha !== "") {
+      obj.headSha = message.headSha;
+    }
+    if (message.branch !== "") {
+      obj.branch = message.branch;
+    }
+    if (message.state !== "") {
+      obj.state = message.state;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<OpenRepositoryUpgradeResponse>): OpenRepositoryUpgradeResponse {
+    return OpenRepositoryUpgradeResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<OpenRepositoryUpgradeResponse>): OpenRepositoryUpgradeResponse {
+    const message = createBaseOpenRepositoryUpgradeResponse();
+    message.url = object.url ?? "";
+    message.headSha = object.headSha ?? "";
+    message.branch = object.branch ?? "";
+    message.state = object.state ?? "";
+    return message;
+  },
+};
+
 /** Trusted local-operator setup for separate runtime preparation capabilities. */
 export type RuntimePreparationServiceService = typeof RuntimePreparationServiceService;
 export const RuntimePreparationServiceService = {
@@ -6326,6 +7186,29 @@ export const RuntimePreparationServiceService = {
     responseSerialize: (value: GetRepositoryRuntimeResponse): Buffer =>
       Buffer.from(GetRepositoryRuntimeResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): GetRepositoryRuntimeResponse => GetRepositoryRuntimeResponse.decode(value),
+  },
+  reviewRepositoryUpgrade: {
+    path: "/ayni.orchestrator.v1.RuntimePreparationService/ReviewRepositoryUpgrade" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ReviewRepositoryUpgradeRequest): Buffer =>
+      Buffer.from(ReviewRepositoryUpgradeRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ReviewRepositoryUpgradeRequest => ReviewRepositoryUpgradeRequest.decode(value),
+    responseSerialize: (value: ReviewRepositoryUpgradeResponse): Buffer =>
+      Buffer.from(ReviewRepositoryUpgradeResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ReviewRepositoryUpgradeResponse =>
+      ReviewRepositoryUpgradeResponse.decode(value),
+  },
+  openRepositoryUpgrade: {
+    path: "/ayni.orchestrator.v1.RuntimePreparationService/OpenRepositoryUpgrade" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: OpenRepositoryUpgradeRequest): Buffer =>
+      Buffer.from(OpenRepositoryUpgradeRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): OpenRepositoryUpgradeRequest => OpenRepositoryUpgradeRequest.decode(value),
+    responseSerialize: (value: OpenRepositoryUpgradeResponse): Buffer =>
+      Buffer.from(OpenRepositoryUpgradeResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): OpenRepositoryUpgradeResponse => OpenRepositoryUpgradeResponse.decode(value),
   },
   getRuntimeSigningPullRequest: {
     path: "/ayni.orchestrator.v1.RuntimePreparationService/GetRuntimeSigningPullRequest" as const,
@@ -6538,6 +7421,8 @@ export interface RuntimePreparationServiceServer extends UntypedServiceImplement
   startRepositoryRuntime: handleUnaryCall<StartRepositoryRuntimeRequest, StartRepositoryRuntimeResponse>;
   getRuntimeProfile: handleUnaryCall<GetRuntimeProfileRequest, GetRuntimeProfileResponse>;
   getRepositoryRuntime: handleUnaryCall<GetRepositoryRuntimeRequest, GetRepositoryRuntimeResponse>;
+  reviewRepositoryUpgrade: handleUnaryCall<ReviewRepositoryUpgradeRequest, ReviewRepositoryUpgradeResponse>;
+  openRepositoryUpgrade: handleUnaryCall<OpenRepositoryUpgradeRequest, OpenRepositoryUpgradeResponse>;
   getRuntimeSigningPullRequest: handleUnaryCall<
     GetRuntimeSigningPullRequestRequest,
     GetRuntimeSigningPullRequestResponse
@@ -6614,6 +7499,36 @@ export interface RuntimePreparationServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: GetRepositoryRuntimeResponse) => void,
+  ): ClientUnaryCall;
+  reviewRepositoryUpgrade(
+    request: ReviewRepositoryUpgradeRequest,
+    callback: (error: ServiceError | null, response: ReviewRepositoryUpgradeResponse) => void,
+  ): ClientUnaryCall;
+  reviewRepositoryUpgrade(
+    request: ReviewRepositoryUpgradeRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ReviewRepositoryUpgradeResponse) => void,
+  ): ClientUnaryCall;
+  reviewRepositoryUpgrade(
+    request: ReviewRepositoryUpgradeRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ReviewRepositoryUpgradeResponse) => void,
+  ): ClientUnaryCall;
+  openRepositoryUpgrade(
+    request: OpenRepositoryUpgradeRequest,
+    callback: (error: ServiceError | null, response: OpenRepositoryUpgradeResponse) => void,
+  ): ClientUnaryCall;
+  openRepositoryUpgrade(
+    request: OpenRepositoryUpgradeRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: OpenRepositoryUpgradeResponse) => void,
+  ): ClientUnaryCall;
+  openRepositoryUpgrade(
+    request: OpenRepositoryUpgradeRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: OpenRepositoryUpgradeResponse) => void,
   ): ClientUnaryCall;
   getRuntimeSigningPullRequest(
     request: GetRuntimeSigningPullRequestRequest,

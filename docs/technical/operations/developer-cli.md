@@ -81,6 +81,32 @@ and `--signer ID` to resolve ambiguous connections. A build may run repository
 code and publish a signed runtime image. Review the exact destination and
 allowance before confirming. Wait for verification and cleanup before coding.
 
+### Upgrade an existing lock before preparation
+
+If inspection reports an unsupported Ayni version, review a lock upgrade
+before preparing a runtime. For example, with sandbox attached, run
+
+```sh
+orchestrator repo inspect sandbox --base main --json
+orchestrator repo upgrade sandbox --base main --json
+```
+
+This step supports existing 0.17.1 Rust locks with mutation checks disabled
+and unchanged inputs. It uses Ayni 0.18.0 to regenerate only `.ayni.lock`.
+An already current lock needs no PR. Check the remaining findings separately.
+Changes to tools, dependencies, trust, CI workflows or Ayni source pins need
+their own review. For other upgrades, use Ayni's `env lock` workflow.
+
+Check the base commit, old and new lock digests, destination and GitHub App
+identity. If publication is blocked, check the installed App permissions
+and [publication target](../../site/configuration.md#pull-request-publication).
+After review, repeat the upgrade command with `--approve DIGEST` using the
+exact digest from the preview. Orchestrator signs the change through the
+installed App and opens a draft PR. GitHub may run repository workflows.
+Use `resume` after a lost response. Inspect the new base after maintainer
+merge, then review `repo prepare` separately. The upgrade itself starts
+no model call, coding job or runtime build.
+
 ## Make and review a change
 
 ```sh

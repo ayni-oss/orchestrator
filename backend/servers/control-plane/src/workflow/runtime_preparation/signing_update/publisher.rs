@@ -1,3 +1,4 @@
+pub(in crate::workflow::runtime_preparation) mod upgrade;
 use super::v1;
 use ayni_core::sha256_fingerprint;
 use ayni_orchestrator_events::task_publication::github_repository;
@@ -87,7 +88,7 @@ impl Publisher {
             }
             409 | 422 => {
                 return Err(Status::aborted(
-                    "GitHub rejected the signing update. Refresh and retry to reconcile the branch and pull request.",
+                    "GitHub rejected the update. Refresh and retry to reconcile the branch and pull request.",
                 ));
             }
             _ => return Err(unavailable()),
@@ -236,7 +237,7 @@ fn public_pull(
 
 fn unavailable() -> Status {
     Status::unavailable(
-        "The signing update could not be confirmed. Select Open PR again to recover its result.",
+        "The publication could not be confirmed. Retry the reviewed request to reconcile the branch and pull request.",
     )
 }
 

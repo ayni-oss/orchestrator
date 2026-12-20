@@ -4,6 +4,7 @@ mod operations;
 mod profile;
 mod provisioning;
 mod signing_update;
+mod upgrade;
 use super::{RequestContext, WorkflowGrpc, v1};
 use ayni_orchestrator_workflow_postgres::store::runtime_signers::{SaveSigner, Signer};
 use std::collections::BTreeMap;
@@ -75,6 +76,32 @@ impl v1::runtime_preparation_service_server::RuntimePreparationService for Workf
                 .is_some_and(profile::RuntimeConfiguration::development_only),
         }))
     }
+    async fn review_repository_upgrade(
+        &self,
+        request: Request<v1::ReviewRepositoryUpgradeRequest>,
+    ) -> Result<Response<v1::ReviewRepositoryUpgradeResponse>, Status> {
+        let context = RequestContext::new(&request);
+        let result = upgrade::review(self, &context, request.into_inner())
+            .await
+            .map_err(|status| upgrade::detail(&context, status))?;
+        Ok(context.response(result))
+    }
+
+    async fn open_repository_upgrade(
+        &self,
+        request: Request<v1::OpenRepositoryUpgradeRequest>,
+    ) -> Result<Response<v1::OpenRepositoryUpgradeResponse>, Status> {
+        let context = RequestContext::new(&request);
+        let approved = request
+            .into_inner()
+            .review
+            .ok_or_else(|| Status::invalid_argument("An exact upgrade review is required."))?;
+        let result = upgrade::open(self, &context, approved)
+            .await
+            .map_err(|status| upgrade::detail(&context, status))?;
+        Ok(context.response(result))
+    }
+
     async fn get_runtime_signing_pull_request(
         &self,
         request: Request<v1::GetRuntimeSigningPullRequestRequest>,

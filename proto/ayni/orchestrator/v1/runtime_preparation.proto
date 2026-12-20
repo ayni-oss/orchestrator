@@ -6,6 +6,8 @@ service RuntimePreparationService {
   rpc StartRepositoryRuntime(StartRepositoryRuntimeRequest) returns (StartRepositoryRuntimeResponse);
   rpc GetRuntimeProfile(GetRuntimeProfileRequest) returns (GetRuntimeProfileResponse);
   rpc GetRepositoryRuntime(GetRepositoryRuntimeRequest) returns (GetRepositoryRuntimeResponse);
+  rpc ReviewRepositoryUpgrade(ReviewRepositoryUpgradeRequest) returns (ReviewRepositoryUpgradeResponse);
+  rpc OpenRepositoryUpgrade(OpenRepositoryUpgradeRequest) returns (OpenRepositoryUpgradeResponse);
   rpc GetRuntimeSigningPullRequest(GetRuntimeSigningPullRequestRequest) returns (GetRuntimeSigningPullRequestResponse);
   rpc OpenRuntimeSigningPullRequest(OpenRuntimeSigningPullRequestRequest) returns (OpenRuntimeSigningPullRequestResponse);
   rpc GetRepositoryRuntimeReceipt(GetRepositoryRuntimeReceiptRequest) returns (GetRepositoryRuntimeReceiptResponse);
@@ -319,4 +321,48 @@ message GetRepositoryRuntimeReceiptRequest {
 
 message GetRepositoryRuntimeReceiptResponse {
   RepositoryRuntimeRun run = 1;
+}
+
+// Operator-reviewed, lock-only upgrade before a compatible runtime exists.
+message ReviewRepositoryUpgradeRequest {
+  string workspace_id = 1;
+  string project_id = 2;
+  string repository_id = 3;
+  string inspection_id = 4;
+  uint64 expected_connection_revision = 5;
+  string base_branch = 6;
+  string expected_commit_sha = 7;
+}
+
+message RepositoryUpgrade {
+  ReviewRepositoryUpgradeRequest source = 1;
+  string repository = 2;
+  uint64 provider_repository_id = 3;
+  string from_version = 4;
+  string to_version = 5;
+  string policy_digest = 6;
+  string lock_digest = 7;
+  string lock_fingerprint = 8;
+  string proposed_lock_digest = 9;
+  string proposed_lock_fingerprint = 10;
+  string branch = 11;
+  string title = 12;
+  string bot_login = 13;
+  uint64 bot_user_id = 14;
+}
+
+message ReviewRepositoryUpgradeResponse {
+  RepositoryUpgrade review = 1;
+  bool publication_allowed = 2;
+}
+
+message OpenRepositoryUpgradeRequest {
+  RepositoryUpgrade review = 1;
+}
+
+message OpenRepositoryUpgradeResponse {
+  string url = 1;
+  string head_sha = 2;
+  string branch = 3;
+  string state = 4;
 }

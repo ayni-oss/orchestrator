@@ -1,14 +1,47 @@
 use ayni_core::{
-    AyniPolicy, DebianPackageRequirement, EnvironmentLock, EnvironmentPlan,
+    AyniPolicy, DebianPackageRequirement, EnvironmentLock, EnvironmentPlan, Language,
     LockedRequirementSource, LockedTargetEnvironment, MiseToolRequirement, ProvisioningSupport,
     RepositoryIdentity, RequirementSource, RuntimeRequirement, SignalToolRequirement,
     TargetEnvironment, VersionRequirement, sha256_fingerprint,
 };
+use ayni_orchestrator_events::runtime_preparation::ADMITTED_AYNI_VERSION;
 use std::collections::BTreeMap;
 use toml_edit::{DocumentMut, Item, Table, TableLike, value};
 
 const INVALID: &str =
     "The reviewed policy and lock could not be updated without changing unrelated requirements.";
+
+/// The caller checks all locked source digests at the inspected commit.
+/// Only reuse resolved inputs for this reviewed adapter transition. Rust
+/// mutation checks gained a tool in 0.18 and require fresh discovery.
+pub(in crate::workflow::runtime_preparation) fn upgrade(
+    policy: &[u8],
+    lock: &[u8],
+) -> Result<String, &'static str> {
+    let text = std::str::from_utf8(policy).map_err(|_| INVALID)?;
+    let policy = AyniPolicy::parse(text).map_err(|_| INVALID)?;
+    let existing: EnvironmentLock = serde_json::from_slice(lock).map_err(|_| INVALID)?;
+    if (existing.ayni_version(), ADMITTED_AYNI_VERSION) != ("0.17.1", "0.18.0")
+        || policy.checks.mutation
+        || policy.enabled_languages().map_err(|_| INVALID)? != [Language::Rust]
+        || existing.targets().is_empty()
+        || existing
+            .targets()
+            .iter()
+            .any(|target| target.target.language != Language::Rust)
+    {
+        return Err(
+            "The 0.17.1 to 0.18.0 upgrade requires Rust only and mutation checks disabled. \
+             Regenerate other locks with ayni env lock.",
+        );
+    }
+    if project(&existing, &policy, text, existing.ayni_version())? != existing {
+        return Err(INVALID);
+    }
+    project(&existing, &policy, text, ADMITTED_AYNI_VERSION)?
+        .canonical_json()
+        .map_err(|_| INVALID)
+}
 
 pub(super) fn update(
     policy: &[u8],
@@ -41,12 +74,17 @@ pub(super) fn update(
     }
     // Verify the original round trip before changing the policy and source digest.
     // Ayni remains responsible for lock normalization and fingerprint generation.
-    if project(&existing, &previous, policy)? != existing {
+    if project(&existing, &previous, policy, existing.ayni_version())? != existing {
         return Err(INVALID);
     }
-    let lock = project(&existing, &updated, &updated_policy)?
-        .canonical_json()
-        .map_err(|_| INVALID)?;
+    let lock = project(
+        &existing,
+        &updated,
+        &updated_policy,
+        existing.ayni_version(),
+    )?
+    .canonical_json()
+    .map_err(|_| INVALID)?;
     Ok((updated_policy, lock))
 }
 
@@ -132,6 +170,7 @@ fn project(
     lock: &EnvironmentLock,
     policy: &AyniPolicy,
     policy_text: &str,
+    ayni_version: &str,
 ) -> Result<EnvironmentLock, &'static str> {
     let mut digests = BTreeMap::new();
     let targets = lock
@@ -185,7 +224,7 @@ fn project(
         .map_err(|_| INVALID)?;
     EnvironmentLock::from_resolved_plan(
         &plan,
-        lock.ayni_version(),
+        ayni_version,
         lock.mise_version(),
         lock.provisioning_base().clone(),
         &trust,
@@ -199,19 +238,67 @@ fn project(
 mod tests {
     use super::*;
 
+    const POLICY: &str =
+        include_str!("../../../../../../../dev/fixtures/task-quality/source/.ayni.toml");
+    const LOCK: &str =
+        include_str!("../../../../../../../dev/fixtures/task-quality/source/.ayni.lock");
+    const NODE_POLICY: &str =
+        include_str!("../../../../../../../dev/fixtures/runtime-preparation/source/.ayni.toml");
+    const NODE_LOCK: &str =
+        include_str!("../../../../../../../dev/fixtures/runtime-preparation/source/.ayni.lock");
+    const PUBLIC_KEY: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
+    #[test]
+    fn upgrade_matches_the_cli_lock_byte_for_byte() -> Result<(), Box<dyn std::error::Error>> {
+        let current: EnvironmentLock = serde_json::from_str(LOCK)?;
+        let policy = AyniPolicy::parse(POLICY)?;
+        let old = project(&current, &policy, POLICY, "0.17.1")?.canonical_json()?;
+        assert_eq!(upgrade(POLICY.as_bytes(), old.as_bytes())?, LOCK);
+        assert!(upgrade(POLICY.as_bytes(), LOCK.as_bytes()).is_err());
+        let older = project(&current, &policy, POLICY, "0.17.0")?.canonical_json()?;
+        assert!(upgrade(POLICY.as_bytes(), older.as_bytes()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn upgrade_requires_the_exact_policy_and_trust() -> Result<(), Box<dyn std::error::Error>> {
+        let (text, expected) = update(POLICY.as_bytes(), LOCK.as_bytes(), "reviewed", PUBLIC_KEY)?;
+        let current: EnvironmentLock = serde_json::from_str(&expected)?;
+        let policy = AyniPolicy::parse(&text)?;
+        let old = project(&current, &policy, &text, "0.17.1")?.canonical_json()?;
+        assert_eq!(upgrade(text.as_bytes(), old.as_bytes())?, expected);
+        assert!(upgrade(format!("{text}\n").as_bytes(), old.as_bytes()).is_err());
+
+        // A valid lock with the same contract digest but a different trust fingerprint.
+        let other =
+            project(&current, &AyniPolicy::parse(POLICY)?, &text, "0.17.1")?.canonical_json()?;
+        assert!(upgrade(text.as_bytes(), other.as_bytes()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn upgrade_rejects_unreviewed_adapter_requirements() -> Result<(), Box<dyn std::error::Error>> {
+        let mutation = POLICY.replace("mutation = false", "mutation = true");
+        for (text, lock) in [(mutation.as_str(), LOCK), (NODE_POLICY, NODE_LOCK)] {
+            let current: EnvironmentLock = serde_json::from_str(lock)?;
+            let old =
+                project(&current, &AyniPolicy::parse(text)?, text, "0.17.1")?.canonical_json()?;
+            assert!(upgrade(text.as_bytes(), old.as_bytes()).is_err());
+        }
+        Ok(())
+    }
+
     #[test]
     fn rotates_trust_using_the_existing_resolved_inputs() -> Result<(), Box<dyn std::error::Error>>
     {
-        let policy = include_bytes!(
-            "../../../../../../../dev/fixtures/runtime-preparation/source/.ayni.toml"
-        );
-        let lock = include_bytes!(
-            "../../../../../../../dev/fixtures/runtime-preparation/source/.ayni.lock"
-        );
-        let public_key = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
-        let (policy, updated) = update(policy, lock, "new-key", public_key)?;
+        let (policy, updated) = update(
+            NODE_POLICY.as_bytes(),
+            NODE_LOCK.as_bytes(),
+            "new-key",
+            PUBLIC_KEY,
+        )?;
         let trust = AyniPolicy::parse(&policy)?.environment_certificate_trust_policy()?;
-        let old: EnvironmentLock = serde_json::from_slice(lock)?;
+        let old: EnvironmentLock = serde_json::from_str(NODE_LOCK)?;
         let new: EnvironmentLock = serde_json::from_str(&updated)?;
         assert_eq!(
             new.certificate_trust_policy().fingerprint,

@@ -2,7 +2,7 @@
 use crate::task_execution::{TaskCommand, TaskOutcome, digest};
 use serde::{Deserialize, Serialize};
 
-pub const MAX_ARTIFACT: usize = 512 * 1024;
+pub const MAX_ARTIFACT: usize = 640 * 1024;
 /// Canonical JSON outcome, including escaped artifact contents and metadata.
 pub const MAX_QUALITY_OUTCOME_BYTES: usize = 2 * 1024 * 1024;
 
@@ -207,7 +207,7 @@ mod tests {
         assert_eq!(outcome.artifact.len(), MAX_ARTIFACT);
         assert!(
             outcome.validate(),
-            "a complete 512-KiB original JSON report is supported"
+            "a complete 640-KiB original JSON report is supported"
         );
         let retained = serde_json::to_vec(&outcome).unwrap_or_else(|_| panic!("fixture"));
         assert!(retained.len() > 131_072 && retained.len() < MAX_QUALITY_OUTCOME_BYTES);

@@ -117,24 +117,13 @@ fn checked_inputs<'a>(
     source: &inspect::Source,
     inspection: &'a v1::RepositoryInspection,
 ) -> Result<&'a v1::RepositoryInspectionResult> {
-    if inspection.repository_id != source.repository.id
-        || inspection.commit_sha != source.commit
-        || inspection.connection_revision != source.revision
-        || inspection.state != "completed"
-    {
+    let input = inspect::completed(source, inspection)?;
+    if inspect::blocked(input, false) {
         return Err(Error::blocked(
-            "The latest inspection does not cover this branch head and source connection. Run repo inspect again with the same --base.",
+            "Resolve the static inspection findings shown by repo status before preparing.",
         ));
     }
-    inspection
-        .result
-        .as_ref()
-        .filter(|input| !inspect::blocked(input))
-        .ok_or_else(|| {
-            Error::blocked(
-                "Resolve the static inspection findings shown by repo status before preparing.",
-            )
-        })
+    Ok(input)
 }
 
 async fn registry(c: &Cli) -> Result<v1::Connection> {

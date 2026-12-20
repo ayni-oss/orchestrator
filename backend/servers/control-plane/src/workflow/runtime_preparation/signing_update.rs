@@ -1,6 +1,6 @@
 //! Explicit publication of the two-file signing trust update. Source discovery remains read-only.
-mod lock;
-mod publisher;
+pub(super) mod lock;
+pub(super) mod publisher;
 
 use super::{RequestContext, WorkflowGrpc, v1};
 use crate::workflow::repositories::{runtime_source_inputs, signing_pull_access};

@@ -358,6 +358,44 @@ impl Github {
         Ok(observed)
     }
 
+    /// Identify the actual signing account using the same App and a read-only token.
+    pub(in crate::workflow) async fn upgrade_author(
+        &self,
+        installation: u64,
+        repository: u64,
+    ) -> Result<(String, u64, bool), &'static str> {
+        let installed = self.installation(installation).await?;
+        let slug = text(&installed, "app_slug", 100)?;
+        if !slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err("github_response_invalid");
+        }
+        let token = Zeroizing::new(
+            self.mint(installation, Some(repository), json!({"metadata":"read"}))
+                .await?,
+        );
+        let account = self
+            .request(
+                Method::GET,
+                &format!("/users/{slug}%5Bbot%5D"),
+                &token,
+                None,
+            )
+            .await?;
+        let login = format!("{slug}[bot]");
+        if account["login"] != login || account["type"] != "Bot" {
+            return Err("github_response_invalid");
+        }
+        let permissions = &installed["permissions"];
+        Ok((
+            login,
+            id(&account, "id")?,
+            permissions["contents"] == "write" && permissions["pull_requests"] == "write",
+        ))
+    }
+
     pub(super) async fn installation_token(
         &self,
         installation: u64,
