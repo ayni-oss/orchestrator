@@ -8,9 +8,9 @@ use crate::{
     source, transport,
 };
 use ayni_core::{AyniPolicy, EnvironmentCertificateEnvelope, sha256_fingerprint};
-use ayni_orchestrator_events::runtime_preparation::BuildMilestone;
 use ayni_orchestrator_events::runtime_preparation::{
-    Evidence, FrozenInputs, RuntimeProfile, StageClaim, StageReport,
+    ADMITTED_AYNI_VERSION, BuildMilestone, Evidence, FrozenInputs, RuntimeProfile, StageClaim,
+    StageReport,
 };
 use ayni_orchestrator_registry::Credentials;
 use serde::{Deserialize, Serialize};
@@ -439,6 +439,7 @@ async fn freeze(
     )?)
     .map_err(|_| Failure::ArtifactInvalid)?;
     if unsigned.certificate.lock_fingerprint != claim.operation.frozen.lock_fingerprint
+        || unsigned.certificate.ayni_version != ADMITTED_AYNI_VERSION
         || unsigned.certificate.platform != profile.platform
         || unsigned.certificate.protected_content_root != expected_root
     {
@@ -567,6 +568,7 @@ async fn finalize(
     )?)
     .map_err(|_| Failure::ArtifactInvalid)?;
     if report.platform != profile.platform
+        || report.ayni_version != ADMITTED_AYNI_VERSION
         || report.layer_digest != claim.operation.evidence.certification_layer_digest
         || report.schema_version != "1"
         || report.lock_fingerprint != claim.operation.frozen.lock_fingerprint

@@ -4,7 +4,8 @@
 //! root and frozen source read-only, and bound the process's CPU, memory and time.
 //! Certification/content verification grants neither runtime readiness nor task admission.
 use ayni_core::{
-    AyniPolicy, EnvironmentCertificateEnvelope, PrebuiltRuntimeIdentity, sha256_fingerprint,
+    AyniPolicy, EnvironmentCertificateEnvelope, EnvironmentCertificateTrustPolicy,
+    PrebuiltRuntimeIdentity, sha256_fingerprint,
 };
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
@@ -14,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const VERSION: &str = "0.17.1";
+const VERSION: &str = "0.18.0";
 const SOURCE_FILE_BYTES: u64 = 512 * 1024;
 const SOURCE_TOTAL_BYTES: u64 = 8 * 1024 * 1024;
 const EXECUTABLE_BYTES: u64 = 256 * 1024 * 1024;
@@ -200,16 +201,7 @@ fn inspect(options: &Options, evidence: &mut Evidence) -> Result<(), Reason> {
         ayni_environment::MAX_CERTIFICATE_BYTES,
         true,
     )?;
-    let certificate = decode_certificate(&bytes)?;
-    certificate
-        .verify(&trust)
-        .map_err(|_| Reason::CertificateInvalid)?;
-    if certificate.certificate.platform != options.expected_platform {
-        return Err(Reason::UnsupportedPlatform);
-    }
-    if certificate.certificate.ayni_version != VERSION {
-        return Err(Reason::UnsupportedAyniVersion);
-    }
+    let certificate = verify_certificate(&bytes, &trust, &options.expected_platform)?;
     evidence.certificate_digest = sha256_fingerprint(&bytes);
     let manifest = bounded(
         Path::new(MANIFEST),
@@ -230,6 +222,24 @@ fn inspect(options: &Options, evidence: &mut Evidence) -> Result<(), Reason> {
     evidence.platform.clone_from(&options.expected_platform);
     evidence.ayni_version = VERSION.into();
     Ok(())
+}
+
+fn verify_certificate(
+    bytes: &[u8],
+    trust: &EnvironmentCertificateTrustPolicy,
+    platform: &str,
+) -> Result<EnvironmentCertificateEnvelope, Reason> {
+    let certificate = decode_certificate(bytes)?;
+    certificate
+        .verify(trust)
+        .map_err(|_| Reason::CertificateInvalid)?;
+    if certificate.certificate.platform != platform {
+        return Err(Reason::UnsupportedPlatform);
+    }
+    if certificate.certificate.ayni_version != VERSION {
+        return Err(Reason::UnsupportedAyniVersion);
+    }
+    Ok(certificate)
 }
 
 fn decode_certificate(bytes: &[u8]) -> Result<EnvironmentCertificateEnvelope, Reason> {

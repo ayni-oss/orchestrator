@@ -1,7 +1,8 @@
 use super::{RequestContext, WorkflowGrpc, profile::RuntimeConfiguration, v1};
 use ayni_core::{AyniPolicy, EnvironmentLock, sha256_fingerprint};
 use ayni_orchestrator_events::runtime_preparation::{
-    BUILD_REPORT_KEY, BUILD_STEPS, BuildMilestone, BuildReport, FreezeInputs, FrozenFile, Operation,
+    ADMITTED_AYNI_VERSION, BUILD_REPORT_KEY, BUILD_STEPS, BuildMilestone, BuildReport,
+    FreezeInputs, FrozenFile, Operation,
 };
 use ayni_orchestrator_workflow_postgres::store::{
     runtime_preparations::Start, runtime_signers::Signer,
@@ -222,6 +223,15 @@ async fn freeze_inputs(
     })
 }
 
+fn require_admitted_version(version: &str) -> Result<(), Status> {
+    if version != ADMITTED_AYNI_VERSION {
+        return Err(Status::failed_precondition(format!(
+            "regenerate and commit the lock with Ayni {ADMITTED_AYNI_VERSION}, then inspect that commit before runtime preparation"
+        )));
+    }
+    Ok(())
+}
+
 fn validate_inspection(
     inspection: &ayni_orchestrator_workflow_postgres::store::repository_inspections::Inspection,
     repository_id: &str,
@@ -234,11 +244,7 @@ fn validate_inspection(
     let result = inspection.result.as_ref().ok_or_else(|| {
         Status::failed_precondition("completed frozen repository inspection required")
     })?;
-    if result.ayni_version != "0.17.1" {
-        return Err(Status::failed_precondition(
-            "regenerate and commit the lock with Ayni 0.17.1, then inspect that commit before runtime preparation",
-        ));
-    }
+    require_admitted_version(&result.ayni_version)?;
     if result.findings.iter().any(|finding| {
         !matches!(
             finding.code.as_str(),
@@ -266,11 +272,7 @@ fn validate_trust(policy: &str, lock: &str, signer: &Signer) -> Result<(), Statu
         .environment_certificate_trust_policy()
         .map_err(|_| invalid())?;
     let lock: EnvironmentLock = serde_json::from_str(lock).map_err(|_| invalid())?;
-    if lock.ayni_version() != "0.17.1" {
-        return Err(Status::failed_precondition(
-            "regenerate and commit the lock with Ayni 0.17.1, then inspect that commit",
-        ));
-    }
+    require_admitted_version(lock.ayni_version())?;
     let key = decode_public_key(&signer.public_key).ok_or_else(invalid)?;
     if trust.is_empty()
         || !trust.trusts_key(&signer.key_id, &key)
@@ -340,7 +342,7 @@ mod tests {
                 policy_digest: String::new(),
                 lock_digest: String::new(),
                 lock_fingerprint: String::new(),
-                ayni_version: "0.17.1".into(),
+                ayni_version: ADMITTED_AYNI_VERSION.into(),
                 lock_schema: String::new(),
                 tools: vec![],
                 trust_key_ids: vec![],
@@ -356,19 +358,23 @@ mod tests {
         };
         assert!(validate_inspection(&inspection, "repository").is_ok());
         assert!(validate_inspection(&inspection, "another-repository").is_err());
-        for unsupported in ["0.16.2", "0.17.0", "0.18.0"] {
+        for unsupported in ["0.17.1", "0.18.0-rc.1", "0.18.1", "0.19.0"] {
             inspection
                 .result
                 .as_mut()
                 .unwrap_or_else(|| panic!("fixture result"))
                 .ayni_version = unsupported.into();
-            assert!(validate_inspection(&inspection, "repository").is_err());
+            let Err(error) = validate_inspection(&inspection, "repository") else {
+                panic!("unexpected admission of {unsupported}");
+            };
+            assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+            assert!(error.message().contains(ADMITTED_AYNI_VERSION));
         }
         inspection
             .result
             .as_mut()
             .unwrap_or_else(|| panic!("fixture result"))
-            .ayni_version = "0.17.1".into();
+            .ayni_version = ADMITTED_AYNI_VERSION.into();
         inspection
             .result
             .as_mut()

@@ -29,6 +29,8 @@ pub fn valid_tool_image_reference(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// Exact release for new preparations. Retained operations keep their frozen images.
+pub const ADMITTED_AYNI_VERSION: &str = "0.18.0";
 pub const QUALIFIED_PROFILE_ID: &str = "rootless-podman-vfs-userns-v1";
 pub const DEVELOPMENT_PROFILE_ID: &str = "rootless-podman-vfs-userns-local-development-v1";
 

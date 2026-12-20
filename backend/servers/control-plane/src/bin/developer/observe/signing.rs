@@ -1,21 +1,10 @@
 //! A review binds the requested signing identity. Only the publisher's retained
 //! receipt can show that GitHub has actually signed the commit.
-use super::{Error, Result, candidate, v1};
+use super::super::validation::{digest, valid_bot};
+use super::{Error, Result, v1};
 use ayni_orchestrator_control_plane::publication_review::Frozen;
 use ayni_orchestrator_events::task_publication::{PublicationCommand, base_branch, oid};
 use serde_json::{Value, json};
-
-fn valid_bot(login: &str, user_id: &str) -> bool {
-    login.strip_suffix("[bot]").is_some_and(|slug| {
-        !slug.is_empty()
-            && slug.len() <= 100
-            && slug
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    }) && user_id
-        .parse::<u64>()
-        .is_ok_and(|id| id > 0 && id.to_string() == user_id)
-}
 
 pub(super) fn review(frozen: &Frozen, ev: &v1::GetCandidateEvidenceResponse) -> Result<Value> {
     let request = &frozen.request;
@@ -31,14 +20,14 @@ pub(super) fn review(frozen: &Frozen, ev: &v1::GetCandidateEvidenceResponse) -> 
     if !valid_bot(login, id)
         || *email != format!("{id}+{login}@users.noreply.github.com")
         || frozen.commit_message != command.signed_message()
-        || !candidate::digest(&request.expected_publication_digest)
+        || !digest(&request.expected_publication_digest)
     {
         return Err(Error::blocked(
             "The server did not return a signed GitHub App review with matching DCO sign-off. Check publication bindings or export the diff and evidence for maintainer review.",
         ));
     }
     if !ev.accepted
-        || !candidate::digest(&ev.acceptance_digest)
+        || !digest(&ev.acceptance_digest)
         || request.expected_quality_digest != ev.quality_digest
         || !frozen.body.ends_with(&format!(
             "\nIndependent acceptance: `{}`\n\n<!-- ayni-publication:{} -->",

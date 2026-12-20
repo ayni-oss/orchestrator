@@ -1,10 +1,14 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
-use ayni_core::{EnvironmentCertificate, EnvironmentCertificateTrustPolicy};
+use ayni_core::EnvironmentCertificate;
 use ed25519_dalek::SigningKey;
 use std::collections::BTreeMap;
 
 fn certificate() -> (Vec<u8>, EnvironmentCertificateTrustPolicy) {
+    certificate_for(VERSION)
+}
+
+fn certificate_for(version: &str) -> (Vec<u8>, EnvironmentCertificateTrustPolicy) {
     let key = SigningKey::from_bytes(&[42_u8; 32]);
     let trust = EnvironmentCertificateTrustPolicy::new(BTreeMap::from([(
         "fixture".into(),
@@ -14,7 +18,7 @@ fn certificate() -> (Vec<u8>, EnvironmentCertificateTrustPolicy) {
     let payload = EnvironmentCertificate::new(
         format!("sha256:{}", "a".repeat(64)),
         "linux/arm64",
-        VERSION,
+        version,
         format!("sha256:{}", "b".repeat(64)),
         format!("sha256:{}", "c".repeat(64)),
     )
@@ -23,6 +27,19 @@ fn certificate() -> (Vec<u8>, EnvironmentCertificateTrustPolicy) {
     let mut bytes = serde_json::to_vec(&envelope).unwrap();
     bytes.push(b'\n');
     (bytes, trust)
+}
+
+#[test]
+fn signed_certificates_must_match_the_admitted_release() {
+    let (bytes, trust) = certificate();
+    verify_certificate(&bytes, &trust, "linux/arm64").unwrap();
+    for version in ["0.17.1", "0.18.0-rc.1", "0.18.1"] {
+        let (bytes, trust) = certificate_for(version);
+        assert_eq!(
+            verify_certificate(&bytes, &trust, "linux/arm64").unwrap_err(),
+            Reason::UnsupportedAyniVersion
+        );
+    }
 }
 
 #[test]

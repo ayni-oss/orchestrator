@@ -103,6 +103,22 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     ))
 }
 #[test]
+fn managed_probe_requires_the_admitted_release_in_certificate_and_report() -> TestResult {
+    let (mut artifact, expected, mut inputs, targets) = fixture()?;
+    validate_identity(&inputs.lock, &inputs.certificate, &expected)?;
+    artifact.metadata.ayni_version = "0.17.1".into();
+    assert!(matches!(
+        validate_artifact(&artifact, &expected, &inputs, &targets),
+        Err(Failure::CompatibilityFailed)
+    ));
+    inputs.certificate.certificate.ayni_version = "0.18.1".into();
+    assert_eq!(
+        validate_identity(&inputs.lock, &inputs.certificate, &expected),
+        Err(Failure::CertificationFailed)
+    );
+    Ok(())
+}
+#[test]
 fn managed_compatibility_accepts_quality_metrics_failure_but_rejects_incomplete_tooling()
 -> TestResult {
     let (artifact, expected, inputs, targets) = fixture()?;

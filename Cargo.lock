@@ -231,20 +231,21 @@ dependencies = [
 
 [[package]]
 name = "ayni-adapters-common"
-version = "0.17.1"
-source = "git+https://github.com/ayni-oss/ayni.git?rev=639ace4c180bfaef8e5d222bcd5ce7f4b0480b07#639ace4c180bfaef8e5d222bcd5ce7f4b0480b07"
+version = "0.18.0"
+source = "git+https://github.com/ayni-oss/ayni.git?rev=0fe4fdf9a2981c04115ad745cfc7120eb556072b#0fe4fdf9a2981c04115ad745cfc7120eb556072b"
 dependencies = [
  "ayni-core",
  "glob",
  "libc",
  "serde_json",
+ "tempfile",
  "walkdir",
 ]
 
 [[package]]
 name = "ayni-core"
-version = "0.17.1"
-source = "git+https://github.com/ayni-oss/ayni.git?rev=639ace4c180bfaef8e5d222bcd5ce7f4b0480b07#639ace4c180bfaef8e5d222bcd5ce7f4b0480b07"
+version = "0.18.0"
+source = "git+https://github.com/ayni-oss/ayni.git?rev=0fe4fdf9a2981c04115ad745cfc7120eb556072b#0fe4fdf9a2981c04115ad745cfc7120eb556072b"
 dependencies = [
  "ed25519-dalek",
  "serde",
@@ -255,8 +256,8 @@ dependencies = [
 
 [[package]]
 name = "ayni-environment"
-version = "0.17.1"
-source = "git+https://github.com/ayni-oss/ayni.git?rev=639ace4c180bfaef8e5d222bcd5ce7f4b0480b07#639ace4c180bfaef8e5d222bcd5ce7f4b0480b07"
+version = "0.18.0"
+source = "git+https://github.com/ayni-oss/ayni.git?rev=0fe4fdf9a2981c04115ad745cfc7120eb556072b#0fe4fdf9a2981c04115ad745cfc7120eb556072b"
 dependencies = [
  "ayni-adapters-common",
  "ayni-core",

@@ -52,10 +52,12 @@ mod tests {
         "ListRepositoryInspections",
     ];
 
-    const RUNTIME_PREPARATION_METHODS: [&str; 20] = [
+    const RUNTIME_PREPARATION_METHODS: [&str; 22] = [
         "StartRepositoryRuntime",
         "GetRuntimeProfile",
         "GetRepositoryRuntime",
+        "ReviewRepositoryUpgrade",
+        "OpenRepositoryUpgrade",
         "GetRuntimeSigningPullRequest",
         "OpenRuntimeSigningPullRequest",
         "GetRepositoryRuntimeReceipt",

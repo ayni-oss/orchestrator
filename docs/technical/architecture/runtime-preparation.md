@@ -236,6 +236,29 @@ deletes the pod. Operators can replay it from the private listener or follow
 the dedicated diagnostics stream. See [retained execution diagnostics](../operations/execution-tracing.md#retained-execution-diagnostics).
 
 
+## Reviewed lock upgrades
+
+`ReviewRepositoryUpgrade` reads an attached repository at an inspected
+branch head. It checks the source connection revision, immutable Git inputs,
+policy, lock and public App identity. Ayni must reproduce the existing
+resolved plan and generate the proposed canonical lock. The 0.17.1 to
+0.18.0 transition supports Rust with mutation checks disabled because
+enabling mutation can add a tool. Other changes need fresh discovery.
+
+The [operator review](../operations/developer-cli.md#upgrade-an-existing-lock-before-preparation)
+covers the project, inspection, repository and provider identities, branch
+and parent, policy digest, old and proposed lock digests and fingerprints,
+title and signing account. `OpenRepositoryUpgrade` recomputes these fields
+and requires an exact match, an enabled publication target and current
+App grants before obtaining repository-scoped write access. The control
+plane verifies the root tree, parent, commit signature, sign-off and App
+attribution before creating a new ref. It never force-updates a branch.
+A retry checks the deterministic branch and any existing PR, including
+closed PRs. An interrupted write before ref creation can leave an
+unreferenced Git object. A changed base requires inspection and review
+again. No worker receives the credential. Coding tasks still protect
+the policy, lock and dependency files.
+
 ## Signing key update pull requests
 
 When the selected signing key differs from the repository trust policy, the

@@ -64,13 +64,13 @@ pub fn check() -> Result<()> {
             "invalid {key}"
         );
     }
-    ensure!(
-        !release["cli_version"]
-            .as_str()
-            .unwrap_or_default()
-            .is_empty(),
-        "CLI version is not pinned"
-    );
+    let version = release["cli_version"]
+        .as_str()
+        .context("missing CLI version")?;
+    let revision = release["source_revision"]
+        .as_str()
+        .context("missing revision")?;
+    check_release_locks(version, revision)?;
     ensure!(
         Regex::new(r"^ghcr.io/ayni-oss/ayni-builder@sha256:[a-f0-9]{64}$")?.is_match(
             release["linux_arm64_executor_image"]
@@ -94,6 +94,38 @@ pub fn check() -> Result<()> {
             );
         }
     }
-    println!("GitHub action permissions and admitted source pins passed");
+    println!("GitHub action permissions, Ayni pins and release locks passed");
+    Ok(())
+}
+
+fn check_release_locks(version: &str, revision: &str) -> Result<()> {
+    let cargo: toml::Value = toml::from_str(&fs::read_to_string("Cargo.lock")?)?;
+    let packages = cargo["package"]
+        .as_array()
+        .context("missing Cargo packages")?;
+    let source = format!("git+https://github.com/ayni-oss/ayni.git?rev={revision}#{revision}");
+    for name in ["ayni-core", "ayni-environment", "ayni-adapters-common"] {
+        let mut matches = packages.iter().filter(|p| p["name"].as_str() == Some(name));
+        let package = matches
+            .next()
+            .with_context(|| format!("Cargo.lock: missing {name}"))?;
+        ensure!(
+            matches.next().is_none()
+                && package["version"].as_str() == Some(version)
+                && package.get("source").and_then(toml::Value::as_str) == Some(source.as_str()),
+            "Cargo.lock: expected a single {name} at Ayni {version} ({revision})"
+        );
+    }
+    for file in [
+        ".ayni.lock",
+        "dev/fixtures/runtime-preparation/source/.ayni.lock",
+        "dev/fixtures/task-quality/source/.ayni.lock",
+    ] {
+        let lock: Value = serde_json::from_slice(&fs::read(file)?)?;
+        ensure!(
+            lock["ayni_version"] == version,
+            "{file}: regenerate with Ayni {version}"
+        );
+    }
     Ok(())
 }

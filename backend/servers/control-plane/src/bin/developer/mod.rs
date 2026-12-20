@@ -6,6 +6,7 @@ mod render;
 mod repo;
 mod state;
 mod transport;
+mod validation;
 mod work;
 
 use args::Args;
@@ -161,6 +162,7 @@ const HELP: &str = r"orchestrator    Review repository work on a local Orchestra
   repo connect OWNER/REPOSITORY [--connection ID]
   repo status [REPO] | repo allow REPO | repo attach REPO
   repo inspect REPO [--base BRANCH]
+  repo upgrade REPO --base BRANCH [--approve DIGEST]
   repo prepare REPO [--base BRANCH] [--registry ID] [--signer ID] [--build] [--seconds N]
   request --repo REPO [--base BRANCH] [--file PATH] [--criterion TEXT] OBJECTIVE
   continue [--file PATH] OBJECTIVE
@@ -180,6 +182,7 @@ Use project model without a name to list validated OpenAI connections and their 
 Use --file and --criterion repeatedly for scoped drafts, --seconds and --tokens for limits.
 Without files, request and continue preview paid planning with bounded repository reads.
 Use plan checks to review or replace proposed checks before approval. Execution is separate.
+Use repo upgrade after inspection to review a draft PR changing only .ayni.lock.
 Review first. Repeat with --approve DIGEST to authorize that exact preview.
 Use --json for noninteractive JSON, one record per line during watch.
 Select --workspace, --project, --conversation, --plan, --task and --attempt by ID.

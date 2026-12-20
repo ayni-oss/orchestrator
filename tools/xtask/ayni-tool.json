@@ -1,8 +1,8 @@
 {
-  "cli_version": "0.17.1",
-  "linux_amd64_archive_sha256": "612dc943b6718d887ce8e35f8162fd8f69687ddadef7e5ef83e159bca8e91394",
-  "linux_arm64_archive_sha256": "7e0e1cb77e40c8fc49fbac746c14dc4bd1caeb95b5d4db50774194c048d7f128",
-  "source_revision": "639ace4c180bfaef8e5d222bcd5ce7f4b0480b07",
-  "linux_arm64_cli_sha256": "f92a59d38173c8021fdc49fecd3c2bb420eacc9d7ceef98838e19b1ae4018d72",
-  "linux_arm64_executor_image": "ghcr.io/ayni-oss/ayni-builder@sha256:3f72c7292ea8c094b1a6f47ebabbb8aa077f1c25b65cbbce5393e678d748f8c8"
+  "cli_version": "0.18.0",
+  "linux_amd64_archive_sha256": "2c492c00cbf920fe0ff85abfb6296a3cb71a2fad4248ac9fab971ed3f98883ba",
+  "linux_arm64_archive_sha256": "9612c6bac24bc14f42aba4dfc1d6ca84b63918aa3e9a371615301281bb43db45",
+  "source_revision": "0fe4fdf9a2981c04115ad745cfc7120eb556072b",
+  "linux_arm64_cli_sha256": "59c14183c535b7953c8e60d7d8cccda74c1646762f676f65038eb4eeeed9e2d6",
+  "linux_arm64_executor_image": "ghcr.io/ayni-oss/ayni-builder@sha256:8b774fce61de2fabf024400e8f0f52033ce6f65bb8a0871cb20a0b2e6c7e8b9e"
 }

@@ -135,16 +135,36 @@ pub(super) fn trusted(input: &v1::RepositoryInspectionResult, signer: &v1::Runti
         && input.trusted_public_keys.get(&signer.key_id) == Some(&signer.public_key)
 }
 
-pub(super) fn blocked(input: &v1::RepositoryInspectionResult) -> bool {
+pub(super) fn completed<'a>(
+    source: &Source,
+    inspection: &'a v1::RepositoryInspection,
+) -> Result<&'a v1::RepositoryInspectionResult> {
+    if inspection.repository_id != source.repository.id
+        || inspection.commit_sha != source.commit
+        || inspection.connection_revision != source.revision
+        || inspection.state != "completed"
+    {
+        return Err(Error::blocked(
+            "The latest inspection does not cover this branch head and source connection. Run repo inspect again with the same --base.",
+        ));
+    }
+    inspection.result.as_ref().ok_or_else(|| {
+        Error::blocked("Missing inspection inputs. Run repo inspect again with the same --base.")
+    })
+}
+
+pub(super) fn blocked(input: &v1::RepositoryInspectionResult, upgrading: bool) -> bool {
     input.lock_digest.is_empty()
         || input.policy_digest.is_empty()
         || input.lock_fingerprint.is_empty()
-        || input.findings.iter().any(|issue| {
-            !matches!(
-                issue.code.as_str(),
-                "adapter_discovery_pending" | "runtime_verification_pending"
-            )
-        })
+        || input
+            .findings
+            .iter()
+            .any(|issue| match issue.code.as_str() {
+                "adapter_discovery_pending" | "runtime_verification_pending" => false,
+                "ayni_version_unsupported" => !upgrading,
+                _ => true,
+            })
 }
 
 fn signer_report(input: &v1::RepositoryInspectionResult, signers: &[v1::RuntimeSigner]) -> Value {
