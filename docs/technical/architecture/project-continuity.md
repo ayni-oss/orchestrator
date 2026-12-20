@@ -1,11 +1,5 @@
 # Factual project continuity
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 Fresh conversations can read task lifecycle facts and accepted outcomes from their own project through `read_project_status`.
 The tool uses the existing eligibility-time `ProjectStatusSnapshot` in the private-v1 conversation command.
 Shared facts preserve task evidence without importing another conversation's working context.
@@ -79,12 +73,12 @@ The [M7 delivery plan](../research/project-workflow-m7-delivery-plan.md) records
 
 ## Authorized outcome assessment
 
-In the contributor console, select a conversation and open **Task outcome assessments**.
+Use the private-v1 API under the exact workspace, project and conversation scope.
 Review the project model and input/output limits, choose an allowance of 1–10 assessments, and confirm consent.
 Each assessment can incur a provider call within that frozen configuration's limits.
-Saving 0 stops future admission; the ordinary conversation controls cancel already admitted turns.
+Saving 0 stops future admission. Use `CancelTurn` for an already admitted turn.
 `AuthorizeOutcomeAssessments` retains exact scope, configuration revision and allowance with idempotent replay.
-`GetOutcomeAssessmentStatus` exposes the retained allowance and admitted count after reload.
+`GetOutcomeAssessmentStatus` exposes the retained allowance and admitted count after reconnect.
 Changing workspace configuration pauses the old authorization until the operator reviews and grants a new one.
 
 The maintenance sweep coalesces accepted outcomes into at most one turn while the originating conversation is idle.

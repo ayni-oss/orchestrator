@@ -14,8 +14,9 @@ The Orchestrator runtime separates transport contracts, PostgreSQL authority, br
 | `backend/workers/conversation-supervisor` | Retained broker authority ledger, claim fencing, targeted decisions, scoped Kubernetes session provisioning and provider-backed or scripted conversation workers; isolated task supervision, execution and publication binaries |
 | `deploy/charts/ayni-orchestrator` | Reusable control-plane/executor workloads consuming administrator-owned Secrets |
 | `dev/charts/ayni-orchestrator-local` | Docker Desktop PostgreSQL, authenticated three-stream JetStream, retained PVCs, and reusable-chart composition |
-| `apps/web` | Local SvelteKit product and same-origin allowlisted API forwarding |
-| `clients/typescript` | Generated canonical TypeScript bindings and generation checks |
+| `backend/servers/control-plane/src/bin/developer` | Operator CLI, scoped approvals and session recovery over native gRPC |
+| `backend/servers/control-plane/src/gateway` | Optional local API adapter for allowlisted ProtoJSON requests and SSE observation |
+| `clients/typescript` | Native gRPC bindings for trusted server tools and generation checks |
 
 `workflow-postgres` does not depend on gRPC or a NATS client. The control plane maps persistence models into the canonical API and moves exact persisted bytes across the broker. The executor never receives a PostgreSQL credential. Its ledger library is transport-independent; the binary applies JetStream ACK ordering around ledger commits.
 

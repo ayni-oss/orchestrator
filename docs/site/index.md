@@ -3,52 +3,48 @@ layout: home
 hero:
   name: Ayni Orchestrator
   text: From intent to reviewed delivery
-  tagline: A local contributor preview for project setup, repository inspection and controlled agent workflows.
+  tagline: Use the command line to request a change, review what runs and inspect the evidence before opening a draft pull request.
   actions:
     - theme: brand
+      text: Install and start the CLI
+      link: /installation
+    - theme: alt
       text: Explore workflow diagrams
       link: /workflows
-    - theme: alt
-      text: Projects and pull requests
-      link: /delivery
 features:
   - title: Project setup
     link: /projects
-    details: Create workspaces and projects, configure integrations, connect repositories and inspect committed Ayni inputs.
-  - title: Controlled preparation
+    details: Create a project and choose the model, repository access and token limits.
+  - title: Repository onboarding
     link: /repositories
-    details: Follow a runtime from source inspection through image verification and cleanup.
-  - title: Separate outcomes
+    details: Inspect a commit and verify its locked Ayni environment before running code.
+  - title: Changes and pull requests
     link: /delivery
-    details: Keep coding completion, managed quality and authorized draft publication visible as distinct results.
+    details: Review the patch, managed checks and requested behavior. Authorize GitHub delivery separately.
 ---
 
 ## Contributor preview
 
-Orchestrator coordinates software work through reviewed plans, bounded agent
-execution and retained evidence. The local UI supports configuration, projects,
-shared repository connections and exact-commit Ayni inspection. Start with
-[Installation](installation.md) and the [configuration reference](configuration.md).
+The `orchestrator` CLI is the operator interface. Start the local backend
+with `cargo xtask dev`. From another terminal in the same checkout, try
+`target/debug/orchestrator project list`. An empty list is normal on a
+new installation.
 
-Runtime preparation requires an enabled deployment profile, registry and
-trusted signer. A local development profile reports **Development runtime
-ready** after verification and cleanup. Production use requires a qualified
-profile. See [Prepare a runtime](repositories.md#prepare-a-runtime).
+1. [Install the backend and CLI](installation.md) and [import connections](configuration.md).
+2. [Set up a project](projects.md#set-up-a-project) and [connect a repository](repositories.md).
+3. [Request a change](delivery.md#request-a-change) and review the plan, coding run and results.
 
-Projects can request a scoped change to a workspace repository, review the
-coding run and publish a draft PR. A follow-up request can update that same PR.
-See the [workflow diagrams](workflows.md) for the current process and
-[the alpha workflow](alpha.md) for planned project chat, autonomous repair and
-multi-task delivery.
+Start with a single task in one repository. A draft pull request requires
+accepted evidence, an authorized destination and your separate approval.
+You can also export the patch and evidence for private review.
 
 ## Ayni and Orchestrator
 
-Ayni measures repository code against explicit quality policy and builds locked
-development environments. Orchestrator coordinates intent, plans, execution,
-verification, delivery and feedback. Passing code-quality checks is one part of
-acceptance; requested behavior needs its own evidence.
+[Ayni](https://cli.ayni.build) builds locked environments and measures code
+against repository policy. Orchestrator records the plan, coordinates workers
+and checks whether the result meets the requested behavior. The maintainer
+decides whether to merge.
 
-Read [Connect a repository](repositories.md) for source setup and inspection.
-See the [source README](https://github.com/ayni-oss/orchestrator/blob/alpha/README.md)
-for the delivered API/runtime boundary and the
-[roadmap](https://github.com/ayni-oss/orchestrator/blob/alpha/ROADMAP.md) for remaining work.
+See [how it works](workflows.md), the [planned alpha workflow](alpha.md)
+and the [roadmap](https://github.com/ayni-oss/orchestrator/blob/alpha/ROADMAP.md)
+for the scope of the preview.

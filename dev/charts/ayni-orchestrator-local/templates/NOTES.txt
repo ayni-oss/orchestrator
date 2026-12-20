@@ -4,8 +4,12 @@ Start or inspect the single development controller:
   cargo xtask dev
   cargo xtask dev status
 
-Open http://127.0.0.1:5174. Debug logs and the pinned local runtime profile are
-configured by the controller. Docker Desktop NetworkPolicy enforcement is not qualified.
+When the controller is ready, run from a second terminal in the checkout
+  target/debug/orchestrator project list
+
+The CLI opens a temporary loopback connection for its requests. Debug logs
+and the pinned runtime profile are configured by the controller.
+Docker Desktop NetworkPolicy enforcement remains unqualified.
 
 Stop owned host processes and application controllers while retaining storage:
   cargo xtask dev stop

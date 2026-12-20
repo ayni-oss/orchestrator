@@ -1,8 +1,5 @@
 # Task dependencies and concurrent execution
 
-> Legacy command examples below describe historical qualification. Use the
-> [single-environment guide](../operations/local-development.md) for current commands.
-
 ## Planned alpha extension
 
 The [alpha contract](alpha-product.md#task-graphs-and-pr-structure) requires modular
@@ -28,7 +25,7 @@ selections are rejected. A draft supplies a reviewable commit; it does not imply
 that a user merged the work.
 
 For multiple upstream commits, the operator selects an integrated source commit
-in a trusted checkout. `dev/ctl prepare-task verify` checks that every selected
+in a trusted checkout. `workflow-prepare-task verify` checks that every selected
 upstream commit is an ancestor of that source; it never performs a merge, fetches
 or moves a branch. An explicit `source_commit` selects a local integrated commit;
 otherwise verification resolves the approved source reference. Conflicts must be

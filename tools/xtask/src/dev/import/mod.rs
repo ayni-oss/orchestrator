@@ -1,15 +1,14 @@
 //! Explicit install-time configuration of the retained Docker Desktop environment.
 mod additional;
 mod settings;
-mod transport;
 
 pub use additional::additional_signer;
 
+use super::rpc::{Client, RpcFailure};
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use std::{fs, path::Path};
-use transport::{Client, RpcFailure};
 
 pub fn run(file: &Path, name: &str) -> Result<()> {
     ensure!(

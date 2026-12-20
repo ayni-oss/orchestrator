@@ -214,9 +214,9 @@ Before new UI work, a generated Rust gRPC client must complete and recover the
 full workflow on an admitted deployment. Prove real provider, source, registry
 and forge operations, skills and MCP use, repairs, environment changes, graph
 delivery, measured parallel work and enforced isolation. Include a real change
-to Orchestrator. Keep current web workflows and their checks passing throughout.
-Alpha then requires the same journeys and recovery through the current browser
-application. Record interventions, versions, workload limits and blocked checks
+to Orchestrator. The CLI is the current operator interface. Frontend
+implementation follows backend qualification. Alpha 5 then requires these
+journeys and recovery in a browser. Record interventions, versions, workload limits and blocked checks
 separately for fixtures, deployed components, live integrations and browser runs.
 
 External triggers (including GitHub issues and milestone-linked project prompts),

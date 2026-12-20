@@ -1,11 +1,13 @@
 # Use the developer CLI
 
-The Rust client uses the same v1 workflow service as the local application.
-Install the [local deployment](local-development.md) and import connections.
-From the Orchestrator checkout run
+The Rust CLI is the operator interface to the v1 gRPC services.
+Start the [local deployment](local-development.md) with `cargo xtask dev`.
+The controller installs `target/debug/orchestrator` when the backend is
+ready. Import the [connections](local-development.md#import-credentials-at-installation)
+you need. In a second terminal in the same checkout, run
 
 ```sh
-cargo build --locked --bin orchestrator
+cargo xtask dev status
 export PATH="$PWD/target/debug:$PATH"
 orchestrator project list
 orchestrator project create ayni-oss
@@ -24,9 +26,11 @@ Workspace access, project attachment and runtime preparation are separate.
 
 With a terminal, omit the project name on `project use` to select from a list. A duplicate
 name requires an ID. By default the client starts a temporary local port
-forward to the Docker Desktop service. For an existing local gRPC listener
-add `--endpoint http://127.0.0.1:PORT` to each command. The web gateway port
-is a different service. The standalone Ayni executable is unnecessary here.
+forward to the Docker Desktop control plane for the duration of the command.
+For a separate deployment, build a matching CLI with
+`cargo build --locked --bin orchestrator`. Forward its trusted gRPC listener
+to loopback and add `--endpoint http://127.0.0.1:PORT` and a separate
+`--state PATH` to each command. The standalone Ayni executable is unnecessary here.
 
 ## Choose the project model
 
@@ -124,7 +128,8 @@ authorized repair can use only the remaining time, tokens and rounds.
 Plans without independent checks can still export patches. Live delivery
 requires accepted evidence and an authorized App binding. Use
 `orchestrator publish` to review the exact draft, then `watch`.
-Patch export alone cannot qualify signed delivery.
+The submission receipt authorizes no further writes. Check the [task evidence](task-acceptance.md)
+and confirm the PR identity and head on GitHub.
 
 After a draft, use `orchestrator continue 'Clarify the example'` to start a
 new reviewed plan on its existing head. Repeat plan review, approval,
@@ -133,6 +138,7 @@ the PR number and new head. The client never merges.
 
 ## Automate and recover
 
+At an interactive approval prompt, review the inputs before typing `yes`.
 Every command supports `--json`. A watch writes one JSON record per line.
 An approval preview exits successfully with `approvalRequired` and an
 `approvalDigest`. This indicates that the operation still needs approval.

@@ -1,22 +1,43 @@
 # Cumulative recovery acceptance
 
-Current checks use the [single local environment](local-development.md).
-There is one frontend at **http://127.0.0.1:5174** and no separate acceptance stack.
+Test durable handoff and task fencing separately.
 
 ```text
 cargo xtask test durability
+cargo xtask test postgres task_runs
 ```
 
-These checks establish their named contracts only. The PostgreSQL and worker
-Rust suites retain admission, frozen-input, cancellation, stale-generation,
-publication and replay assertions. Native frontend assertions run through
-`cargo xtask test deployment browser`; debug source collection and recovery use
-`cargo xtask test deployment debug` and `cargo xtask test deployment recovery`.
-Deployment checks serialize against the canonical environment.
+For log collector restart, run `cargo xtask test deployment recovery` on
+the [single deployment](local-development.md). This profile covers
+[debug capture](debug-capture-qualification.md#canonical-checks). Workflow
+continuation requires separate evidence.
 
-The combined milestone harness that previously occupied this page depended on
-retired browser flows. It has been removed rather than reported as qualified.
-Its [historical protocol and evidence](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/operations/recovery-acceptance.md)
-remain available in Git history. Those reports are not current-source acceptance
-or evidence of live provider/GitHub operation, production capacity, or Docker
-Desktop NetworkPolicy enforcement.
+## Recover a CLI operation
+
+After a lost response, inspect `orchestrator pending` and the server's
+retained state. `orchestrator resume` retries the saved request with the
+original key. Compare the returned receipt and exact IDs before starting
+different work. Reconcile any uncertain external write first.
+
+For a blocked coding attempt, inspect `orchestrator recovery list`. Use
+`recovery answer` or `recovery propose` with the scoped IDs and additional
+limits. Review the parent, saved patch and possible provider charge before
+`recovery confirm`. Record the confirmation receipt, linked attempt and
+[separate parent and child evidence](task-acceptance.md#retain-one-attempt).
+A changed proposal needs fresh review.
+
+## Verify a retained fixture bundle
+
+`cargo xtask evidence recovery DIRECTORY` consumes a complete
+[recovery fixture bundle](../../../tools/xtask/src/evidence/recovery.rs)
+with queued cancellation, active cancellation, pod loss and replay records.
+It creates `acceptance.json` once. Verify the manifest with
+`cargo xtask evidence manifest DIRECTORY acceptance.json`. A single CLI
+attempt export has a different schema. Retain the report's explicit
+qualification limits and unmet prerequisites.
+
+## Historical evidence
+
+The [earlier milestone protocol and results](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/operations/recovery-acceptance.md)
+apply to that revision and its retired acceptance harness. Qualify new
+changes with current fixtures and retained CLI evidence.

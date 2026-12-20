@@ -10,12 +10,6 @@ revisions and final managed evidence remain independently owned and immutable.
 
 ## Current quality contract
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 Coding completion and quality acceptance are separate outcomes on the same frozen
 attempt. A completed coding result retains its patch when validation fails or is
 interrupted. Publication remains a separate authority and delivery slice.
@@ -157,7 +151,7 @@ exact retries recover retained evidence.
 
 Owner restarts preserve source, patch, report and receipt. Pod loss records an
 interruption and does not authorize a replacement or another paid coding call.
-`GetTaskAttempt` and the console expose quality separately from execution and
+`GetTaskAttempt` and the CLI's `quality` command expose quality separately from execution and
 provider state under the full originating scope.
 
 See [isolated execution](isolated-task-execution.md) for dispatch and cancellation,

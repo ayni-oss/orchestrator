@@ -1,8 +1,5 @@
 # Execution capture and debug logs
 
-> Legacy command examples below describe historical qualification. Use the
-> [single-environment guide](../operations/local-development.md) for current commands.
-
 The worker owns command execution; Kubernetes supervisors own pod lifecycle.
 The execution library drains stdout and stderr independently of network delivery,
 records action identities and outcomes, and terminates owned process groups on
@@ -21,15 +18,15 @@ extend execution authority or prevent urgent cleanup. Deployed qualification is 
 ## Delivery contract
 
 Debug mode is off by default. It exposes available stdout/stderr and existing
-diagnostics from every Ayni-managed component and container through the existing
-local console. It does not read arbitrary filesystem logs or unrelated workloads.
+diagnostics from every Ayni-managed component and container through the loopback
+`DebugLogsService` API. It does not read arbitrary filesystem logs or unrelated workloads.
 Raw debug bytes are not blanket-redacted. Applications must not deliberately log
 credentials. Machine-readable verifier stdout and protected artifact files keep
 their existing purpose and isolation.
 
 Collection uses the Kubernetes API, without node agents or host mounts. Rotation,
 rapid restarts, forced deletion and node failure can make output irrecoverable.
-The UI must distinguish known gaps, completeness unknown, pending delivery,
+Readers must distinguish known gaps, completeness unknown, pending delivery,
 expired history and no emitted output. Repeated identical lines are real records,
 not deduplication keys. Combined API logs must not invent stdout/stderr identity.
 
@@ -41,10 +38,10 @@ the control plane; no execution identifiers become metric labels.
 ## Qualification
 
 Delivery is split into supervision/telemetry, complete collection/recovery,
-deployment/frontend integration, and deployed acceptance. Unit fixtures establish
+deployment integration, and deployed acceptance. Unit fixtures establish
 local invariants only. Qualification must cover all managed workload types,
 restarts, lost acknowledgements, cancellation, rotation and deletion, output
-flooding, raw-byte replay, debug-off denial, and browser reconnection.
+flooding, raw-byte replay, debug-off denial and cursor recovery after reconnect.
 
 ## Foundation implementation
 
@@ -78,8 +75,8 @@ JetStream orchestration still decide execution authority and accepted results.
 Loopback debug reads require the deployment flag, and watches stop on server
 shutdown. Cancellation notifications can stop processes but never start them.
 
-The foundation alone does not establish complete capture. Collection and frontend
-implementation are described below; the [qualification record](../operations/debug-capture-qualification.md) tracks the remaining acceptance gates.
+The foundation alone does not establish complete capture. Collection and log access
+are described below. The [qualification record](../operations/debug-capture-qualification.md) tracks the remaining acceptance gates.
 
 ## Collection and recovery
 
@@ -99,21 +96,27 @@ accept a workflow result. Normal runtime pod retirement allows a final collectio
 window; cancellation does not wait for logging. Failed replay volumes remain
 available for recovery.
 
-## Local debug console
+## Local debug access
 
-`cargo xtask dev` and `make dev` enable debug collection in the singleton local
-deployment. Production charts retain `debug.enabled: false` by default.
-The flag gates the APIs, writes, collector
-and navigation. Existing lifecycle reporting remains active. Rolling shutdown
-closes existing watches; retained rows expire under their configured policy.
+`cargo xtask dev` enables debug collection in the singleton local deployment.
+Production charts retain `debug.enabled: false` by default. The flag gates
+debug APIs, writes and collection. Lifecycle reporting remains active. Rolling
+shutdown closes existing watches. Retained rows expire under the configured policy.
 
-Debug → Logs lists retained sources, pages history, follows a resumable cursor,
-filters and searches output, copies displayed text and downloads original bytes.
-The UI keeps at most 1,000 loaded records, escapes markup and terminal controls,
-and never stores raw output in browser persistent storage. Downloads concatenate
-the selected original chunks; select a source/stream to avoid mixing byte streams.
-A download fixes its upper cursor when it starts. Commit-safe cursors reflect
-storage order, not a globally synchronised clock.
+Use the private-v1 [debug log service](../operations/debug-capture-qualification.md#inspect-a-source)
+over loopback gRPC. Check
+`GetDebugCapabilities`, page through `ListLogSources`, read bounded history
+with `ReadLogs` and resume `WatchLogs` from a committed cursor. To download raw
+output, select one source and stream, fix the upper cursor and concatenate the
+original chunks in storage order. Check for expired records and gaps.
+Storage order does not establish a globally synchronised clock. Treat raw output
+as sensitive and escape markup and terminal controls before displaying it.
+
+The [local deployment checks](../operations/local-development.md) use direct
+gRPC. `cargo xtask test deployment debug` checks source inventory, unrelated
+workload exclusion and exact replay of duplicate lines and binary bytes after
+Pod deletion. `cargo xtask test deployment recovery` checks crash and collector
+restart, OOM and uncertainty after forced deletion.
 
 ## Prometheus aggregation
 

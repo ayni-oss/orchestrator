@@ -1,11 +1,5 @@
 # Task recovery review
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 Recovery review lets users inspect a proposed next action without starting it.
 The originating task retains immutable operator and worker proposals, questions and answers.
 [Task feedback](task-feedback.md) remains open until exact confirmation handles its recovery decision.
@@ -65,10 +59,11 @@ delete records. Writes serialize on the task run, check retries before inspectin
 current evidence, and commit a complete record atomically. Restart and response loss
 preserve the original record and digest. Proposal revisions create new records.
 
-The local console exposes recovery review beside task evidence reached from conversation
-feedback. It uses the existing retained pending-command path for response-loss retries.
-Navigation fences late reads and preserves the command's original scope.
-History refresh and reload read canonical state. No browser record is execution authority.
+Use `recovery list` for the selected attempt's history. Use `recovery answer`
+to record an answer or `recovery propose` to specify the action, reason and
+additional limits. After response loss inspect `pending`, then use `resume`
+with the original [CLI session](../operations/developer-cli.md#automate-and-recover).
+The original scope stays bound to that command.
 
 ## Confirmed continuation
 
@@ -79,7 +74,7 @@ approved inputs or an existing publication rejects the new confirmation. A paren
 consumed by recovery cannot gain new publication authority. Existing exact receipts
 remain replayable before mutable eligibility checks.
 
-Two tabs confirming the same proposal converge on one receipt and one attempt, even
+Two callers confirming the same proposal converge on one receipt and one attempt, even
 with different command keys. Each key also retains its own exact replay binding.
 A different proposal for the same parent cannot create a second continuation.
 Confirmation, immutable attempt inputs, queue admission, latest execution projection,
@@ -109,12 +104,11 @@ patch. The confirmation interface states that choice explicitly. A quality repai
 one reviewed coding/quality pass with a fresh allowance, not an automatic repair loop.
 New failure or uncertainty requires a new proposal and confirmation.
 
-The console requires explicit consent to the exact proposal and, when applicable,
-a separate possible-charge acknowledgement. Pending commands retain the original
-proposal/digest and scope through response loss and reload. A confirmation links both
-attempts; users can inspect previous evidence and the continued attempt. A selected
-attempt stays selected through refresh/reload, so a new attempt cannot replace evidence
-being reviewed. `GetTaskExecution` projects the latest linked attempt; original preparation
+Review `recovery confirm --proposal ID` against the exact attempt and proposal.
+A possible additional charge requires `--acknowledge-uncertainty` and explicit
+consent to the operation. Pending commands retain the original proposal, digest
+and scope. Select either linked attempt with `--attempt` to inspect its evidence.
+`GetTaskExecution` projects the latest linked attempt; original preparation
 and start receipts still replay their original results.
 
 ## Dependency boundary
@@ -130,11 +124,9 @@ Material source changes require new reviewed work.
 Recording, listing and answering grant no execution or publication authority. Confirmation
 alone admits a linked attempt under the additional allowance and resolves the parent attention
 decision. Conversation notices retain the original problem and link to the continued outcome,
-with coding and quality shown separately. The console hides competing consent controls after
-another proposal consumes the parent, reconciles answers after a conflict, and refreshes canonical
-history on task refresh and tab focus. Unchanged reads preserve drafts and consent; navigation
-and changed history require a fresh review. Lost responses retain the exact pending command
-through reload. Browser state grants no execution authority. Worker questions and canonical answers enter provider context only through a confirmed continuation.
+with coding and quality shown separately. After a conflict, read canonical history to check which
+answer or proposal the server accepted. A changed history requires fresh review.
+Worker questions and canonical answers enter provider context only through a confirmed continuation.
 
 The PostgreSQL gate covers exact and conflicting retries, confirmation races, stale
 evidence, missing charge acknowledgement, rollback after dispatch insertion, frozen
@@ -142,8 +134,9 @@ inputs, old-worker rejection, latest-attempt reads and preserved parent evidence
 Source tests prove new saved files reach context and corrupt patch identities fail closed.
 Cumulative deployed coding/quality acceptance confirms a proposal concurrently and executes
 its linked attempt, then compares parent/child evidence and confirmation receipts through
-control-plane and PostgreSQL restarts. A separate real browser profile exercises consent,
-accepted-response loss, reload and navigation between linked attempts.
+control-plane and PostgreSQL restarts. Test consent, exact retry after response loss and
+inspection of both linked attempts in the CLI. Browser coverage is deferred to
+[Alpha 5](../../../ROADMAP.md#e-alpha-qualification).
 Each delivery PR records executed evidence and any blocked checks. Deterministic coding
 fixtures do not prove live-provider recovery, GitHub recovery or complete M6 acceptance.
 

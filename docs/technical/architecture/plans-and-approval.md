@@ -1,11 +1,5 @@
 # Plans and approval
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 Date: 2026-10-21. Status: M3 implementation contract; operator-authored review, agent proposals and approval/task admission are implemented. Final cumulative M3 acceptance remains planned.
 
 | Term | Meaning |
@@ -34,8 +28,8 @@ The [durable plan review reference](plan-review.md) specifies the first slice’
 
 - PostgreSQL owns conversation state, scoped command receipts and frozen turn inputs.
 - Retained provider results and signed reports survive interruption without resending uncertain paid calls.
-- The console supports conversation review and resumable observation.
-- Current tools read instructions, project status and conversation history; they cannot inspect repositories or approve work.
+- Canonical APIs support conversation review and resumable observation.
+- Model-backed planning can read bounded repository evidence. The operator reviews and approves the plan separately.
 
 ## The contract
 
@@ -88,7 +82,7 @@ Post-approval replacement and reconciliation of existing tasks require a later c
 
 The agent identifies assumptions and missing evidence in the conversation.
 Open scope or acceptance questions block approval; unresolved execution prerequisites remain visible as execution blockers.
-The console distinguishes declared repository references from verified source evidence.
+Reviewers must distinguish declared repository references from verified source evidence.
 M3 does not claim repository inspection or execution readiness from user-supplied names or commits.
 
 Use a bounded structured proposal result, retained before signed reporting to the application.
@@ -118,7 +112,7 @@ Approval does not authorize merge or unrestricted repository access.
 
 Extend canonical v1 snapshots, bounded reads, history and watch updates with plan and admission references.
 Reconnect reconstructs accepted state; stream disconnect does not revoke approval.
-The console keeps local edits separate from streamed versions and retains exact unresolved approval commands for retry.
+The CLI keeps exported edits separate from accepted versions and retains exact unresolved approval commands for retry.
 Project indexing exposes scoped factual status without importing another conversation's plan into agent context.
 
 | Later consumer | Contract inherited from M3 |
@@ -130,7 +124,7 @@ Project indexing exposes scoped factual status without importing another convers
 Feedback distinguishes progress, findings, questions, execution failure, quality failure and publication failure.
 Later report contracts bind stable report identity, task/attempt identity, writer generation and evidence references for deduplication and fencing.
 Reports are observations until accepted by application authority; they cannot rewrite approved tasks.
-Ordinary progress updates the UI without invoking the model; meaningful outcomes may trigger bounded, deduplicated assessment in M7.
+Ordinary progress updates the retained projection without invoking the model. Meaningful outcomes may trigger bounded, deduplicated assessment in M7.
 M3 establishes correlation and retention requirements without adding feedback consumers or automatic learning.
 
 ## The plan
@@ -142,7 +136,7 @@ The [M3 delivery plan](../research/project-workflow-m3-delivery-plan.md) specifi
 ### Why retain both project and conversation?
 
 The project groups shared factual outcomes; the conversation owns discussion and decisions.
-Keeping both prevents later routing from depending on a live Pod, browser selection or inferred parent.
+Keeping both prevents later routing from depending on a live Pod, client selection or inferred parent.
 
 ### Why only one approval per plan in M3?
 

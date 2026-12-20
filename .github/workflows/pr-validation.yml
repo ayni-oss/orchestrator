@@ -78,11 +78,6 @@ jobs:
         with:
           package-manager: pnpm
           node-version: 24.14.0
-      - name: Validate product frontend
-        run: |
-          pnpm --filter @ayni-orchestrator/web check
-          pnpm --filter @ayni-orchestrator/web test
-          pnpm web:build
       - run: pnpm docs:check
 
   deployment:
@@ -145,7 +140,7 @@ jobs:
         run: cargo xtask check api
 
   # Ordinary Rust tests run once through the Ayni quality contract.
-  # Browser, PostgreSQL, JetStream and loopback acceptance remain local-only.
+  # Deployment, PostgreSQL, JetStream and loopback acceptance remain local-only.
   rust:
     name: Rust checks
     runs-on: ubuntu-24.04

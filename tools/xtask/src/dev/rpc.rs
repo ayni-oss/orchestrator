@@ -1,4 +1,4 @@
-use super::super::{kube, process::Owned};
+use super::{kube, process::Owned};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -72,7 +72,7 @@ impl Client {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .context("start grpcurl (required for env import)")?;
+            .context("start grpcurl for the local control-plane RPC")?;
         let mut input = child.stdin.take().context("missing RPC input")?;
         let written = serde_json::to_writer(&mut input, body);
         let flushed = input.flush();
@@ -83,7 +83,7 @@ impl Client {
         }
         written?;
         flushed?;
-        serde_json::from_slice(&output.stdout).context("invalid configuration response")
+        serde_json::from_slice(&output.stdout).context("invalid control-plane RPC response")
     }
 
     pub fn list(&self, method: &str, field: &str) -> Result<Vec<Value>> {
@@ -97,7 +97,7 @@ impl Client {
             let Some(next) = page["nextAfterId"].as_str().filter(|v| !v.is_empty()) else {
                 return Ok(items);
             };
-            ensure!(next > after.as_str(), "invalid configuration page cursor");
+            ensure!(next > after.as_str(), "invalid RPC page cursor");
             next.clone_into(&mut after);
         }
     }

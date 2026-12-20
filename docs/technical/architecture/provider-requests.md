@@ -83,7 +83,7 @@ matching application decision.
 ## Cancellation
 
 Cancellation is a durable scoped command with an idempotency receipt. Closing a
-browser watch or a provider HTTP connection is not that command. The application
+watch or provider HTTP connection leaves the accepted command in effect. The application
 serializes cancellation with terminal acceptance so exactly one visible outcome
 wins, while provider result/usage evidence remains factual.
 

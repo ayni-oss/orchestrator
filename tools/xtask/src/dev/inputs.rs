@@ -8,6 +8,7 @@ pub fn snapshot() -> Result<BTreeMap<String, String>> {
 
 fn snapshot_at(root: &Path, files: &[String]) -> Result<BTreeMap<String, String>> {
     let mut hashes: BTreeMap<&str, Sha256> = [
+        "cli",
         "control-plane",
         "conversation-supervisor",
         "runtime",
@@ -98,21 +99,22 @@ fn components(name: &str) -> Vec<&'static str> {
     if name.starts_with("dev/charts/") || name.starts_with("deploy/charts/") {
         return vec!["chart"];
     }
-    let shared = [
-        "Cargo.toml",
-        "Cargo.lock",
-        "rust-toolchain.toml",
-        ".dockerignore",
-    ]
-    .contains(&name)
+    if name == "backend/servers/control-plane/src/bin/orchestrator.rs"
+        || name.starts_with("backend/servers/control-plane/src/bin/developer/")
+    {
+        return vec!["cli"];
+    }
+    let shared = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"].contains(&name)
         || name.starts_with("backend/libs/")
-        || name.starts_with("proto/")
-        || name == "dev/live.Dockerfile";
+        || name.starts_with("proto/");
     if shared {
+        return vec!["cli", "control-plane", "conversation-supervisor", "runtime"];
+    }
+    if matches!(name, ".dockerignore" | "dev/live.Dockerfile") {
         return vec!["control-plane", "conversation-supervisor", "runtime"];
     }
     if name.starts_with("backend/servers/control-plane/") {
-        let mut groups = vec!["control-plane", "conversation-supervisor", "runtime"];
+        let mut groups = vec!["cli", "control-plane", "conversation-supervisor", "runtime"];
         if name.contains("workflow-postgres/migrations/")
             || name.ends_with("workflow-postgres/src/migrations.rs")
         {
@@ -142,7 +144,17 @@ mod tests {
     use super::*;
     #[test]
     fn reload_boundaries() {
-        assert!(components("apps/web/src/routes/+page.svelte").is_empty());
+        for path in [
+            "backend/servers/control-plane/src/bin/orchestrator.rs",
+            "backend/servers/control-plane/src/bin/developer/mod.rs",
+            "backend/servers/control-plane/src/bin/developer/work/request.rs",
+        ] {
+            assert_eq!(components(path), vec!["cli"]);
+        }
+        for path in ["Cargo.lock", "proto/ayni/orchestrator/v1/projects.proto"] {
+            let shared = components(path);
+            assert!(shared.contains(&"cli") && shared.contains(&"control-plane"));
+        }
         assert!(
             components(
                 "backend/servers/control-plane/crates/workflow-postgres/migrations/README.md"

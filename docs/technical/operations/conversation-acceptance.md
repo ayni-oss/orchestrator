@@ -1,22 +1,35 @@
 # Conversation acceptance
 
-Current checks use the [single local environment](local-development.md).
-There is one frontend at **http://127.0.0.1:5174** and no separate acceptance stack.
+Use the Rust suites to check local transport and retained conversation
+state before testing a deployed conversation.
 
 ```text
 cargo xtask test loopback
+cargo xtask test postgres sessions
+cargo xtask test postgres provider_calls
 ```
 
-These checks establish their named contracts only. The PostgreSQL and worker
-Rust suites retain admission, frozen-input, cancellation, stale-generation,
-publication and replay assertions. Native frontend assertions run through
-`cargo xtask test deployment browser`; debug source collection and recovery use
-`cargo xtask test deployment debug` and `cargo xtask test deployment recovery`.
-Deployment checks serialize against the canonical environment.
+The loopback suite checks its local listener and executes the ignored tests
+declared for loopback networking. The database suites use disposable fixtures.
+They exercise frozen turn inputs, session expiry, replacement, stale reports,
+cancellation, reserved usage and uncertain outcomes.
 
-The combined milestone harness that previously occupied this page depended on
-retired browser flows. It has been removed rather than reported as qualified.
-Its [historical protocol and evidence](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/operations/conversation-acceptance.md)
-remain available in Git history. Those reports are not current-source acceptance
-or evidence of live provider/GitHub operation, production capacity, or Docker
-Desktop NetworkPolicy enforcement.
+## Deployed evidence
+
+Check the owner and readiness of the [local deployment](local-development.md).
+Use [`orchestrator project model`](developer-cli.md#choose-the-project-model)
+to confirm the connection, model and limits. A `request` without `--file`
+requires separate authorization for potentially paid planning. Review the
+repository, branch and possible source disclosure before approving it.
+
+Retain the command receipt, conversation and turn IDs, selected configuration
+revision, terminal result and proposed plan if present. Follow with
+`orchestrator watch --json` and re-read `orchestrator status --json`.
+Check actual provider call evidence before claiming live model coverage.
+For unknown outcomes, follow [provider recovery](operations.md#provider-and-tool-recovery).
+
+## Historical evidence
+
+The [earlier milestone protocol and results](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/operations/conversation-acceptance.md)
+apply to that revision and its retired acceptance harness. Qualify new
+changes with current fixtures and retained CLI evidence.

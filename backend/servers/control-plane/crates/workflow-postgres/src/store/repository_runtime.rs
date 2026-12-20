@@ -1,4 +1,4 @@
-//! Durable one-shot onboarding. Grants apply to one run; the browser is not its worker.
+//! Durable onboarding with one execution grant per run.
 use super::{StoreError, WorkflowStore, connections, new_id, validate_id, validate_key};
 use serde::{Deserialize, Serialize};
 

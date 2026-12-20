@@ -43,7 +43,7 @@ pub fn check() -> Result<()> {
         if !std::path::Path::new(&path).is_file() {
             continue;
         }
-        if ["backend/", "clients/", "apps/", "dev/"]
+        if ["backend/", "clients/", "dev/"]
             .iter()
             .any(|prefix| path.starts_with(prefix))
             && !path.contains("/src/generated/")

@@ -1,11 +1,5 @@
 # Orchestrator runtime architecture
 
-> UI status: the local product supports configuration and basic workspace/project
-> navigation; see [integration connections](../architecture/integration-connections.md).
-> Conversation/task browser steps below describe the retired UI and remain
-> historical. Their acceptance profiles require replacement coverage. The API
-> gateway itself serves no UI assets.
-
 The M1 runtime extends the PostgreSQL application authority with authenticated durable delivery and one retained conversation supervisor. PostgreSQL decides admission, ownership, report acceptance, and visible conversation state. JetStream retains transport copies; no broker ACK independently changes application authority.
 
 The complete M1 contract and later-slice boundary are defined in the [durable foundation contract](../research/project-workflow-m1-durable-foundation.md).
@@ -167,8 +161,11 @@ Before any replacement admission, rollback may revert the runtime. After admissi
 
 A bounded maintenance pass runs every minute. It compacts expired watch deltas and malformed quarantine diagnostics after their retention periods. Immutable domain records and unresolved handoff evidence remain authoritative. HTTP `/metrics` exposes safe process timing/counters and durable backlog projections; message bodies and credentials never become metric labels.
 
-## Local browser access
+## Local operator access
 
-The [contributor console](contributor-console.md) forwards an allowlisted local JSON/SSE surface to canonical pod-loopback gRPC. It owns no workflow authority or credentials.
+The [developer CLI](../operations/developer-cli.md) uses canonical Pod-loopback
+gRPC. The [optional API gateway](contributor-console.md) adapts allowlisted
+ProtoJSON and SSE requests for local tools. It has no workflow authority.
+Local development starts no frontend or gateway.
 
 See [task execution preparation](task-execution.md) for the trusted operator input-verification and attempt boundary.

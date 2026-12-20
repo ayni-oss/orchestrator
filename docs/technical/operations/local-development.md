@@ -1,17 +1,24 @@
 # Local development
 
-Run `cargo xtask dev` (or `make dev`) from the Orchestrator checkout and open
-**http://127.0.0.1:5174**. This is the only development application. The Rust
-controller owns Vite, the loopback gateway at port 3000, port forwarding, image
-builds and Kubernetes reconciliation.
+Run `cargo xtask dev` or `make dev` from the Orchestrator checkout. The Rust
+controller builds the CLI and reconciles the backend on Docker Desktop.
+Keep it running. In a second terminal in the same checkout, wait for
+`cargo xtask dev status` to report `ready`, then use the [CLI](developer-cli.md).
 
-Use Docker Desktop with its `docker-desktop` Kubernetes context, Rust 1.94.0,
-Node 24.14.0, pnpm 10.31.0 and Helm 4.1.1. Local runtime images currently require
-the native arm64 Desktop node. The controller checks these prerequisites and
-never falls back to another Kubernetes context, namespace or frontend port.
+```sh
+cargo xtask dev status
+export PATH="$PWD/target/debug:$PATH"
+orchestrator project list
+```
+
+Use Docker Desktop with the `docker-desktop` Kubernetes context, the native
+arm64 kind node, Rust 1.94.0, Helm 4.1.1, kubectl and Docker Buildx. See
+[installation prerequisites](../../site/installation.md#prerequisites).
+The CLI uses temporary loopback gRPC forwarding. No persistent host
+listener or JavaScript toolchain is required to run Orchestrator.
 
 The application namespace is `ayni-orchestrator-live`. Its `-sessions` and
-`-runtime` namespaces isolate managed workloads; they are parts of the same
+`-runtime` namespaces isolate managed workloads in the same
 environment. Database, broker, credentials, execution ledgers and collector
 spools persist across controller restarts. Startup does not delete environments.
 
@@ -27,16 +34,18 @@ unowned namespace or missing release with retained volumes requires recovery.
 
 | Command | Result |
 | --- | --- |
-| `cargo xtask dev` | Start the singleton, or report its current owner and URL |
+| `cargo xtask dev` | Start the controller, or report its current owner |
 | `cargo xtask dev status` | Show checkout, branch, component build identities and readiness |
-| `cargo xtask dev stop` | Stop owned host processes and application controllers; retain storage |
+| `cargo xtask dev stop` | Stop application controllers and managed execution pods while retaining storage |
 | `cargo xtask dev redeploy` | Reconcile the same environment again, including after a failed build |
+| `target/debug/orchestrator project list` | Check access to the trusted control plane |
 
-The controller holds a per-user OS lock shared by all checkouts. Stop the current
-owner before starting from another checkout. An occupied port is an error with
-no fallback URL. The compact development indicator in the frontend shows the
-checkout, branch, backend phase and gateway state. Its `/__dev/status` endpoint
-exists only on the development gateway and is not a workflow API.
+All checkouts share a per-user controller lock. Stop the current owner
+before starting from another checkout. The CLI starts `kubectl port-forward`
+to `deployment/control-plane` on a temporary `127.0.0.1` port and closes it
+at command exit. For a manually forwarded listener, pass `--endpoint` with
+its loopback gRPC address and use a separate `--state` file. The optional
+server API adapter is outside the controller's startup path.
 
 ## Import credentials at installation
 
@@ -61,9 +70,23 @@ compares the public key derived from the file and rejects a conflicting or
 disabled binding. It leaves other connections alone. Inspect the repository
 again and select the trusted signer with `repo prepare --signer UUID`.
 
+## Persistent local JetStream
+
+The [local broker profile](../../../dev/charts/ayni-orchestrator-local/templates/jetstream.yaml)
+keeps the command, report, decision and diagnostics streams in the owning
+installation. Preserve the broker volume, identities and supervisor ledger
+together. `cargo xtask test jetstream` and `cargo xtask test durability`
+use disposable fixtures. See [operations](operations.md#backup-and-restore)
+for retained state and recovery.
+
 ## Local build certificate
 
-For a TLS-inspecting network, pass the approved public PEM to Helm using
+For local Orchestrator component builds behind an inspecting proxy, place the
+approved public CA certificate in the ignored file `dev/.env.gateway-ca.pem`.
+The development builder supplies it for Cargo downloads through a temporary
+BuildKit mount. The outer application images use their normal root store.
+
+For repository runtime builds, pass the approved public PEM to Helm using
 `--set-file ayni-orchestrator.runtimePreparation.localBuildCA.certificate=/path/to/gateway.pem`.
 Set `ayni-orchestrator.runtimePreparation.localBuildCA.subjectHash` with `--set-string` to
 the eight-character result of `openssl x509 -in /path/to/gateway.pem -noout -subject_hash`.
@@ -92,47 +115,47 @@ Verify the imported digest equals the pin and let Kubernetes retry. Keep
 certificate verification enabled. Confirm the broker and provisioning job
 succeed before using the deployment.
 
-Frontend components and CSS use Vite HMR. Backend, worker, collector and chart
-changes are debounced. The controller freezes source files, rebuilds affected
-components using persistent compiler caches and checks source identity before
-rollout. Edits made during compilation queue another build. Compilation failure
-leaves the installed backend available and appears in development status.
+Backend, worker, collector and chart changes trigger a debounced rebuild.
+The controller freezes the source, rebuilds affected components using
+persistent compiler caches and rechecks source identity before rollout.
+The CLI build uses `target/dev-cli` and stages the executable for
+`target/debug/orchestrator`. A failed build leaves the previous CLI
+available. Inspect the controller status before starting work.
 
-New executions receive the updated image identities. Running executions retain
-their frozen images, deadlines and authority fences. Gateway forwarding selects
-a ready control-plane pod and reconnects when that pod changes. Changes to the
-controller itself require `cargo xtask dev stop` followed by `cargo xtask dev`;
-status reports this explicitly.
+New executions receive the updated image identities. Running executions
+retain their frozen images, deadlines and authority fences. A deployment
+rollout can interrupt an active CLI connection. Check `orchestrator pending`
+before retrying a write. If the controller reports `restart_required`,
+run `cargo xtask dev stop` followed by `cargo xtask dev`.
 
-Forward migration edits trigger a build and a read-only retained-checksum
-preflight. On success the controller quiesces control-plane admission and runs
-the normal migration init container before restoring services. The frontend
-stays at the same URL. Changed applied migrations or future schema versions
-fail preflight. A migration failure remains visible; repair forward. The
-controller never resets data or automatically rolls back a partially applied
-schema.
+A retained installation gets a read-only checksum preflight before a
+forward migration. On success the controller quiesces control-plane
+admission and uses the migration init container before restoring services.
+Changed applied migrations and future schema versions fail preflight.
+Repair a migration failure forward. The controller never resets data or
+automatically rolls back a partially applied schema.
 
 ## Debug logs and runtime workers
 
-Development always enables debug capture and the pinned local runtime profile.
-Open **Debug → Logs** to inspect managed sources and retained output. Raw debug
-output is accessible only through the existing local console boundary. API-only
-Kubernetes capture can miss rotation, rapid restarts and abrupt deletion; the
-source coverage state records gaps and uncertainty.
+The development profile enables debug capture and pinned worker, executor
+and verifier images. Use `orchestrator status`, `steps`, `quality` and
+`evidence` for workflow outcomes. For log inventory and captured bytes use
+the trusted [debug gRPC service](debug-capture-qualification.md#inspect-a-source).
+Raw logs can contain private repository data. Preserve their access boundary.
+Kubernetes API capture can miss rotation, rapid restarts and abrupt deletion.
 
-The local profile supplies pinned worker, executor and verifier images. Docker
-Desktop is **not qualified for NetworkPolicy enforcement**. Enabling runtime
-builds here does not establish isolation qualification or change production
-chart defaults. Production deployment guidance remains in
-[operations](operations.md).
+Docker Desktop is **not qualified for NetworkPolicy enforcement**.
+The development runtime profile does not change production chart defaults.
+See [operations](operations.md) for deployment guidance.
 
 ## Validation
 
-Infrastructure and fixture orchestration belong to Rust. Svelte/TypeScript
-application tests and browser assertions remain in the frontend. Workload inputs
-under `dev/fixtures/*/source` are example repositories, not supporting runners.
+From the checkout, run the checks relevant to the change. Node.js 24.14.0
+and pnpm 10.31.0 support the TypeScript gRPC contract and documentation
+checks. Install the pinned packages before protocol validation.
 
 ```text
+pnpm install --frozen-lockfile
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo xtask check tooling
@@ -141,59 +164,55 @@ cargo xtask check api
 cargo xtask check protocol
 cargo xtask check charts
 cargo xtask test unit
-cargo xtask test frontend
 cargo xtask test loopback
 cargo xtask test postgres
 cargo xtask test jetstream
 cargo xtask test durability
 pnpm typecheck
-pnpm web:build
+pnpm test
 pnpm docs:check
 ```
 
-PostgreSQL and JetStream integration checks own disposable fixture containers,
-not development stacks. They use public fixture credentials and remove only
-the containers they created. Protocol and schema generation use
+The protocol check also runs the retained TypeScript binding tests.
+PostgreSQL and JetStream checks create and remove their own disposable
+fixture containers. Protocol and schema generation use
 `cargo xtask generate protocol` and `cargo xtask generate schema --write`.
 Regenerate deterministic workload packs with `cargo xtask generate fixtures`.
 
-With the singleton running, deployed checks run serially under a separate lock:
+With the single installation ready and `grpcurl` installed, run the
+[deployed capture checks](debug-capture-qualification.md) serially.
 
 ```text
 cargo xtask test deployment debug
 cargo xtask test deployment recovery
-cargo xtask test deployment browser
-cargo xtask test deployment hmr
 ```
 
-Debug/recovery checks create named test pods and remove those exact pods.
-Browser acceptance seeds synthetic connection/repository/workspace records in
-the canonical database and retains their evidence. It never uses real provider
-credentials. UI-only response fixtures use browser interception and start no
-servers. The HMR check temporarily edits a component and CSS, restoring their
-original bytes in cleanup; do not edit those two files during this check.
+Both use the acceptance lock, scoped test pods and direct gRPC reads.
+Recovery deliberately restarts the log collector with its existing PVC.
+The separate `cargo xtask test deployment topology` profile requires at
+least two retained conversation fixtures, passing and failing managed
+task fixtures and one publisher fixture. It fails on missing prerequisites.
 
-`cargo xtask test deployment topology` requires two retained conversation and
-task fixtures plus a publisher fixture. It fails when those prerequisites are
-missing; an empty inventory cannot prove isolation. The former combined M4/M6/M8
-browser harnesses had already been retired. Their historical reports do not
-qualify current UI behavior. Backend recovery, publication and admission
-contracts remain covered by the Rust PostgreSQL, worker and durable-handoff
-suites; new product qualification must name the scenarios actually exercised.
+## Managed task quality acceptance
+
+For an authorized run on a [verified runtime](../../site/repositories.md#prepare-a-runtime),
+retain the reviewed commit, lock, image digest, CLI inputs and receipts.
+Use `orchestrator quality --attempt ID --json` for the retained result and
+add `--output quality.json` to export the original Ayni artifact. Capture
+[attempt evidence](task-acceptance.md#retain-one-attempt) separately for
+each candidate. Check the managed result, independent acceptance and
+publication receipt individually. Debug collection and fixture results
+alone cannot establish live model execution or PR delivery.
 
 ## Transition cleanup
 
 The retired `ayni-orchestrator-capture`, `-capture-sessions` and
-`-capture-runtime` namespaces and their retained data were explicitly selected
-for deletion. The old 5176 and orphan test frontends were stopped. Normal dev
-startup never repeats that discovery or deletion. Keep the live namespace and
-its retained storage; do not create a second stack to work around a failure.
+`-capture-runtime` namespaces and their retained data were explicitly
+selected for deletion during the earlier transition. Normal startup never
+repeats that cleanup. Preserve the live namespace and retained storage.
+Recover the owning environment if startup fails.
 
-For local Orchestrator component builds behind an inspecting proxy, place the
-approved public CA certificate in the ignored file `dev/.env.gateway-ca.pem`.
-The development builder supplies it for Cargo downloads through a temporary
-BuildKit mount. The outer application images use their normal root store.
-The gateway build drops its temporary Cargo target after installing the binary.
+## Publication targets
 
 For approved task publication, set `ayni-orchestrator.publication.enabled`
 and configure [publication targets](../../site/configuration.md#pull-request-publication)

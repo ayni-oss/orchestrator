@@ -1,10 +1,10 @@
 //! Serial acceptance against the singleton deployment. Fixtures never create a stack.
+use super::logs::{download, sources, start_cursor};
 use crate::{command, dev};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use std::{
     fs::OpenOptions,
-    process::Command,
     thread,
     time::{Duration, Instant},
 };
@@ -20,21 +20,18 @@ pub fn run(profile: Option<&str>) -> Result<()> {
         .open(directory.join("acceptance.lock"))?;
     lock.try_lock()
         .context("another deployment acceptance run owns the canonical environment")?;
+    let validate: fn(&dev::RpcClient) -> Result<()> = match profile.unwrap_or("debug") {
+        "debug" => debug,
+        "recovery" => recovery,
+        "topology" => |_| super::topology::run(),
+        other => anyhow::bail!("unknown deployment acceptance profile: {other}"),
+    };
+    let client = dev::RpcClient::connect()?;
     ensure!(
-        rpc("GetDebugCapabilities", &json!({}))?["enabled"] == true,
+        client.call("DebugLogsService/GetDebugCapabilities", &json!({}))?["enabled"] == true,
         "start cargo xtask dev with debug enabled"
     );
-    match profile.unwrap_or("debug") {
-        "debug" => debug(),
-        "recovery" => recovery(),
-        "topology" => super::topology::run(),
-        "browser" => browser(),
-        "hmr" => browser_suite(
-            &["apps/web/tests/hmr.browser.mjs"],
-            &std::collections::BTreeMap::new(),
-        ),
-        other => anyhow::bail!("unknown deployment acceptance profile: {other}"),
-    }
+    validate(&client)
 }
 pub fn kube(args: &[&str]) -> Result<Value> {
     let output = dev::kube().args(args).output()?;
@@ -44,96 +41,6 @@ pub fn kube(args: &[&str]) -> Result<Value> {
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(serde_json::from_slice(&output.stdout)?)
-}
-fn browser_suite(files: &[&str], env: &std::collections::BTreeMap<String, String>) -> Result<()> {
-    ensure!(
-        Command::new("node")
-            .args(["--test", "--test-concurrency=1"])
-            .args(files)
-            .envs(env)
-            .status()?
-            .success(),
-        "browser acceptance failed"
-    );
-    Ok(())
-}
-fn browser() -> Result<()> {
-    let pods = kube(&[
-        "get",
-        "pods",
-        "-l",
-        "app.kubernetes.io/name=ayni-orchestrator-control-plane",
-        "-o",
-        "json",
-    ])?;
-    let pod = pods["items"]
-        .as_array()
-        .context("control-plane pods missing")?
-        .iter()
-        .find(|pod| {
-            pod["status"]["containerStatuses"]
-                .as_array()
-                .is_some_and(|cs| {
-                    cs.iter()
-                        .any(|c| c["name"] == "control-plane" && c["ready"] == true)
-                })
-        })
-        .and_then(|pod| pod["metadata"]["name"].as_str())
-        .context("ready control plane missing")?;
-    let env = kube(&[
-        "exec",
-        pod,
-        "-c",
-        "control-plane",
-        "--",
-        "/usr/local/bin/workflow-browser-fixture",
-        "--canonical-local-acceptance",
-    ])?;
-    let env = serde_json::from_value(env)?;
-    browser_suite(
-        &[
-            "apps/web/tests/connections.browser.mjs",
-            "apps/web/tests/repositories.browser.mjs",
-            "apps/web/tests/runtime-preparation.browser.mjs",
-            "apps/web/tests/runtime-signing.browser.mjs",
-        ],
-        &env,
-    )
-}
-pub fn rpc(method: &str, body: &Value) -> Result<Value> {
-    let bytes = command::input(
-        "curl",
-        &[
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--max-time",
-            "15",
-            "-H",
-            "content-type: application/json",
-            "-H",
-            "x-console-request: 1",
-            "--data-binary",
-            "@-",
-            &format!("http://127.0.0.1:3000/api/{method}"),
-        ],
-        &serde_json::to_vec(body)?,
-    )?;
-    Ok(serde_json::from_slice(&bytes)?)
-}
-pub fn sources() -> Result<Vec<Value>> {
-    let mut all = Vec::new();
-    let mut after = String::new();
-    loop {
-        let page = rpc("ListLogSources", &json!({"afterId":after}))?;
-        if let Some(sources) = page["sources"].as_array() {
-            all.extend(sources.iter().cloned());
-        }
-        after = page["nextAfterId"].as_str().unwrap_or_default().into();
-        if after.is_empty() {
-            return Ok(all);
-        }
-    }
 }
 fn eventually<T>(mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
     let deadline = Instant::now() + Duration::from_secs(150);
@@ -209,22 +116,8 @@ impl Drop for Fixtures {
         }
     }
 }
-fn download(id: &str) -> Result<Vec<u8>> {
-    let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
-    let output = Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--max-time",
-            "15",
-            &format!("http://127.0.0.1:3000/debug/logs/download?sourceId={id}"),
-        ])
-        .output()?;
-    ensure!(output.status.success(), "raw download failed");
-    Ok(output.stdout)
-}
-fn debug() -> Result<()> {
+fn debug(client: &dev::RpcClient) -> Result<()> {
+    let after = start_cursor(client)?;
     let mut fixtures = Fixtures::new()?;
     let name = fixtures.create(
         "capture",
@@ -242,7 +135,7 @@ fn debug() -> Result<()> {
         "Never",
     )?;
     let inventory = eventually(|| {
-        let all = sources()?;
+        let all = sources(client)?;
         let present = ["main", "sidecar", "init"].iter().all(|c| {
             all.iter()
                 .any(|s| s["podName"] == name && s["container"] == *c)
@@ -263,7 +156,7 @@ fn debug() -> Result<()> {
     let expected =
         b"same\nsame\n<img src=x onerror=globalThis.__rawExecuted=true>\x1b[2J\0\xfftail";
     let before = eventually(|| {
-        let bytes = download(id)?;
+        let bytes = download(client, id, after)?;
         Ok(bytes
             .windows(expected.len())
             .any(|window| window == expected)
@@ -271,24 +164,16 @@ fn debug() -> Result<()> {
     })?;
     Fixtures::delete(&name, false)?;
     ensure!(
-        download(id)? == before,
+        download(client, id, after)? == before,
         "retained raw bytes changed after pod deletion"
     );
-    ensure!(
-        Command::new("node")
-            .arg("apps/web/tests/debug-deployed.acceptance.mjs")
-            .env("AYNI_DEBUG_SOURCE_ID", id)
-            .status()?
-            .success(),
-        "frontend debug acceptance failed"
-    );
+    // Never print the fixture's control codes or arbitrary retained content.
     println!(
-        "Passed managed init/sidecar/failed-start inventory, unrelated exclusion, identical lines, binary output, retained download and browser rendering at {}",
-        dev::URL
+        "Passed managed init/sidecar/failed-start inventory, unrelated exclusion, identical lines, binary output and retained byte-for-byte download"
     );
     Ok(())
 }
-fn recovery() -> Result<()> {
+fn recovery(client: &dev::RpcClient) -> Result<()> {
     let mut fixtures = Fixtures::new()?;
     let crash = fixtures.create("crash", true, &[("main", "restart")], &[], "OnFailure")?;
     let oom = fixtures.create("oom", true, &[("main", "oom")], &[], "Never")?;
@@ -314,7 +199,7 @@ fn recovery() -> Result<()> {
             .then_some(()))
     })?;
     let before = eventually(|| {
-        let all = sources()?;
+        let all = sources(client)?;
         let ready = all
             .iter()
             .any(|s| s["podName"] == crash && s["restart"].as_u64().unwrap_or(0) >= 2)
@@ -325,7 +210,7 @@ fn recovery() -> Result<()> {
     })?;
     Fixtures::delete(&force, true)?;
     eventually(|| {
-        Ok(sources()?
+        Ok(sources(client)?
             .iter()
             .any(|s| {
                 s["podName"] == force
@@ -355,7 +240,7 @@ fn recovery() -> Result<()> {
             .success(),
         "collector failed to recover"
     );
-    let after = sources()?;
+    let after = sources(client)?;
     for source in before.iter().filter(|s| {
         [&crash, &oom, &force]
             .iter()

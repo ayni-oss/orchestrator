@@ -1,13 +1,17 @@
 # Shared repository and runtime preparation
 
-Status: shared repository discovery, catalog connection and project associations are implemented for the trusted local operator. Exact-commit static policy/lock/input/trust inspection and gated Kubernetes runtime preparation are implemented; full setup assistance and project/task runtime handoff remain planned. See [integration connections](integration-connections.md) for the current source-access boundary.
+The [developer CLI](../operations/developer-cli.md) supports catalog connection,
+workspace availability, project associations, exact-commit inspection and
+gated runtime preparation. Reviewed single-repository tasks can use a verified
+runtime. Dependent tasks still require explicit upstream selections. See
+[integration connections](integration-connections.md) for the source-access boundary.
 
 ## What this decides
 
-- Repository integrations form a shared catalog. Workspace settings selects available catalog entries, and projects can attach only repositories available to their workspace.
+- Repository integrations form a shared catalog. Each workspace selects available catalog entries. Projects can attach only repositories available to their workspace.
 - Onboarding produces verified, immutable runtime artifacts through explicit source, tooling, trust, registry and execution gates.
 - PostgreSQL owns commands, receipts, generations and accepted evidence. Scoped workers perform external operations under trusted supervision.
-- Preserve existing web workflows. New UI work follows [backend qualification](../../../ROADMAP.md#backend-qualification-gate).
+- Frontend implementation follows [backend qualification](../../../ROADMAP.md#backend-qualification-gate).
 - Historical `main` behavior informs the contract; its persistence, workers, API and UI are not restored as compatibility layers.
 
 ## Why now
@@ -20,10 +24,10 @@ requires server-side preparation for both paths.
 ## Current boundary
 
 - Approved tasks retain repository/source declarations; those declarations are not verified source evidence.
-- The trusted local helper verifies Git objects and lock bytes, while the operator supplies a runtime digest.
-- Prepared attempts retain immutable inputs, but preparation does not establish image availability or compatibility.
+- `run` reviews the source and verified runtime through the control plane. For dependent tasks, a trusted local helper verifies Git objects and lock bytes against operator-selected inputs.
+- Attempts retain immutable inputs. A manually supplied runtime digest alone cannot establish image availability or compatibility.
 - Isolated workers perform separate managed quality; coding, quality and publication remain independent outcomes.
-- The local gateway serves APIs only. The new local product supports manual App connections, installation/repository discovery, a shared source catalog and project associations. Runtime preparation has retained stages, evidence and explicit recovery in this UI.
+- `repo status` exposes readiness and retained runtime state. `repo inspect` and `repo prepare` use separate receipts. The optional local gateway serves APIs only.
 
 ## Ownership and records
 
@@ -203,8 +207,9 @@ for pods, temporary credentials and storage, and confirm it before admission.
 The [integration foundations](integration-connections.md#runtime-preparation-foundations)
 describe the retained connections used by these stages.
 
-Until the deployment’s Kubernetes profile is explicitly qualified, retain an
-actionable prerequisite failure and keep runtime preparation unavailable.
+Require an explicitly qualified Kubernetes profile outside the
+[local development exception](runtime-preparation.md#local-development-exception).
+Keep runtime preparation unavailable if the profile fails admission.
 Missing user-namespace support, denied engine startup, unavailable credentials,
 registry denial/outage, invalid existing images and pending cleanup cannot produce
 readiness or silently select a different execution mode. Build remains limited to
@@ -213,11 +218,13 @@ replacement authority.
 
 ## Task handoff and feedback
 
-This handoff remains planned; current tasks use the trusted local preparation helper.
+[Reviewed runs](task-execution.md#reviewed-repository-tasks) cover a single repository.
+Server-side integration of upstream dependencies remains planned.
 
 Trusted server-side preparation resolves the approved repository/ref through its project association.
-It verifies exact Git objects, original lock and reviewed upstream ancestry, then produces the existing frozen source handoff.
-An arbitrary browser digest or catalog selection cannot attest source or authorize execution.
+It verifies exact Git objects and the original lock, then freezes source for handoff.
+The trusted local helper checks reviewed upstream ancestry for dependent tasks.
+An arbitrary client-supplied digest or catalog selection cannot attest source or authorize execution.
 Bound source acquisition and fail explicitly on unsupported inputs. The current
 64-file/128-KiB model snapshot is an implementation limit, not alpha's engineering
 capability contract; the [planned agent loop](alpha-product.md#reviewed-plans-and-autonomous-execution)
@@ -234,7 +241,7 @@ Recovery preserves the selected source/runtime and creates fresh linked outcomes
 
 Repository preparation has durable history independent of any conversation and separate from replay retention.
 Project blockers link to the shared operation; task failures and questions link back to their originating conversation.
-The inspector connects operation, source, environment, artifact, plan approval, task, attempt, provider/tool activity and publication where applicable.
+A future inspector can link the operation, source, environment, artifact, plan approval, task, attempt, provider activity and publication using retained identities.
 Accepted records explain authority; traces diagnose execution and metrics summarize it without replacing those records.
 
 ## Where the detail lives
@@ -247,16 +254,16 @@ Accepted records explain authority; traces diagnose execution and metrics summar
 
 ### Default-branch rechecks
 
-`ResolveRepositoryDefaultCommit` reads fresh repository metadata and resolves its
-current default-branch head through the configured, repository-scoped GitHub
-installation. It checks the expected source connection revision before and after
-provider access, bounds requests, encodes the branch as a single URL path segment,
-and returns an exact lowercase SHA or a safe failure reason. No caller-supplied
-branch, provider URL or credential enters this API.
+`ResolveRepositoryDefaultCommit` resolves the selected branch, using the
+repository default when the operator omits `--base`. It uses the configured,
+repository-scoped GitHub installation, checks the expected source connection
+revision before and after provider access, bounds requests and returns an
+exact lowercase SHA or a safe failure reason. The caller supplies no provider
+URL or credential.
 
-The UI resolves again for each explicit recheck, then persists a new
+For a fresh `repo inspect`, the CLI resolves the branch and persists the
 `InspectRepository` command with that SHA and source revision before submission.
-It clears any prior preparation selection. Inspection retries and receipt recovery
+Inspection retries and receipt recovery
 reuse the persisted command without resolving a newer branch head. A failed
 resolution cannot fall back to an older SHA or establish current readiness.
 Build/publication grants and immutable preparation evidence remain separate.

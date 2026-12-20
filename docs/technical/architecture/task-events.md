@@ -12,7 +12,7 @@ durable task events for Alpha 3 and graph execution for Alpha 4.
 | Traffic | Planned boundary |
 | --- | --- |
 | Task dispatch, cancellation, terminal reports, authorization and acceptance decisions | Durable JetStream delivery backed by transactional intent and retained consumer state. |
-| User commands, snapshots and bounded queries | Canonical gRPC, with the existing local browser adapter. |
+| User commands, snapshots and bounded queries | Canonical gRPC through the developer CLI or trusted clients. |
 | Provisional assistant text and tool progress | Bounded transient streaming, with scoped accepted-state reconciliation after reconnect. Core NATS is an option, not a required durable token log. |
 | Sources, patches and large quality artifacts | Immutable artifact references carrying digest, size, owner and access scope. |
 | Kubernetes workload changes | Watches plus bounded periodic reconciliation, exact workload adoption and cleanup confirmation. |
@@ -64,9 +64,9 @@ intent or allow unbounded local buffering.
 
 Ship dispatch/assignment first, then protected-action decisions and reports, then
 cancellation/recovery and DAG release. Run an actual task through the canonical
-backend interfaces for each slice and cover the affected failure cases. Keep the
-existing web workflow working during cutover and replay the task journey in the
-current web application for [alpha qualification](../../../ROADMAP.md#e-alpha-qualification).
+backend interfaces for each slice and cover the affected failure cases. Preserve
+CLI operation during cutover. Repeat the journey in a browser when the frontend
+is available for [Alpha 5 qualification](../../../ROADMAP.md#e-alpha-qualification).
 Keep one active owner per attempt during cutover. Remove a replaced active path
 after equivalent acceptance, retaining historical evidence in Git.
 

@@ -26,7 +26,6 @@ fn live() -> Result<()> {
             "workflow-acceptance",
             "workflow-publish-task",
             "workflow-log-fixture",
-            "workflow-browser-fixture",
         ],
         "conversation-supervisor" => &[
             "ayni-orchestrator-conversation-supervisor",

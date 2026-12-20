@@ -1,4 +1,4 @@
-//! Prepare a catalog-backed task without exposing source credentials or accepting a browser-supplied pack.
+//! Prepare a catalog-backed task without exposing source credentials or accepting a client-supplied pack.
 use super::{RequestContext, WorkflowStore, plans, repositories, v1};
 use ayni_orchestrator_events::task_execution::digest;
 use ayni_orchestrator_workflow_postgres::{

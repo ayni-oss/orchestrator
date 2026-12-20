@@ -1,22 +1,33 @@
 # Operational acceptance
 
-Current checks use the [single local environment](local-development.md).
-There is one frontend at **http://127.0.0.1:5174** and no separate acceptance stack.
+Use the durable-handoff fixture before qualifying a deployed change.
 
 ```text
 cargo xtask test durability
 ```
 
-These checks establish their named contracts only. The PostgreSQL and worker
-Rust suites retain admission, frozen-input, cancellation, stale-generation,
-publication and replay assertions. Native frontend assertions run through
-`cargo xtask test deployment browser`; debug source collection and recovery use
-`cargo xtask test deployment debug` and `cargo xtask test deployment recovery`.
-Deployment checks serialize against the canonical environment.
+The Rust harness starts disposable JetStream and PostgreSQL fixtures.
+It checks authenticated delivery, replay, ledger ownership and broker
+capacity. Preserve the test results and revision. It does not use a
+maintainer's deployment or live provider credentials.
 
-The combined milestone harness that previously occupied this page depended on
-retired browser flows. It has been removed rather than reported as qualified.
-Its [historical protocol and evidence](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/operations/operational-acceptance.md)
-remain available in Git history. Those reports are not current-source acceptance
-or evidence of live provider/GitHub operation, production capacity, or Docker
-Desktop NetworkPolicy enforcement.
+## Deployed evidence
+
+Check `cargo xtask dev status` before running the [direct gRPC log
+checks](debug-capture-qualification.md). Run each profile serially.
+`cargo xtask test deployment topology` also requires retained conversation,
+task and publisher fixtures. See the [validation prerequisites](local-development.md#validation).
+Missing workload fixtures leave isolation unqualified.
+
+For an authorized CLI run, record the checkout, deployment image digests,
+task and attempt IDs, [receipts](task-acceptance.md#retain-one-attempt),
+observed cancellations and [recovery outcomes](recovery-acceptance.md).
+Preserve identity across retries. State which workload, failure and
+capacity scenarios were exercised. Docker Desktop NetworkPolicy enforcement
+remains unqualified.
+
+## Historical evidence
+
+The [earlier milestone protocol and results](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/operations/operational-acceptance.md)
+apply to that revision and its retired acceptance harness. Qualify new
+changes with current fixtures and retained CLI evidence.

@@ -1,8 +1,5 @@
 # Kubernetes runtime preparation
 
-> Legacy command examples below describe historical qualification. Use the
-> [single-environment guide](../operations/local-development.md) for current commands.
-
 Runtime preparation produces a verified immutable image for one exact inspected
 repository commit. It does not approve plans, start tasks or change task runtime
 selection. The [repository preparation contract](repository-preparation.md) owns
@@ -16,20 +13,19 @@ as 64 lowercase hexadecimal characters, optionally followed by one LF. Generate
 creates material on the server. The deployment-gated service creates an immutable
 Kubernetes Secret in its signing namespace and registers its public metadata;
 responses contain no private seed. Private material is not stored in PostgreSQL,
-request receipts, browser storage or public operation history.
+request receipts or public operation history.
 
-The browser retains only the public setup intent and clears its password/file
-inputs before awaiting submission and again on completion. Recovery uses
+The [local importer](../operations/local-development.md) reads signing material
+from a private file and uses public identity inputs for its command key. API recovery uses
 `RecoverRuntimeSignerProvisioning` with the original idempotency key. Generated
 setup adopts the winning Secret rather than creating a replacement. If an imported
 Secret is absent, the retained public identity requires the same seed again;
 re-entry cannot replace it with a different key. Pending and blocked operations
-remain recoverable across reloads. Disabled deployment and permission failures
+remain recoverable after reconnect. Disabled deployment and permission failures
 produce closed, actionable findings without echoing private request data.
 
-The advanced reference editor remains available for administrator-provisioned
-Secrets. Neither flow edits repository policy, grants build authority, nor changes
-a selected runtime. Operators must review the public trust entry, commit it with a
+`SaveRuntimeSigner` accepts administrator-provisioned immutable Secret references.
+Signer setup leaves repository policy, build authority and runtime selection unchanged. Operators must review the public trust entry, commit it with a
 regenerated lock and obtain a new exact-commit inspection.
 
 Generated/imported signing Secrets and their namespace are retained when signer
@@ -40,10 +36,18 @@ operator cleanup decision. There is no key-deletion API.
 
 ## Repository onboarding
 
-`StartRepositoryRuntime` retains one reviewed, bounded default-branch preparation
+Use `repo inspect REPO --base BRANCH`, then review `repo prepare REPO --base BRANCH`
+in the [developer CLI](../operations/developer-cli.md#inspect-and-prepare-a-repository).
+Check the commit, lock, registry destination, public signer and allowance.
+Verifying an existing runtime can execute repository code. `--build` authorizes
+up to one build if the image is absent, with no replacement permission.
+Follow `repo status REPO` through independent verification and cleanup.
+
+`StartRepositoryRuntime` retains one reviewed, bounded branch preparation
 intent and its original receipt in PostgreSQL. Source revision, registry/signer
 revisions, platform and build/replacement allowances are captured. The control
-plane claims a leased step, resolves the latest default branch once, persists the
+plane claims a leased step, resolves the selected branch, checks the reviewed
+commit when supplied, persists the
 exact SHA, runs canonical inspection and admits canonical runtime preparation.
 The run has separate deterministic inspection/preparation keys. Restart, lost
 responses and expired claims recover those commands; stale claims cannot advance
@@ -174,7 +178,7 @@ proof that every language/toolchain fits.
 
 The packaging README records measured qualification and limits. Live GitHub/GHCR
 access, actual publication and repository-specific capacity must be reported as
-separate evidence; mocked UI or PostgreSQL tests do not establish them.
+separate evidence. Client fixtures and PostgreSQL tests alone cannot establish them.
 
 ### Registry destination
 
@@ -184,10 +188,10 @@ destination before discovery or publication. For `ayni-oss/sandbox`, a connectio
 at `ghcr.io/ayni-oss` yields `ghcr.io/ayni-oss/sandbox`. Reuse and verification bind
 to that complete destination; a connection never supplies a package override.
 
-The Ayni configuration page shows the deployment's runtime profile status,
-platform and pinned executor image. Its registry and signing-key defaults
-are stored in the current browser. Saved repository selections and retained
-runs take precedence over those defaults.
+`GetRuntimeProfile` supplies the deployment's runtime profile status,
+platform and pinned executor image. The CLI preparation preview includes
+these inputs and the selected registry and signing key. Use `--registry ID`
+and `--signer ID` to disambiguate connections.
 
 ### Local development exception
 
@@ -199,17 +203,16 @@ permits testing on a cluster whose NetworkPolicy enforcement is not qualified;
 it does not establish network isolation. The canonical profile still requires
 `qualified: true`, and the development profile rejects that qualification claim.
 The frozen operation records this identity and its API exposes `development_only`.
-The ayni settings page shows when the active worker profile is for local development.
-The guarded local `dev/ctl deploy` and `cargo xtask dev` setup selects this exception
-automatically after building checksum-verified tooling and resolving immutable
-worker/verifier manifests. `AYNI_ORCHESTRATOR_RUNTIME=false` opts out. This local
-convenience does not change production chart defaults or qualify the topology.
+The `repo prepare` preview and `repo status` expose this flag.
+The local `cargo xtask dev` deployment selects this profile with pinned worker
+and verifier images. Production chart defaults and qualification requirements
+remain unchanged.
 
 ### Build status report
 
 The build pod reports typed milestones through its bound worker capability.
-The console refreshes milestones and elapsed step times for the current build
-generation with the run status. The control plane measures elapsed time from
+`GetRuntimePreparation` reports milestones and elapsed step times for the current
+build generation with the run status. The control plane measures elapsed time from
 observed milestone boundaries and retains those measurements when it accepts the
 build result. A retry resets the report while preserving immutable publication
 evidence and the build allowance. Timing is informational and does not affect
@@ -236,7 +239,7 @@ the dedicated diagnostics stream. See [retained execution diagnostics](../operat
 ## Signing key update pull requests
 
 When the selected signing key differs from the repository trust policy, the
-onboarding review can open a draft pull request. The control plane uses the
+private `OpenRuntimeSigningPullRequest` RPC can open a draft pull request. The control plane uses the
 reviewed branch and inspected commit, pins only the selected public key in
 `.ayni.toml`, and rebuilds `.ayni.lock` from the verified locked inputs through
 Ayni. It aborts if the existing lock cannot be reproduced or the target branch
@@ -245,12 +248,12 @@ lock. Review checks the provider for a draft, open, closed, or merged pull
 request on that branch. Retrying the same change returns the existing pull
 request, including after its branch is deleted on merge.
 
-The browser remembers integration and lock review checkpoints per repository.
-Reopening verifies current integration revisions and resolves the selected
-branch before reusing the saved inspection. A changed branch or configuration
-returns the wizard to the affected step. Inspections and preparation runs remain
-in PostgreSQL, and pull request state is read from the provider. After merge,
-check the target branch again before preparing the runtime.
+Inspect current integration revisions and resolve the selected branch before
+reusing a retained inspection. Changes to the branch or configuration require
+fresh review. PostgreSQL retains inspections and preparation runs.
+`GetRuntimeSigningPullRequest` checks the provider's current pull request state.
+After merge, run `repo inspect` again on the target branch before preparing
+the runtime.
 
 The source-control connection supplies the App credential. The control plane
 reads the current installation grants and requests a repository-scoped
