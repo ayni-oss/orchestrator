@@ -976,6 +976,8 @@ export interface StartTaskPublicationRequest {
   idempotencyKey: string;
   expectedPatchDigest: string;
   expectedQualityDigest: string;
+  /** Signed publication binds the reviewed App identity, destination and copy. */
+  expectedPublicationDigest: string;
 }
 
 export interface CancelTaskPublicationRequest {
@@ -1019,6 +1021,9 @@ export interface TaskPublication {
   patchDigest: string;
   repository: string;
   prState: string;
+  /** Set only after the publisher has verified the signed commit object. */
+  verifiedBotLogin: string;
+  verifiedBotUserId: string;
 }
 
 /**
@@ -10003,6 +10008,7 @@ function createBaseStartTaskPublicationRequest(): StartTaskPublicationRequest {
     idempotencyKey: "",
     expectedPatchDigest: "",
     expectedQualityDigest: "",
+    expectedPublicationDigest: "",
   };
 }
 
@@ -10031,6 +10037,9 @@ export const StartTaskPublicationRequest: MessageFns<StartTaskPublicationRequest
     }
     if (message.expectedQualityDigest !== "") {
       writer.uint32(66).string(message.expectedQualityDigest);
+    }
+    if (message.expectedPublicationDigest !== "") {
+      writer.uint32(74).string(message.expectedPublicationDigest);
     }
     return writer;
   },
@@ -10112,6 +10121,14 @@ export const StartTaskPublicationRequest: MessageFns<StartTaskPublicationRequest
             message.expectedQualityDigest = reader.string();
             continue;
           }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.expectedPublicationDigest = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -10166,6 +10183,11 @@ export const StartTaskPublicationRequest: MessageFns<StartTaskPublicationRequest
         : isSet(object.expected_quality_digest)
         ? globalThis.String(object.expected_quality_digest)
         : "",
+      expectedPublicationDigest: isSet(object.expectedPublicationDigest)
+        ? globalThis.String(object.expectedPublicationDigest)
+        : isSet(object.expected_publication_digest)
+        ? globalThis.String(object.expected_publication_digest)
+        : "",
     };
   },
 
@@ -10195,6 +10217,9 @@ export const StartTaskPublicationRequest: MessageFns<StartTaskPublicationRequest
     if (message.expectedQualityDigest !== "") {
       obj.expectedQualityDigest = message.expectedQualityDigest;
     }
+    if (message.expectedPublicationDigest !== "") {
+      obj.expectedPublicationDigest = message.expectedPublicationDigest;
+    }
     return obj;
   },
 
@@ -10211,6 +10236,7 @@ export const StartTaskPublicationRequest: MessageFns<StartTaskPublicationRequest
     message.idempotencyKey = object.idempotencyKey ?? "";
     message.expectedPatchDigest = object.expectedPatchDigest ?? "";
     message.expectedQualityDigest = object.expectedQualityDigest ?? "";
+    message.expectedPublicationDigest = object.expectedPublicationDigest ?? "";
     return message;
   },
 };
@@ -10696,6 +10722,8 @@ function createBaseTaskPublication(): TaskPublication {
     patchDigest: "",
     repository: "",
     prState: "",
+    verifiedBotLogin: "",
+    verifiedBotUserId: "",
   };
 }
 
@@ -10745,6 +10773,12 @@ export const TaskPublication: MessageFns<TaskPublication> = {
     }
     if (message.prState !== "") {
       writer.uint32(122).string(message.prState);
+    }
+    if (message.verifiedBotLogin !== "") {
+      writer.uint32(130).string(message.verifiedBotLogin);
+    }
+    if (message.verifiedBotUserId !== "") {
+      writer.uint32(138).string(message.verifiedBotUserId);
     }
     return writer;
   },
@@ -10882,6 +10916,22 @@ export const TaskPublication: MessageFns<TaskPublication> = {
             message.prState = reader.string();
             continue;
           }
+          case 16: {
+            if (tag !== 130) {
+              break;
+            }
+
+            message.verifiedBotLogin = reader.string();
+            continue;
+          }
+          case 17: {
+            if (tag !== 138) {
+              break;
+            }
+
+            message.verifiedBotUserId = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -10955,6 +11005,16 @@ export const TaskPublication: MessageFns<TaskPublication> = {
         : isSet(object.pr_state)
         ? globalThis.String(object.pr_state)
         : "",
+      verifiedBotLogin: isSet(object.verifiedBotLogin)
+        ? globalThis.String(object.verifiedBotLogin)
+        : isSet(object.verified_bot_login)
+        ? globalThis.String(object.verified_bot_login)
+        : "",
+      verifiedBotUserId: isSet(object.verifiedBotUserId)
+        ? globalThis.String(object.verifiedBotUserId)
+        : isSet(object.verified_bot_user_id)
+        ? globalThis.String(object.verified_bot_user_id)
+        : "",
     };
   },
 
@@ -11005,6 +11065,12 @@ export const TaskPublication: MessageFns<TaskPublication> = {
     if (message.prState !== "") {
       obj.prState = message.prState;
     }
+    if (message.verifiedBotLogin !== "") {
+      obj.verifiedBotLogin = message.verifiedBotLogin;
+    }
+    if (message.verifiedBotUserId !== "") {
+      obj.verifiedBotUserId = message.verifiedBotUserId;
+    }
     return obj;
   },
 
@@ -11028,6 +11094,8 @@ export const TaskPublication: MessageFns<TaskPublication> = {
     message.patchDigest = object.patchDigest ?? "";
     message.repository = object.repository ?? "";
     message.prState = object.prState ?? "";
+    message.verifiedBotLogin = object.verifiedBotLogin ?? "";
+    message.verifiedBotUserId = object.verifiedBotUserId ?? "";
     return message;
   },
 };

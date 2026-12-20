@@ -50,7 +50,7 @@ impl WorkflowGrpc {
     #[must_use]
     pub const fn new(store: WorkflowStore) -> Self {
         Self {
-            store: store.with_catalog_publisher(crate::publication_authority::configured_for),
+            store: store.with_catalog_publisher(crate::publication_authority::target_for),
         }
     }
 }

@@ -100,9 +100,12 @@ impl From<tokio_postgres::Error> for StoreError {
     }
 }
 
+pub type CatalogPublisher =
+    fn(&str, &str, &str) -> Option<ayni_orchestrator_events::task_publication::AppBinding>;
+
 #[derive(Clone, Debug)]
 pub struct WorkflowStore {
-    catalog_publisher: fn(&str, &str, &str) -> bool,
+    catalog_publisher: CatalogPublisher,
     database_url: Arc<str>,
     log_writer: Arc<tokio::sync::Mutex<Option<tokio_postgres::Client>>>,
     log_reader: Arc<tokio::sync::Mutex<Option<tokio_postgres::Client>>>,
@@ -113,7 +116,7 @@ impl WorkflowStore {
     pub fn new(database_url: impl Into<Arc<str>>) -> Self {
         Self {
             database_url: database_url.into(),
-            catalog_publisher: |_, _, _| false,
+            catalog_publisher: |_, _, _| None,
             log_writer: Arc::default(),
             log_reader: Arc::default(),
         }
@@ -122,7 +125,7 @@ impl WorkflowStore {
     /// Bind admission to a publisher serving this workspace, URL and catalog ID.
     /// This does not open credentials. Exact command replay needs no new route.
     #[must_use]
-    pub const fn with_catalog_publisher(mut self, route: fn(&str, &str, &str) -> bool) -> Self {
+    pub const fn with_catalog_publisher(mut self, route: CatalogPublisher) -> Self {
         self.catalog_publisher = route;
         self
     }

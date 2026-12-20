@@ -96,6 +96,7 @@ async fn request(
         idempotency_key: format!("publish-{}", start.attempt_id),
         expected_patch_digest: retained.patch_digest,
         expected_quality_digest: retained.quality_digest,
+        expected_publication_digest: String::new(),
     })
 }
 pub async fn start_stdin(client: &mut Client, wait: bool) -> Result {

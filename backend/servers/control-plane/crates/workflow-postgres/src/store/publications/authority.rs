@@ -70,41 +70,99 @@ impl WorkflowStore {
             driver.abort();
             return Ok(result);
         }
-        require_membership(&tx, &run, request).await?;
-        match request {
-            PublicationWorkerRequest::Input => {
-                result.command = Some(run.command.clone());
-                result.source_pack = tx
-                    .query_one(
-                        "SELECT source_pack FROM workflow_task_runs WHERE attempt_id=$1",
-                        &[&run.command.attempt_id],
-                    )
-                    .await?
-                    .get(0);
-                result.authorized = true;
-            }
-            PublicationWorkerRequest::Prepared {
-                commit_sha,
-                tree_sha,
-            } => {
-                prepared(&tx, &run, commit_sha, tree_sha).await?;
-                result.authorized = true;
-            }
-            PublicationWorkerRequest::BeginCreate => {
-                result.authorized = begin_create(&tx, &run).await?;
-            }
-            PublicationWorkerRequest::Report { outcome } => {
-                report(&tx, &run, outcome).await?;
-                retain_publication_diagnostic(&tx, &run, outcome).await?;
-                result.authorized = true;
-            }
-        }
+        require_membership(&tx, &run, request, self.catalog_publisher).await?;
+        apply_request(&tx, &run, request, &mut result).await?;
         renew(&tx, id).await?;
         result.run = Some(by_id(&tx, id).await?);
         tx.commit().await?;
         driver.abort();
         Ok(result)
     }
+}
+
+async fn apply_request(
+    tx: &Transaction<'_>,
+    run: &PublicationRun,
+    request: &PublicationWorkerRequest,
+    result: &mut PublicationWorkerResponse,
+) -> Result<(), StoreError> {
+    match request {
+        PublicationWorkerRequest::Input => {
+            result.command = Some(run.command.clone());
+            result.source_pack = tx
+                .query_one(
+                    "SELECT source_pack FROM workflow_task_runs WHERE attempt_id=$1",
+                    &[&run.command.attempt_id],
+                )
+                .await?
+                .get(0);
+            result.authorized = true;
+        }
+        PublicationWorkerRequest::BeginSigning { tree_sha } => {
+            result.authorized = begin_signing(tx, run, tree_sha).await?;
+        }
+        PublicationWorkerRequest::Verified {
+            tree_sha,
+            commit_sha,
+            bot_login,
+            bot_user_id,
+        } => {
+            let app = run
+                .command
+                .app
+                .as_ref()
+                .ok_or(StoreError::TaskExecutionConflict)?;
+            if app.bot_login != *bot_login
+                || app.bot_user_id != *bot_user_id
+                || run.tree_sha != *tree_sha
+            {
+                return Err(StoreError::TaskExecutionConflict);
+            }
+            prepared(tx, run, commit_sha, tree_sha).await?;
+            result.authorized = true;
+        }
+        PublicationWorkerRequest::Prepared {
+            commit_sha,
+            tree_sha,
+        } => {
+            if run.command.app.is_some() {
+                return Err(StoreError::TaskExecutionConflict);
+            }
+            prepared(tx, run, commit_sha, tree_sha).await?;
+            result.authorized = true;
+        }
+        PublicationWorkerRequest::BeginCreate => {
+            result.authorized = begin_create(tx, run).await?;
+        }
+        PublicationWorkerRequest::Report { outcome } => {
+            report(tx, run, outcome).await?;
+            retain_publication_diagnostic(tx, run, outcome).await?;
+            result.authorized = true;
+        }
+    }
+    Ok(())
+}
+
+// A claimed App run with a retained tree and no commit has consumed its signing permit.
+// Lost responses cannot create a second object or authorize a branch write.
+async fn begin_signing(
+    tx: &Transaction<'_>,
+    run: &PublicationRun,
+    tree: &str,
+) -> Result<bool, StoreError> {
+    if run.command.app.is_none() || run.state != "claimed" || !oid(tree) {
+        return Err(StoreError::TaskExecutionConflict);
+    }
+    if !run.tree_sha.is_empty() {
+        return Ok(false);
+    }
+    tx.execute(
+        "UPDATE workflow_task_publications SET tree_sha=$2 WHERE publication_id=$1",
+        &[&run.command.publication_id, &tree],
+    )
+    .await?;
+    update(tx, &run.command, "publication_signing").await?;
+    Ok(true)
 }
 
 // Only the transition from prepared consumes the single draft-creation permit.
@@ -133,17 +191,21 @@ async fn require_membership(
     tx: &Transaction<'_>,
     run: &PublicationRun,
     request: &PublicationWorkerRequest,
+    publisher: crate::store::CatalogPublisher,
 ) -> Result<(), StoreError> {
-    // The publisher repeats Prepared immediately before its Git push.
+    // Recheck the approved route and membership at each grant.
     // A retained commit identity alone cannot renew a revoked grant.
     let check = match request {
-        PublicationWorkerRequest::Input | PublicationWorkerRequest::Prepared { .. } => true,
+        PublicationWorkerRequest::Input
+        | PublicationWorkerRequest::Prepared { .. }
+        | PublicationWorkerRequest::BeginSigning { .. }
+        | PublicationWorkerRequest::Verified { .. } => true,
         PublicationWorkerRequest::BeginCreate => run.state == "prepared",
         PublicationWorkerRequest::Report { .. } => false,
     };
     if check {
         let command = &run.command;
-        crate::store::repositories::task_repository(
+        let catalog = crate::store::repositories::task_repository(
             tx,
             &command.workspace_id,
             &command.project_id,
@@ -151,6 +213,18 @@ async fn require_membership(
             true,
         )
         .await?;
+        if command.app.as_ref().is_some_and(|app| {
+            catalog.as_ref() != Some(&app.catalog_repository_id)
+                || publisher(
+                    &command.workspace_id,
+                    &command.repository,
+                    &app.catalog_repository_id,
+                )
+                .as_ref()
+                    != Some(app)
+        }) {
+            return Err(StoreError::TaskExecutionConflict);
+        }
     }
     Ok(())
 }
@@ -179,6 +253,9 @@ async fn retain_publication_diagnostic(
         | "publication_identity_conflict"
         | "publication_no_changes"
         | "publication_ref_conflict"
+        | "publication_signing_uncertain"
+        | "publication_signature_invalid"
+        | "publication_ref_uncertain"
         | "publication_source_invalid") => reason,
         _ => "publication_requires_attention",
     }

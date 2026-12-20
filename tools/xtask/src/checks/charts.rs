@@ -34,7 +34,12 @@ fn render(chart: &str, namespace: &str, values: &[&str], accepted: bool) -> Resu
         namespace,
     ];
     for value in values {
-        args.extend(["--set", value]);
+        let flag = if value.contains(".botUserId=") {
+            "--set-string"
+        } else {
+            "--set"
+        };
+        args.extend([flag, value]);
     }
     helm(&args, accepted)
 }
@@ -390,6 +395,9 @@ fn publication() -> Result<()> {
         "publication.workspaceId=11111111-1111-4111-8111-111111111111",
         "publication.repository=https://github.com/fixture/repo.git",
         "publication.githubSecretName=publication-fixture-github",
+        "publication.fixtureEnabled=true",
+        "publication.fixtureApiUrl=http://publication-fixture.test.svc:8080",
+        "publication.fixtureGitUrl=git://publication-fixture.test.svc:9418/fixture/repo.git",
     ];
     let text = render(CHART, "test", &values, true)?;
     let publisher = document(&text, "Deployment", "task-publisher")?;
@@ -422,17 +430,55 @@ fn publication() -> Result<()> {
         "publication.fixtureGitUrl=git://publication-fixture.test.svc:9418/fixture/repo.git",
     ]);
     render(CHART, "test", &invalid, false)?;
-    for fixture in [
-        "publication.fixtureEnabled=true",
-        "publication.fixtureEnabled=false",
+    render(CHART, "test", &values[..4], false)?;
+    signed_publication(&values, &text)
+}
+
+fn signed_publication(values: &[&str], text: &str) -> Result<()> {
+    let live = [
+        "publication.enabled=true",
+        "publication.targets[0].workspaceId=11111111-1111-4111-8111-111111111111",
+        "publication.targets[0].catalogRepositoryId=22222222-2222-4222-8222-222222222222",
+        "publication.targets[0].repository=https://github.com/example/tool.git",
+        "publication.targets[0].botLogin=example[bot]",
+        "publication.targets[0].botUserId=1234",
+        "publication.targets[1].workspaceId=11111111-1111-4111-8111-111111111111",
+        "publication.targets[1].catalogRepositoryId=33333333-3333-4333-8333-333333333333",
+        "publication.targets[1].repository=https://github.com/example/service.git",
+        "publication.targets[1].botLogin=example[bot]",
+        "publication.targets[1].botUserId=1234",
+    ];
+    let authorized = render(CHART, "test", &live, true)?;
+    for item in [
+        document(&authorized, "Deployment", "task-publisher")?,
+        document(&authorized, "ConfigMap", "control-plane-config")?,
     ] {
-        let mut options = values.to_vec();
-        options.extend([
-            "observability.collector.enabled=true",
-            fixture,
-            "publication.fixtureApiUrl=http://publication-fixture.test.svc:8080",
-            "publication.fixtureGitUrl=git://publication-fixture.test.svc:9418/fixture/repo.git",
-        ]);
+        contains(
+            item,
+            &[
+                "ORCHESTRATOR_PUBLICATION_TARGETS",
+                "example/tool.git",
+                "example/service.git",
+                "example[bot]",
+            ],
+            &[
+                "publication-github",
+                "ORCHESTRATOR_PUBLICATION_GITHUB_TOKEN_PATH",
+            ],
+        )?;
+    }
+    for invalid in [
+        "publication.targets[1].repository=https://github.com/example/tool.git",
+        "publication.targets[0].botLogin=person",
+        "publication.githubSecretName=arbitrary",
+        "publication.fixtureEnabled=true",
+    ] {
+        let mut options = live.to_vec();
+        options.push(invalid);
+        render(CHART, "test", &options, false)?;
+    }
+    for mut options in [values.to_vec(), live.to_vec()] {
+        options.push("observability.collector.enabled=true");
         let traced = render(CHART, "test", &options, true)?;
         let policy = document(&traced, "NetworkPolicy", "task-publisher-isolation")?;
         contains(
@@ -448,7 +494,7 @@ fn publication() -> Result<()> {
             "publisher needs exactly one scoped collector egress"
         );
         contains(
-            document(&text, "NetworkPolicy", "task-publisher-isolation")?,
+            document(text, "NetworkPolicy", "task-publisher-isolation")?,
             &[],
             &["port: 4318"],
         )?;

@@ -59,13 +59,12 @@ pub async fn prove(f: &Fixture, attempt: &str, key: &str, patch: &str, quality: 
     );
     let reopened = ayni_orchestrator_workflow_postgres::WorkflowStore::new(f.runtime.clone());
     let receipt = reopened
-        .start_task_publication(
+        .start_reviewed_publication(
             f.scope(),
             &f.attempts[0].task_id,
             attempt,
             key,
-            patch,
-            quality,
+            (patch, quality, ""),
         )
         .await?;
     assert_eq!(receipt.publication_id, attempt);

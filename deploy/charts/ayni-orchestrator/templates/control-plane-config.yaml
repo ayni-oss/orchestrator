@@ -78,10 +78,11 @@ data:
 {{- end }}
 {{- if .Values.publication.enabled }}
   ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH: /var/run/secrets/ayni/publication-authority/token
+  ORCHESTRATOR_PUBLICATION_FIXTURE_ENABLED: {{ .Values.publication.fixtureEnabled | quote }}
+  {{- if .Values.publication.fixtureEnabled }}
   ORCHESTRATOR_PUBLICATION_WORKSPACE_ID: {{ .Values.publication.workspaceId | quote }}
-  ORCHESTRATOR_PUBLICATION_REPOSITORY: {{ .Values.publication.repository | quote }}
-  {{- with .Values.publication.catalogRepositoryId }}
-  ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY: {{ . | quote }}
+  {{- else }}
+  ORCHESTRATOR_PUBLICATION_TARGETS: {{ .Values.publication.targets | toJson | quote }}
   {{- end }}
 {{- end }}
 {{- end }}

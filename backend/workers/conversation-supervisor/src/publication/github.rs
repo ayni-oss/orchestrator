@@ -62,7 +62,7 @@ fn endpoint(c: &Configuration) -> String {
         c.name
     )
 }
-fn request(
+pub fn request(
     http: &Client,
     c: &Configuration,
     method: reqwest::Method,

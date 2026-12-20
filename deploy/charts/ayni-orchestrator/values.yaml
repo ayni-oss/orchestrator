@@ -66,13 +66,14 @@ taskExecution:
   # Deterministic coding is strictly an acceptance fixture, disabled by default.
   fixtureEnabled: false
 
-# Publication is separately authorized for one explicit workspace/repository.
-# Both administrator-owned Secrets contain only a token key.
+# Each live target requires an explicit workspace, catalog repository and App bot.
 publication:
   enabled: false
+  targets: []
+  authoritySecretName: workflow-publication-authority
+  # The remaining fields are reserved for the isolated acceptance fixture.
   workspaceId: ""
   repository: ""
-  authoritySecretName: workflow-publication-authority
   githubSecretName: ""
   fixtureEnabled: false
   fixtureApiUrl: ""

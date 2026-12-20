@@ -75,7 +75,7 @@ async fn execute(command: tokio::process::Command, input: Option<&[u8]>) -> Resu
     Ok(output.stdout)
 }
 
-async fn git(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
+pub async fn git(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
     let mut c = command(root);
     c.args(args);
     execute(c, input).await
@@ -146,6 +146,17 @@ pub async fn prepare(
     )?;
     if tree == base_tree {
         return Err("publication_no_changes".into());
+    }
+    if configuration.app.is_some() {
+        return Ok(Prepared {
+            commit: String::new(),
+            tree,
+            root,
+            source: c.source_commit.clone(),
+        });
+    }
+    if !configuration.fixture {
+        return Err("GitHub App identity required".into());
     }
     let mut commit = command(&root);
     let date = format!("@{} +0000", c.commit_timestamp);
@@ -281,9 +292,9 @@ pub async fn push(prepared: &Prepared, c: &Configuration, branch: &str, expected
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
-    fn fixture(directory: &Path) -> Result<(Configuration, PublicationCommand, Vec<u8>)> {
+    pub fn fixture(directory: &Path) -> Result<(Configuration, PublicationCommand, Vec<u8>)> {
         let fixture =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dev/fixtures/task-quality");
         let metadata: serde_json::Value =
@@ -308,6 +319,7 @@ mod tests {
             api: String::new(),
             remote: String::new(),
             fixture: true,
+            app: None,
             scratch: directory.join("scratch"),
         };
         Ok((configuration, command, pack))
@@ -509,7 +521,7 @@ mod tests {
         })));
         Ok(())
     }
-    async fn daemon(root: &Path) -> Result<(tokio::process::Child, u16)> {
+    pub async fn daemon(root: &Path) -> Result<(tokio::process::Child, u16)> {
         git(root, &["init", "--bare", "repo.git"], None).await?;
         git(
             &root.join("repo.git"),

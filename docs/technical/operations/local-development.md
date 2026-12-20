@@ -167,9 +167,17 @@ The development builder supplies it for Cargo downloads through a temporary
 BuildKit mount. The outer application images use their normal root store.
 The gateway build drops its temporary Cargo target after installing the binary.
 
-To enable sandbox task publication with the installed GitHub App, set
-`publication.enabled`, `publication.workspaceId`, `publication.repository`
-(canonical GitHub HTTPS clone URL), and `publication.catalogRepositoryId` on
-the existing release. Enable `providers.openai.enabled` for model egress.
-The publisher requests an installation token for its configured repository
-after publication approval. Project and task containers never receive it.
+For approved task publication, set `ayni-orchestrator.publication.enabled`
+and configure [publication targets](../../site/configuration.md#pull-request-publication)
+on the existing release. Each entry binds a workspace, catalog UUID, GitHub
+clone URL and public App bot login and user ID. Obtain these last two values
+from the GitHub bot profile for the installed App. Use one entry per repository,
+including sandbox when qualifying it. Remove the old singleton settings and
+any static publication credential reference before upgrading. Existing draft
+receipts remain readable. Settle any in-flight legacy writes before changing
+targets. Enable `providers.openai.enabled` separately for model egress.
+
+The publisher obtains repository-scoped installation access after approval.
+Project and task containers never receive it. Confirm the
+[verified publication receipt](../architecture/task-publication.md#observation-and-validation)
+against GitHub before treating a repository as qualified.

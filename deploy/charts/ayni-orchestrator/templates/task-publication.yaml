@@ -8,8 +8,16 @@
 {{- fail "publication capabilities must differ from database and broker Secrets" }}
 {{- end }}
 {{- end }}
-{{- if and $publication.catalogRepositoryId (or $publication.fixtureEnabled $publication.githubSecretName) }}
-{{- fail "catalog publication requires exactly one GitHub credential source" }}
+{{- $ids := dict }}
+{{- $urls := dict }}
+{{- range $publication.targets }}
+{{- $id := printf "%s/%s" .workspaceId .catalogRepositoryId }}
+{{- $url := printf "%s/%s" .workspaceId (.repository | lower) }}
+{{- if or (hasKey $ids $id) (hasKey $urls $url) }}
+{{- fail "publication targets must be unambiguous in each workspace" }}
+{{- end }}
+{{- $_ := set $ids $id true }}
+{{- $_ := set $urls $url true }}
 {{- end }}
 {{- if $publication.fixtureEnabled }}
 {{- if or (ne $publication.fixtureApiUrl (printf "http://publication-fixture.%s.svc:8080" .Release.Namespace)) (ne $publication.fixtureGitUrl (printf "git://publication-fixture.%s.svc:9418/fixture/repo.git" .Release.Namespace)) (ne $publication.repository "https://github.com/fixture/repo.git") }}
@@ -34,8 +42,7 @@ spec:
         app.kubernetes.io/part-of: ayni-orchestrator
         app.kubernetes.io/name: ayni-task-publisher
       annotations:
-        build.ayni/publication-workspace: {{ $publication.workspaceId | quote }}
-        build.ayni/publication-repository: {{ $publication.repository | quote }}
+        build.ayni/publication-targets: {{ $publication.targets | toJson | sha256sum | quote }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -66,17 +73,15 @@ spec:
               value: http://control-plane.{{ .Release.Namespace }}.svc:{{ .Values.controlPlane.httpPort }}
             - name: ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH
               value: /var/run/publication-authority/token
-            {{- if $publication.catalogRepositoryId }}
-            - name: ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY
-              value: {{ $publication.catalogRepositoryId | quote }}
-            {{- else }}
+            {{- if $publication.fixtureEnabled }}
             - name: ORCHESTRATOR_PUBLICATION_GITHUB_TOKEN_PATH
               value: /var/run/publication-github/token
-            {{- end }}
             - name: ORCHESTRATOR_PUBLICATION_WORKSPACE_ID
               value: {{ required "publication.workspaceId is required" $publication.workspaceId | quote }}
-            - name: ORCHESTRATOR_PUBLICATION_REPOSITORY
-              value: {{ required "publication.repository is required" $publication.repository | quote }}
+            {{- else }}
+            - name: ORCHESTRATOR_PUBLICATION_TARGETS
+              value: {{ $publication.targets | toJson | quote }}
+            {{- end }}
             - name: ORCHESTRATOR_PUBLICATION_POD_UID
               valueFrom: { fieldRef: { fieldPath: metadata.uid } }
             - name: ORCHESTRATOR_PUBLICATION_FIXTURE_ENABLED
@@ -98,7 +103,7 @@ spec:
             - { name: telemetry, mountPath: /telemetry }
             - { name: scratch, mountPath: /tmp }
             - { name: authority, mountPath: /var/run/publication-authority, readOnly: true }
-            {{- if not $publication.catalogRepositoryId }}
+            {{- if $publication.fixtureEnabled }}
             - { name: github, mountPath: /var/run/publication-github, readOnly: true }
             {{- end }}
       volumes:
@@ -110,7 +115,7 @@ spec:
           secret:
             secretName: {{ required "publication.authoritySecretName is required" $publication.authoritySecretName | quote }}
             items: [{ key: token, path: token }]
-        {{- if not $publication.catalogRepositoryId }}
+        {{- if $publication.fixtureEnabled }}
         - name: github
           secret:
             secretName: {{ required "publication.githubSecretName is required" $publication.githubSecretName | quote }}
