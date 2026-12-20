@@ -97,6 +97,14 @@ impl WorkflowStore {
             } else {
                 plan.to_owned()
             };
+            if !plan.is_empty()
+                && let Some(selected) = super::research::plan_snapshot(&tx, scope, plan).await?
+                && content.tasks.iter().any(|task| {
+                    task.repository != selected.repository || task.source_ref != selected.source_ref
+                })
+            {
+                return Err(StoreError::TaskExecutionConflict);
+            }
             let version_id = support::new_id();
             let ordinal = prepare_head(
                 &tx,

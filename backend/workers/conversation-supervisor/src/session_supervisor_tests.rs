@@ -61,6 +61,7 @@ fn command() -> Vec<u8> {
             inline_complete: false,
         }),
         project_status: None,
+        repository: None,
     };
     encode_command(
         &EventIdentity {

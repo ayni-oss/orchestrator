@@ -4,6 +4,8 @@ use ayni_orchestrator_api::v1::{
 };
 use serde::{Deserialize, Serialize};
 
+pub(crate) const INDEPENDENT_CHECKS_REQUIRED: &str = "This attempt has no independent checks. Review a new plan with executable checks and run it before publishing or using it as a dependency.";
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Frozen {

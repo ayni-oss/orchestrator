@@ -41,6 +41,9 @@ fn summary(reason: &str) -> Result<&'static str, StoreError> {
         "execution_deadline_exceeded" => Ok(
             "The task reached its time limit. Review its retained attempt evidence before deciding how to continue.",
         ),
+        "behavior_failed" => {
+            Ok("A required independent check failed. Review the retained candidate evidence.")
+        }
         "quality_failed" => Ok(
             "Coding finished, but quality checks failed. The accepted changes and quality evidence are preserved.",
         ),

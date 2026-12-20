@@ -6,6 +6,7 @@ mod context_manifest;
 mod delivery;
 mod delivery_failure;
 mod discovery;
+pub mod engineering;
 mod execution;
 mod execution_diagnostics;
 mod hierarchy;
@@ -20,6 +21,7 @@ pub mod publications;
 pub mod repositories;
 pub mod repository_inspections;
 pub mod repository_runtime;
+pub mod research;
 pub mod runtime_preparations;
 pub mod runtime_signer_provisioning;
 pub mod runtime_signers;
@@ -467,6 +469,7 @@ impl WorkflowStore {
             project_id,
             conversation_id,
             content,
+            None,
         )
         .await?;
         transaction.commit().await?;
@@ -899,17 +902,11 @@ async fn admit_message(
     project_id: &str,
     conversation_id: &str,
     content: &str,
+    research: Option<&research::Selected<'_>>,
 ) -> Result<CommandReceipt, StoreError> {
     let parent = format!("{workspace_id}/{project_id}/{conversation_id}");
-    let digest = request_digest(
-        "SendMessage",
-        &[
-            workspace_id.as_bytes(),
-            project_id.as_bytes(),
-            conversation_id.as_bytes(),
-            content.as_bytes(),
-        ],
-    );
+    let digest =
+        research::message_digest(workspace_id, project_id, conversation_id, content, research);
     let conversation_row = transaction
         .query_opt(
             "SELECT revision, next_turn_sequence, next_history_sequence \
@@ -968,6 +965,9 @@ async fn admit_message(
     };
     if !insert_receipt(transaction, &proposed).await? {
         return Err(StoreError::CorruptState);
+    }
+    if let Some(selected) = research {
+        selected.retain(transaction, &turn_id).await?;
     }
     let receipt = record_message_admission(
         transaction,

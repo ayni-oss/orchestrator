@@ -17,12 +17,17 @@ use ayni_orchestrator_workflow_postgres::{
 };
 use std::error::Error;
 use uuid::Uuid;
+#[path = "support/engineering.rs"]
+mod engineering;
+#[path = "support/publication_acceptance.rs"]
+mod publication_acceptance;
 #[path = "support/publication_membership.rs"]
 mod publication_membership;
 #[path = "support/source_retention.rs"]
 mod source_retention;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 const REPOSITORY: &str = "https://github.com/example/publication-fixture.git";
+const PATCH: &str = "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1 +1 @@\n-const N: u32 = 0;\n+const N: u32 = 3;\n";
 fn key() -> String {
     Uuid::now_v7().to_string()
 }
@@ -55,7 +60,7 @@ async fn publication_freezes_reviewed_evidence_and_never_reissues_create_authori
         .await
         .map_err(|e| format!("publication rollback: {e}"))?;
     let a = &f.attempts[0];
-    let patch = digest(b"diff --git a/a b/a\n");
+    let patch = digest(PATCH.as_bytes());
     let quality = digest(&serde_json::to_vec(&f.quality)?);
     let request_key = key();
     let receipt = f
@@ -132,6 +137,20 @@ async fn fixture(
     failing_task: Option<usize>,
     repository: &str,
 ) -> Result<Fixture> {
+    fixture_for_task(
+        upstream_count,
+        failing_task,
+        &engineering::specification(repository, false, 1),
+    )
+    .await
+}
+
+async fn fixture_for_task(
+    upstream_count: usize,
+    failing_task: Option<usize>,
+    spec: &PlanTaskSpecification,
+) -> Result<Fixture> {
+    let repository = spec.repository.as_str();
     let admin = std::env::var("AYNI_POSTGRES_FEASIBILITY_URL")?;
     let runtime = std::env::var("AYNI_POSTGRES_RUNTIME_FEASIBILITY_URL")?;
     migrate_for_runtime(
@@ -168,16 +187,12 @@ async fn fixture(
             .map(|n| PlanTaskSpecification {
                 key: format!("task{n}"),
                 objective: "Improve the fixture".into(),
-                scope: "A single file".into(),
-                acceptance_criteria: vec!["Managed quality passes".into()],
-                repository: repository.into(),
-                source_ref: "refs/heads/alpha".into(),
                 depends_on: if n == upstream_count {
                     (0..n).map(|i| format!("task{i}")).collect()
                 } else {
                     vec![]
                 },
-                ..Default::default()
+                ..spec.clone()
             })
             .collect(),
         ..Default::default()
@@ -253,7 +268,7 @@ async fn complete(
         .await?;
     let outcome = TaskOutcome {
         state: "completed".into(),
-        patch: "diff --git a/a b/a\n".into(),
+        patch: PATCH.into(),
         ..Default::default()
     };
     store
@@ -278,6 +293,18 @@ async fn complete(
             },
         )
         .await?;
+    if passing && run.command.engineering.is_some() {
+        store
+            .task_worker(
+                &a.attempt_id,
+                1,
+                &uid,
+                &TaskWorker::ProbeReport {
+                    results: engineering::probes(true),
+                },
+            )
+            .await?;
+    }
     store
         .task_supervisor(&TaskSupervisor::Stopped {
             attempt_id: a.attempt_id.clone(),
@@ -314,10 +341,11 @@ fn quality(
         completed_targets: 1,
     }
 }
+
 async fn deny_ineligible_and_rollback(f: &Fixture) -> Result {
     let a = &f.attempts[0];
     let bad = &f.attempts[1];
-    let patch = digest(b"diff --git a/a b/a\n");
+    let patch = digest(PATCH.as_bytes());
     let quality = digest(&serde_json::to_vec(&f.quality)?);
     assert!(
         f.store
@@ -526,7 +554,7 @@ async fn cancel_and_expire(f: &Fixture) -> Result {
         .get_task_run(f.scope(), &a.task_id, &a.attempt_id)
         .await?;
     let q = digest(&serde_json::to_vec(&run.quality.ok_or("quality")?)?);
-    let patch = digest(b"diff --git a/a b/a\n");
+    let patch = digest(PATCH.as_bytes());
     f.store
         .start_task_publication(f.scope(), &a.task_id, &a.attempt_id, &key(), &patch, &q)
         .await?;
@@ -627,7 +655,13 @@ async fn claim_and_consume(
         claimed.command.commit_message,
         "feat(tasks): Improve the fixture\n\nSigned-off-by: Ayni Orchestrator <orchestrator@ayni.build>\nai-generated: true\n"
     );
-    assert!(claimed.command.body.contains("Managed quality passes"));
+    assert!(claimed.command.body.contains("Round 2.5 to 3"));
+    assert!(
+        claimed
+            .command
+            .body
+            .contains("Independent acceptance: `sha256:")
+    );
     assert!(claimed.command.body.ends_with(&format!(
         "<!-- ayni-publication:{} -->",
         f.attempts[0].attempt_id

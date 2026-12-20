@@ -66,13 +66,22 @@ impl Args {
         Ok(())
     }
 
-    fn check(&self) -> Result<()> {
-        let (keys, limit) = match self.cmd.as_str() {
+    fn allowed_arguments(&self) -> Result<(&'static str, usize)> {
+        Ok(match self.cmd.as_str() {
             "project list" | "plan review" | "recovery list" | "resume" | "pending" | "help" => {
                 ("", 0)
             }
+            "plan checks" => ("grant output", 0),
+            "steps" => ("after limit", 0),
+            "decide" => ("candidate criterion verdict reason approve", 0),
             "status" => ("page-token", 0),
             "project use" => ("", 1),
+            "project create" => ("goal", 1),
+            "project model" => (
+                "connection input-tokens output-tokens total-tokens approve",
+                1,
+            ),
+            "repo connect" => ("repo connection", 1),
             "repo status" => ("repo", 1),
             "repo allow" | "repo attach" => ("repo approve", 1),
             "repo inspect" => ("repo base", 1),
@@ -95,7 +104,26 @@ impl Args {
                     self.cmd
                 )));
             }
-        };
+        })
+    }
+
+    fn check(&self) -> Result<()> {
+        let (keys, limit) = self.allowed_arguments()?;
+        if self.cmd == "project model"
+            && self.pos.is_empty()
+            && ["input-tokens", "output-tokens", "total-tokens", "approve"]
+                .iter()
+                .any(|key| self.flag(key))
+        {
+            return Err(Error::usage(
+                "Choose a model before setting limits or approving a change.",
+            ));
+        }
+        if self.cmd == "decide" && self.all("criterion").len() != 1 {
+            return Err(Error::usage(
+                "Provide exactly one --criterion for this judgment.",
+            ));
+        }
         if self.pos.len() > limit
             || (self.cmd.starts_with("repo ") && self.flag("repo") && !self.pos.is_empty())
         {

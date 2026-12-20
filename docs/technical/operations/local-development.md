@@ -51,7 +51,15 @@ Install `grpcurl` for this option. The importer opens a temporary loopback conne
 | Container registry | `GHCR_IMAGE_NAMESPACE` (owner or `ghcr.io/owner`), `GHCR_PULL_USERNAME`, `GHCR_PULL_TOKEN`, `GHCR_PUSH_TOKEN`. Add `GHCR_PUSH_USERNAME` when the push token belongs to a different account. |
 | Runtime signer | `AYNI_ENV_CERTIFICATE_KEY_ID`, `AYNI_ENV_CERTIFICATE_SIGNING_KEY` (64 lowercase hex characters) |
 
-Supply complete groups as needed. Failed validation can be retried with the same command. Matching imports reuse their receipts. A changed signing key creates a separate signer whose public key can be reviewed against repository policy. The import identifies the selected GitHub installation and leaves repository selection, runtime execution and PR publication to their respective approval flows. Task PR publication still uses the publisher's separately configured repository token.
+Supply complete groups as needed. Failed validation can be retried with the same command. Matching imports reuse their receipts. A changed signing key creates a separate signer whose public key can be reviewed against repository policy. The import identifies the selected GitHub installation and leaves repository selection, runtime execution and PR publication to their respective approval flows. Task PR publication uses a separate destination grant and the GitHub App on the selected source connection.
+
+When another repository already trusts the same public key under a different
+ID, review its full public key and ID before adding a second local signer.
+Run `cargo xtask dev import-signer --env-file dev/.env --key-id ID --public-key HEX`
+with that reviewed pair. This command requires the original enabled signer,
+compares the public key derived from the file and rejects a conflicting or
+disabled binding. It leaves other connections alone. Inspect the repository
+again and select the trusted signer with `repo prepare --signer UUID`.
 
 ## Local build certificate
 
@@ -63,6 +71,26 @@ The local builder trusts the CA for registry downloads and mounts it read-only d
 Helm retains these settings for upgrades that reuse release values.
 
 ## Editing and recovery
+
+If a fresh Docker Desktop installation reports an HTTP 500 from its registry
+mirror while pulling a pinned broker image, inspect the failing Pod event and
+the image name in the chart. With the verified repository name and digest from
+that event, the native arm64 Docker Desktop node can reuse a successful host
+pull. Check free space first. For each affected image set `ref` to the complete
+`docker.io/owner/name@sha256:…` reference and run
+
+```sh
+docker --context desktop-linux image pull --platform linux/arm64 "$ref"
+docker --context desktop-linux image save "$ref" |
+  docker --context desktop-linux exec -i desktop-control-plane \
+    ctr --namespace k8s.io images import --base-name "${ref%@*}" --digests --platform linux/arm64 -
+docker --context desktop-linux exec desktop-control-plane \
+  ctr --namespace k8s.io images ls | grep -F "$ref"
+```
+
+Verify the imported digest equals the pin and let Kubernetes retry. Keep
+certificate verification enabled. Confirm the broker and provisioning job
+succeed before using the deployment.
 
 Frontend components and CSS use Vite HMR. Backend, worker, collector and chart
 changes are debounced. The controller freezes source files, rebuilds affected

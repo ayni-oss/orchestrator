@@ -127,6 +127,18 @@ export interface ConversationTurnRequested {
   frozenConfiguration?: AgentExecutionConfiguration | undefined;
   contextManifest?: ConversationContextManifest | undefined;
   projectStatus?: ProjectStatusSnapshot | undefined;
+  repository?: RepositorySnapshot | undefined;
+}
+
+/** The application resolves the branch once. No repository credential crosses this boundary. */
+export interface RepositorySnapshot {
+  repositoryId: string;
+  repository: string;
+  sourceRef: string;
+  commitSha: string;
+  connectionRevision: string;
+  publicationId: string;
+  followsPlanId: string;
 }
 
 export interface ConversationTurnReport {
@@ -766,6 +778,7 @@ function createBaseConversationTurnRequested(): ConversationTurnRequested {
     frozenConfiguration: undefined,
     contextManifest: undefined,
     projectStatus: undefined,
+    repository: undefined,
   };
 }
 
@@ -794,6 +807,9 @@ export const ConversationTurnRequested: MessageFns<ConversationTurnRequested> = 
     }
     if (message.projectStatus !== undefined) {
       ProjectStatusSnapshot.encode(message.projectStatus, writer.uint32(66).fork()).join();
+    }
+    if (message.repository !== undefined) {
+      RepositorySnapshot.encode(message.repository, writer.uint32(74).fork()).join();
     }
     return writer;
   },
@@ -875,6 +891,14 @@ export const ConversationTurnRequested: MessageFns<ConversationTurnRequested> = 
             message.projectStatus = ProjectStatusSnapshot.decode(reader, reader.uint32());
             continue;
           }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.repository = RepositorySnapshot.decode(reader, reader.uint32());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -919,6 +943,7 @@ export const ConversationTurnRequested: MessageFns<ConversationTurnRequested> = 
         : isSet(object.project_status)
         ? ProjectStatusSnapshot.fromJSON(object.project_status)
         : undefined,
+      repository: isSet(object.repository) ? RepositorySnapshot.fromJSON(object.repository) : undefined,
     };
   },
 
@@ -948,6 +973,9 @@ export const ConversationTurnRequested: MessageFns<ConversationTurnRequested> = 
     if (message.projectStatus !== undefined) {
       obj.projectStatus = ProjectStatusSnapshot.toJSON(message.projectStatus);
     }
+    if (message.repository !== undefined) {
+      obj.repository = RepositorySnapshot.toJSON(message.repository);
+    }
     return obj;
   },
 
@@ -974,6 +1002,206 @@ export const ConversationTurnRequested: MessageFns<ConversationTurnRequested> = 
     message.projectStatus = (object.projectStatus !== undefined && object.projectStatus !== null)
       ? ProjectStatusSnapshot.fromPartial(object.projectStatus)
       : undefined;
+    message.repository = (object.repository !== undefined && object.repository !== null)
+      ? RepositorySnapshot.fromPartial(object.repository)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseRepositorySnapshot(): RepositorySnapshot {
+  return {
+    repositoryId: "",
+    repository: "",
+    sourceRef: "",
+    commitSha: "",
+    connectionRevision: "0",
+    publicationId: "",
+    followsPlanId: "",
+  };
+}
+
+export const RepositorySnapshot: MessageFns<RepositorySnapshot> = {
+  encode(message: RepositorySnapshot, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.repositoryId !== "") {
+      writer.uint32(10).string(message.repositoryId);
+    }
+    if (message.repository !== "") {
+      writer.uint32(18).string(message.repository);
+    }
+    if (message.sourceRef !== "") {
+      writer.uint32(26).string(message.sourceRef);
+    }
+    if (message.commitSha !== "") {
+      writer.uint32(34).string(message.commitSha);
+    }
+    if (message.connectionRevision !== "0") {
+      writer.uint32(40).uint64(message.connectionRevision);
+    }
+    if (message.publicationId !== "") {
+      writer.uint32(50).string(message.publicationId);
+    }
+    if (message.followsPlanId !== "") {
+      writer.uint32(58).string(message.followsPlanId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): RepositorySnapshot {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseRepositorySnapshot();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.repositoryId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.repository = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.sourceRef = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.commitSha = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.connectionRevision = reader.uint64().toString();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.publicationId = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.followsPlanId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): RepositorySnapshot {
+    return {
+      repositoryId: isSet(object.repositoryId)
+        ? globalThis.String(object.repositoryId)
+        : isSet(object.repository_id)
+        ? globalThis.String(object.repository_id)
+        : "",
+      repository: isSet(object.repository) ? globalThis.String(object.repository) : "",
+      sourceRef: isSet(object.sourceRef)
+        ? globalThis.String(object.sourceRef)
+        : isSet(object.source_ref)
+        ? globalThis.String(object.source_ref)
+        : "",
+      commitSha: isSet(object.commitSha)
+        ? globalThis.String(object.commitSha)
+        : isSet(object.commit_sha)
+        ? globalThis.String(object.commit_sha)
+        : "",
+      connectionRevision: isSet(object.connectionRevision)
+        ? globalThis.String(object.connectionRevision)
+        : isSet(object.connection_revision)
+        ? globalThis.String(object.connection_revision)
+        : "0",
+      publicationId: isSet(object.publicationId)
+        ? globalThis.String(object.publicationId)
+        : isSet(object.publication_id)
+        ? globalThis.String(object.publication_id)
+        : "",
+      followsPlanId: isSet(object.followsPlanId)
+        ? globalThis.String(object.followsPlanId)
+        : isSet(object.follows_plan_id)
+        ? globalThis.String(object.follows_plan_id)
+        : "",
+    };
+  },
+
+  toJSON(message: RepositorySnapshot): unknown {
+    const obj: any = {};
+    if (message.repositoryId !== "") {
+      obj.repositoryId = message.repositoryId;
+    }
+    if (message.repository !== "") {
+      obj.repository = message.repository;
+    }
+    if (message.sourceRef !== "") {
+      obj.sourceRef = message.sourceRef;
+    }
+    if (message.commitSha !== "") {
+      obj.commitSha = message.commitSha;
+    }
+    if (message.connectionRevision !== "0") {
+      obj.connectionRevision = message.connectionRevision;
+    }
+    if (message.publicationId !== "") {
+      obj.publicationId = message.publicationId;
+    }
+    if (message.followsPlanId !== "") {
+      obj.followsPlanId = message.followsPlanId;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<RepositorySnapshot>): RepositorySnapshot {
+    return RepositorySnapshot.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<RepositorySnapshot>): RepositorySnapshot {
+    const message = createBaseRepositorySnapshot();
+    message.repositoryId = object.repositoryId ?? "";
+    message.repository = object.repository ?? "";
+    message.sourceRef = object.sourceRef ?? "";
+    message.commitSha = object.commitSha ?? "";
+    message.connectionRevision = object.connectionRevision ?? "0";
+    message.publicationId = object.publicationId ?? "";
+    message.followsPlanId = object.followsPlanId ?? "";
     return message;
   },
 };

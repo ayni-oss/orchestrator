@@ -89,6 +89,7 @@ async fn run() -> Result<String, Box<dyn Error>> {
             project_id: project.id.clone(),
             conversation_id: conversation.id.clone(),
             content: "Verify PostgreSQL-authoritative workflow admission.".to_owned(),
+            ..Default::default()
         })
         .await?
         .into_inner();

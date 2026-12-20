@@ -26,7 +26,7 @@ pub(super) fn check_bytes(run: &v1::TaskAttempt) -> Result<()> {
     Ok(())
 }
 
-async fn evidence(c: &Cli, run: &v1::TaskAttempt) -> Result<Value> {
+pub(super) async fn admitted(c: &Cli, run: &v1::TaskAttempt) -> Result<v1::AdmittedTask> {
     let task = c
         .workflow()
         .get_task(v1::GetTaskRequest {
@@ -49,10 +49,26 @@ async fn evidence(c: &Cli, run: &v1::TaskAttempt) -> Result<Value> {
             "Admitted task does not match this selection",
         ));
     }
-    Ok(json!({
-        "task": task, "attempt": run,
-        "acceptance": "Independent behavioral acceptance is unverified. Review the patch against the approved criteria.",
-    }))
+    Ok(task)
+}
+
+async fn evidence(c: &Cli, run: &v1::TaskAttempt) -> Result<Value> {
+    let task = admitted(c, run).await?;
+    let spec = task
+        .specification
+        .as_ref()
+        .ok_or_else(|| Error::invalid("Admitted task has no specification."))?;
+    let acceptance = if spec.engineering.is_none() {
+        json!({"accepted":false,"reason":"This plan has no independent verification grant."})
+    } else if run.quality.is_none() {
+        json!({"accepted":false,"reason":"No managed quality report is available for this attempt."})
+    } else {
+        let checks = super::candidate::fetch(c, run, spec).await?;
+        super::candidate::summary(&checks)
+    };
+    Ok(
+        json!({"task":task,"attempt":run,"acceptance":acceptance,"publicationReceipt":super::signing::receipt(run)?}),
+    )
 }
 
 // Keep repository contents private. Failed writes never leave a partial patch

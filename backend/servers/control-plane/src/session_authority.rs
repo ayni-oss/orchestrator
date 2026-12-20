@@ -53,6 +53,7 @@ pub fn router(store: WorkflowStore) -> Result<Router, io::Error> {
             axum::routing::get(tail_diagnostics),
         )
         .route("/v1/session-credential", post(credential))
+        .route("/v1/session-research", post(research))
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
         .with_state(Authority {
             store,
@@ -85,6 +86,19 @@ async fn tail_diagnostics(
 ) -> Result<Response, StatusCode> {
     authenticate(&state, &headers)?;
     Ok(crate::execution_diagnostics::tail(state.store, query, false, &headers)?.into_response())
+}
+
+async fn research(
+    State(state): State<Authority>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<ayni_orchestrator_events::research::Answer>, StatusCode> {
+    authenticate(&state, &headers)?;
+    let request: ayni_orchestrator_events::research::AuthorizedRead =
+        serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(Json(
+        crate::workflow::research::answer(&state.store, request).await,
+    ))
 }
 
 async fn authority(

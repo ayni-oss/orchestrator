@@ -155,6 +155,19 @@ async fn approve_task(
                 repository: REPOSITORY.into(),
                 source_ref: source_ref.into(),
                 source_paths: vec!["README.md".into()],
+                engineering: Some(v1::EngineeringGrant {
+                    read: vec!["README.md".into()],
+                    edit: vec!["README.md".into()],
+                    max_rounds: 1,
+                    checks: vec![v1::BehaviorProbe {
+                        id: "example".into(),
+                        bin: "verify-example".into(),
+                        args: vec!["README.md".into()],
+                        expected_stdout: "ok\n".into(),
+                        expect_success: true,
+                    }],
+                    ..Default::default()
+                }),
                 ..Default::default()
             }],
             ..Default::default()

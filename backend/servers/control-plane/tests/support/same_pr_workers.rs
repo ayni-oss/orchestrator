@@ -3,8 +3,8 @@ use super::{PR_NUMBER, PR_URL, REPOSITORY, TestResult, key};
 use ayni_orchestrator_api::v1::GetTaskAttemptRequest;
 use ayni_orchestrator_events::{
     task_execution::{
-        SupervisorRequest as TaskSupervisor, TaskCommand, TaskOutcome, WorkerRequest as TaskWorker,
-        digest,
+        ProbeResult, SupervisorRequest as TaskSupervisor, TaskCommand, TaskOutcome,
+        WorkerRequest as TaskWorker, digest,
     },
     task_publication::{PublicationOutcome, PublicationRun, PublicationWorkerRequest},
     task_quality::{QualityOutcome, snapshot_digest},
@@ -43,6 +43,14 @@ pub(super) async fn complete_task(
         },
         TaskWorker::QualityReport {
             outcome: quality(&run.command, &outcome),
+        },
+        TaskWorker::ProbeReport {
+            results: vec![ProbeResult {
+                id: "example".into(),
+                state: "passed".into(),
+                exit_code: Some(0),
+                stdout_digest: digest(b"ok\n"),
+            }],
         },
     ] {
         store

@@ -207,6 +207,7 @@ impl Scope {
                 project_id: self.project.clone(),
                 conversation_id: self.conversation.clone(),
                 content: content.into(),
+                ..Default::default()
             })
             .await?
             .into_inner()

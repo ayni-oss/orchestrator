@@ -262,7 +262,9 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
     let runtime_resources =
         json!({"requests":{"cpu":"100m","memory":"128Mi"},"limits":{"cpu":"4","memory":"8Gi"}});
     let fixture = command.provider == "scripted" && s.fixture;
-    let coding_image = if fixture || !command.provider_credential_revision.is_empty() {
+    let workspace_provider =
+        command.engineering.is_none() && command.provider_credential_revision.is_empty();
+    let coding_image = if fixture || !workspace_provider {
         &s.image
     } else {
         &command.runtime_image
@@ -281,8 +283,9 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
         {"name":"runtime-temporary","emptyDir":{"sizeLimit":"16Gi"}},
         {"name":"capability","secret":{"secretName":name}}
     ]);
-    if (command.provider == "openai" && s.openai && command.provider_credential_revision.is_empty())
-        || (command.provider == "anthropic" && s.anthropic)
+    if workspace_provider
+        && ((command.provider == "openai" && s.openai)
+            || (command.provider == "anthropic" && s.anthropic))
     {
         let secret = format!(
             "provider-{}-{}",
@@ -317,10 +320,52 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
         "containers":[{"name":"collector","image":s.image,"imagePullPolicy":"IfNotPresent","command":["/opt/ayni-task/worker","quality-collect"],"env":env,"securityContext":security,"volumeMounts":[work,tools_ro,capability,frozen_ro,private_ro,coding_temp],"resources":small}],
         "volumes":volumes
     }});
+    if let Some(grant) = &command.engineering {
+        if !grant.validate() {
+            return Err("invalid engineering grant".into());
+        }
+        pod["spec"]["volumes"]
+            .as_array_mut()
+            .ok_or("volumes")?
+            .push(json!({"name":"verification-temporary","emptyDir":{"sizeLimit":"16Gi"}}));
+        let seal = pod["spec"]["initContainers"]
+            .as_array_mut()
+            .ok_or("stages")?
+            .iter_mut()
+            .find(|stage| stage["name"] == "seal")
+            .ok_or("seal stage")?;
+        seal["volumeMounts"].as_array_mut().ok_or("seal mounts")?.extend([
+            json!({"name":"work","mountPath":"/prepared-artifacts","subPath":"quality/artifacts","readOnly":true}),
+            json!({"name":"work","mountPath":"/probe-artifacts","subPath":"quality/probe-artifacts"}),
+        ]);
+        // Check the sealed candidate in its own container, with fresh build
+        // output and no access to the coding ledger, credentials or test caches.
+        let mounts = json!([source_ro,tools_ro,frozen_ro,
+            {"name":"work","mountPath":"/verified-programs","subPath":"quality/programs"},
+            {"name":"work","mountPath":"/workspace/.ayni","subPath":"quality/probe-artifacts"},
+            {"name":"work","mountPath":"/quality-private","subPath":"quality/runtime"},
+            {"name":"verification-temporary","mountPath":"/tmp"}]);
+        pod["spec"]["initContainers"].as_array_mut().ok_or("stages")?.push(
+            json!({"name":"verify-candidate","image":runtime_image,"imagePullPolicy":"IfNotPresent",
+                "command":["/opt/ayni-task/worker","verify-candidate"],"env":runtime_env,
+                "securityContext":launcher_security,"workingDir":"/workspace","volumeMounts":mounts,
+                "resources":runtime_resources})
+        );
+    }
     if !command.runtime_preparation_id.is_empty() {
         pod["spec"]["imagePullSecrets"] = json!([{"name":format!("{name}-pull")}]);
     }
+    attach_telemetry(&mut pod, command, name)?;
+    Ok(serde_json::from_value(pod)?)
+}
+
+fn attach_telemetry(
+    pod: &mut serde_json::Value,
+    command: &ayni_orchestrator_events::task_execution::TaskCommand,
+    name: &str,
+) -> Result {
     if let Ok(endpoint) = std::env::var("ORCHESTRATOR_TELEMETRY_ENDPOINT") {
+        let stage_count = if command.engineering.is_some() { 8 } else { 7 };
         pod["spec"]["volumes"].as_array_mut().ok_or("task volumes")?.push(json!({"name":"telemetry","persistentVolumeClaim":{"claimName":format!("{name}-telemetry")}}));
         for group in ["initContainers", "containers"] {
             for container in pod["spec"][group].as_array_mut().ok_or("task containers")? {
@@ -337,11 +382,14 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
                     json!({"name":"ORCHESTRATOR_CAPTURE_POD_NAME","valueFrom":{"fieldRef":{"fieldPath":"metadata.name"}}}),
                     json!({"name":"ORCHESTRATOR_CAPTURE_NAMESPACE","valueFrom":{"fieldRef":{"fieldPath":"metadata.namespace"}}}),
                     json!({"name":"ORCHESTRATOR_TELEMETRY_SPOOL","value":"/telemetry"}),
-                    json!({"name":"ORCHESTRATOR_TELEMETRY_SPOOL_BYTES","value":(std::env::var("ORCHESTRATOR_TELEMETRY_SPOOL_BYTES").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(134_217_728)/7).max(1).to_string()}),
+                    json!({"name":"ORCHESTRATOR_TELEMETRY_SPOOL_BYTES","value":(std::env::var("ORCHESTRATOR_TELEMETRY_SPOOL_BYTES").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(134_217_728)/stage_count).max(1).to_string()}),
                     json!({"name":"ORCHESTRATOR_DEBUG","value":std::env::var("ORCHESTRATOR_DEBUG").unwrap_or_else(|_|"false".into())}),
                 ]);
                 // Network-isolated parents only capture files. Connected trusted stages deliver them.
-                if !matches!(component.as_str(), "prepare" | "quality" | "seal") {
+                if !matches!(
+                    component.as_str(),
+                    "prepare" | "quality" | "seal" | "verify-candidate"
+                ) {
                     container["env"]
                         .as_array_mut()
                         .ok_or("task environment")?
@@ -354,7 +402,7 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
             }
         }
     }
-    Ok(serde_json::from_value(pod)?)
+    Ok(())
 }
 
 fn task_environment(
@@ -623,6 +671,7 @@ mod tests {
             quality: None,
         };
         assert_bound_provider_mounts(&supervisor, &run)?;
+        assert_verifier_mounts(&supervisor, &run)?;
         let pod = pod_spec(&supervisor, &run, "task-fixture")?;
         let spec = pod.spec.ok_or("pod spec")?;
         let runtime_scratch = spec
@@ -687,6 +736,56 @@ mod tests {
         assert_eq!(spec.automount_service_account_token, Some(false));
         Ok(())
     }
+    fn assert_verifier_mounts(supervisor: &Supervisor, run: &TaskRun) -> Result {
+        use ayni_orchestrator_events::task_execution::{BehaviorProbe, EngineeringGrant};
+        let mut scoped = run.clone();
+        scoped.command.engineering = Some(EngineeringGrant {
+            read: vec!["src/main.rs".into()],
+            edit: vec!["src/main.rs".into()],
+            checks: vec![BehaviorProbe {
+                id: "usage".into(),
+                bin: "sandbox".into(),
+                ..Default::default()
+            }],
+            max_rounds: 2,
+            ..Default::default()
+        });
+        let pod = pod_spec(supervisor, &scoped, "task-verify")?
+            .spec
+            .ok_or("spec")?;
+        // Even a retained unbound command must not inherit the workspace secret.
+        assert!(!scoped.command.provider_supported());
+        assert!(pod.volumes.iter().flatten().all(|v| v.name != "provider"));
+        let stages = pod.init_containers.ok_or("stages")?;
+        let coding = stages.iter().find(|s| s.name == "coding").ok_or("coding")?;
+        assert_eq!(coding.image.as_ref(), Some(&supervisor.image));
+        scoped.command.provider_credential_revision = "active".into();
+        assert!(scoped.command.provider_supported());
+        let verifier = stages.last().ok_or("missing verification stage")?;
+        assert_eq!(verifier.name, "verify-candidate");
+        assert_runtime_boundary(verifier)?;
+        let mounts = verifier
+            .volume_mounts
+            .as_ref()
+            .ok_or("verification mounts")?;
+        assert!(
+            mounts
+                .iter()
+                .all(|m| !matches!(m.name.as_str(), "provider" | "runtime-temporary"))
+        );
+        assert!(
+            mounts
+                .iter()
+                .any(|m| m.mount_path == "/workspace" && m.read_only == Some(true))
+        );
+        assert!(
+            mounts
+                .iter()
+                .any(|m| m.mount_path == "/tmp" && m.name == "verification-temporary")
+        );
+        Ok(())
+    }
+
     fn assert_runtime_boundary(stage: &k8s_openapi::api::core::v1::Container) -> Result {
         let security = stage.security_context.as_ref().ok_or("runtime security")?;
         assert_eq!(security.run_as_user, Some(0));

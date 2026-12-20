@@ -103,6 +103,7 @@ pub fn response(bytes: &[u8]) -> Result<ResponseEvidence, ResponseError> {
         } else {
             String::new()
         },
+        continuation: Vec::new(),
         tool_calls: if failure_reason.is_empty() {
             tool_calls
         } else {

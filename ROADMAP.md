@@ -46,10 +46,13 @@ static Ayni inspection and runtime preparation. The local Project Requests flow
 supports reviewed coding, draft publication and revision on the same PR.
 
 Projects inherit workspace repository membership and have independent model
-configuration. Planning lacks built-in repository research, and coding uses one
-bounded file-proposal pass. Reviewed single-repository runs acquire source on the
-server. Dependent task preparation uses a trusted local helper. The full project
-chat and task journeys need coverage in the current web application.
+configuration. Scoped planning can inspect an immutable repository snapshot
+and retain citations. A reviewed Rust task can run several linked coding
+attempts under one grant. Independent verification controls whether the
+publisher can use its signed App binding. Historical quality results alone
+cannot open a new PR. See the [self-development checks](docs/technical/operations/self-development.md).
+Dependent task preparation still uses a trusted local helper. The live
+two-repository workflow and the full web journey need qualification.
 
 Runtime qualification is deployment-specific. The default Docker Desktop profile
 remains disabled after failed network-policy enforcement. The separate native

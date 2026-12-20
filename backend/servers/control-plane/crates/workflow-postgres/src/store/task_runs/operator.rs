@@ -4,10 +4,44 @@ use super::{
 };
 use crate::{
     execution::{ExecutionInputs, ReviewedRuntime, TaskExecutionPreparation},
+    model::AgentConfiguration,
     plans::PlanTaskSpecification,
 };
-use ayni_orchestrator_events::task_execution::{MAX_SOURCE_PACK, digest};
+use ayni_orchestrator_events::task_execution::{EngineeringGrant, MAX_SOURCE_PACK, digest};
 impl WorkflowStore {
+    /// Check the provider before reading repository blobs for a coding review.
+    /// # Errors
+    /// Rejects missing scope or a provider that cannot support reviewed repairs.
+    pub async fn task_review_configuration(
+        &self,
+        scope: PlanScope<'_>,
+        spec: &PlanTaskSpecification,
+    ) -> Result<AgentConfiguration, StoreError> {
+        let config = self
+            .get_scoped_agent_configuration(scope.workspace, scope.project, "")
+            .await?;
+        if spec.engineering.is_some() {
+            let active = if config.connection_id.is_empty() {
+                None
+            } else {
+                match self.connection_settings(&config.connection_id).await {
+                    Ok((c, _))
+                        if c.enabled
+                            && c.status == "ready"
+                            && c.capability == "llm"
+                            && c.provider == "openai" =>
+                    {
+                        Some(c.active_credential_revision)
+                    }
+                    Ok(_) | Err(StoreError::NotFound) => None,
+                    Err(e) => return Err(e),
+                }
+            };
+            provider_revision(spec, &config.provider, &config.connection_id, active)?;
+        }
+        Ok(config)
+    }
+
     /// Authorize exactly one frozen task dispatch; transport is a retained supervisor queue.
     /// # Errors
     /// Rejects changed retry bytes, wrong origin, missing preparation, capacity or repeated start.
@@ -212,6 +246,25 @@ async fn retain(
         resume_cursor: cursor,
     })
 }
+fn provider_revision(
+    spec: &PlanTaskSpecification,
+    provider: &str,
+    connection: &str,
+    active: Option<String>,
+) -> Result<String, StoreError> {
+    let revision = if connection.is_empty() {
+        String::new()
+    } else {
+        active
+            .filter(|r| !r.is_empty())
+            .ok_or(StoreError::InvalidInput("provider_connection"))?
+    };
+    if spec.engineering.is_some() && !EngineeringGrant::supports_provider(provider, &revision) {
+        return Err(StoreError::InvalidInput("provider_connection"));
+    }
+    Ok(revision)
+}
+
 async fn build_command(
     tx: &Transaction<'_>,
     scope: PlanScope<'_>,
@@ -248,15 +301,18 @@ async fn build_command(
         .ok_or(StoreError::NotFound)?;
     let inputs: ExecutionInputs = decode(row.get("inputs"))?;
     let spec: PlanTaskSpecification = decode(row.get("specification"))?;
-    let connection: &str = row.get("connection_id");
-    let provider_credential_revision = if connection.is_empty() {
-        String::new()
-    } else {
-        row.get::<_, Option<String>>("active_credential_revision")
-            .filter(|r| !r.is_empty())
-            .ok_or(StoreError::InvalidInput("provider_connection"))?
-    };
+    let provider_credential_revision = provider_revision(
+        &spec,
+        row.get("provider"),
+        row.get("connection_id"),
+        row.get("active_credential_revision"),
+    )?;
     let preparation: TaskExecutionPreparation = decode(row.get("preparation"))?;
+    if !preparation.reviewed_goal_digest.is_empty()
+        && preparation.reviewed_goal_digest != digest(row.get::<_, &str>("goal").as_bytes())
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
     // Validate the immutable revision target before locking repository membership.
     let revision_target = crate::store::publications::revision_target(
         tx,
@@ -265,8 +321,17 @@ async fn build_command(
         &inputs.source_ref,
     )
     .await?;
-    let runtime_preparation_id = runtime_binding(tx, scope, &inputs, &preparation, runtime).await?;
+    let runtime_preparation_id = runtime_binding(
+        tx,
+        scope,
+        row.get("plan_id"),
+        &inputs,
+        &preparation,
+        runtime,
+    )
+    .await?;
     Ok(TaskCommand {
+        engineering: spec.engineering,
         revision_target,
         runtime_preparation_id,
         provider_credential_revision,
@@ -307,6 +372,7 @@ async fn build_command(
 async fn runtime_binding(
     tx: &Transaction<'_>,
     scope: PlanScope<'_>,
+    plan: &str,
     inputs: &ExecutionInputs,
     preparation: &TaskExecutionPreparation,
     reviewed: Option<&ReviewedRuntime>,
@@ -325,7 +391,63 @@ async fn runtime_binding(
     if reviewed.is_some() && selected.as_ref() != reviewed {
         return Err(StoreError::TaskExecutionConflict);
     }
+    // Even the trusted helper must resolve to the original catalog entry.
+    // The same URL can point at a different installation after re-onboarding.
+    if let Some(origin) = crate::store::research::plan_snapshot(tx, scope, plan).await?
+        && selected
+            .as_ref()
+            .is_none_or(|runtime| runtime.repository_id != origin.repository_id)
+    {
+        return Err(StoreError::TaskExecutionConflict);
+    }
     Ok(selected
         .map(|runtime| runtime.preparation_id)
         .unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engineering_review_and_dispatch_require_the_same_provider_binding() {
+        let task = PlanTaskSpecification {
+            engineering: Some(EngineeringGrant::default()),
+            ..Default::default()
+        };
+        for (provider, connection, revision) in [
+            ("openai", "", None),
+            ("openai", "", Some("retained")),
+            ("openai", "connection", None),
+            ("openai", "connection", Some("")),
+            ("anthropic", "", None),
+            ("anthropic", "connection", Some("retained")),
+        ] {
+            assert!(matches!(
+                provider_revision(&task, provider, connection, revision.map(String::from)),
+                Err(StoreError::InvalidInput("provider_connection"))
+            ));
+        }
+        assert_eq!(
+            provider_revision(&task, "openai", "connection", Some("retained".into()))
+                .as_deref()
+                .ok(),
+            Some("retained")
+        );
+        assert_eq!(
+            provider_revision(&task, "scripted", "", None)
+                .as_deref()
+                .ok(),
+            Some("")
+        );
+        for provider in ["openai", "anthropic"] {
+            let legacy = PlanTaskSpecification::default();
+            assert_eq!(
+                provider_revision(&legacy, provider, "", None)
+                    .as_deref()
+                    .ok(),
+                Some("")
+            );
+        }
+    }
 }

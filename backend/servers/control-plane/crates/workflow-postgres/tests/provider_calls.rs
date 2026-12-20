@@ -2,6 +2,8 @@
 mod credentials;
 #[path = "provider_calls/progress.rs"]
 mod progress;
+#[path = "provider_calls/research.rs"]
+mod research;
 
 use ayni_orchestrator_events::{
     EventIdentity,

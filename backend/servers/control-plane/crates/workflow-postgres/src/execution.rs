@@ -36,6 +36,8 @@ pub struct ReviewedRuntime {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct TaskExecutionPreparation {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reviewed_goal_digest: String,
     pub command_id: String,
     pub task_id: String,
     pub attempt_id: String,
@@ -185,6 +187,7 @@ mod tests {
     #[test]
     fn preparation_bound_includes_escaped_blockers_and_metadata() -> Result<(), StoreError> {
         let mut receipt = TaskExecutionPreparation {
+            reviewed_goal_digest: String::new(),
             command_id: uuid::Uuid::now_v7().to_string(),
             task_id: uuid::Uuid::now_v7().to_string(),
             attempt_id: String::new(),

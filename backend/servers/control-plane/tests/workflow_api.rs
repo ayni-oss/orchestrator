@@ -349,6 +349,7 @@ async fn exercise_watch(
                 project_id: project_id.to_owned(),
                 conversation_id: conversation_id.to_owned(),
                 content: "observed admission".into(),
+                ..Default::default()
             },
             nonce,
         ))
@@ -622,6 +623,129 @@ async fn developer_cli_rechecks_plan_and_reconstructs_confirmed_tasks() -> TestR
     Ok(())
 }
 
+async fn edit_cli_checks(
+    cli: &DeveloperCli,
+    version: &ayni_orchestrator_api::v1::PlanVersion,
+    path: &str,
+) -> TestResult<serde_json::Value> {
+    use serde_json::json;
+    let exported = cli
+        .call(
+            &[
+                "plan",
+                "checks",
+                "--conversation",
+                &version.conversation_id,
+                "--plan",
+                &version.plan_id,
+                "--output",
+                path,
+            ],
+            0,
+        )
+        .await?;
+    assert_eq!(exported["path"], path);
+    let mut grant: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
+    assert_eq!(grant["plan_id"], version.plan_id);
+    assert_eq!(grant["version_id"], version.id);
+    assert_eq!(grant["engineering"]["read"], json!(["src/main.rs"]));
+    assert_eq!(grant["engineering"]["edit"], json!(["src/main.rs"]));
+    grant["engineering"]["create"] = json!(["tests/rounding.rs"]);
+    grant["engineering"]["commands"] = json!(["cargo-test"]);
+    grant["engineering"]["checks"] = json!([{
+        "id":"round-half","bin":"round","args":["2.5"],"expectedStdout":"3\n","expectSuccess":true
+    }]);
+    grant["criteria"] = json!(["Round 2.5 up to 3.", "Review test names for clarity."]);
+    grant["judgment_ids"] = json!(["test-names"]);
+    std::fs::write(path, serde_json::to_vec_pretty(&grant)?)?;
+    Ok(grant)
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable PostgreSQL gate"]
+async fn developer_cli_edits_checks_and_approves_only_the_revised_permissions() -> TestResult {
+    let (address, shutdown, server) = start_server(&env::var(TEST_URL_VARIABLE)?)?;
+    let mut client = ProjectConversationServiceClient::new(connect(address).await?);
+    let mut revision = cli_draft(address, &mut client).await?;
+    let tasks = &mut revision.content.as_mut().ok_or("missing content")?.tasks;
+    tasks.truncate(1);
+    let spec = tasks.first_mut().ok_or("missing task")?;
+    spec.depends_on.clear();
+    spec.source_paths = vec!["src/main.rs".into()];
+    spec.objective = "Round half up and add a regression test.".into();
+    let version = client
+        .revise_plan(revision)
+        .await?
+        .into_inner()
+        .version
+        .ok_or("missing one-task draft")?;
+    let dir = tempfile::tempdir()?;
+    let cli = DeveloperCli {
+        address,
+        session: dir.path().join("session.json"),
+    };
+    cli.call(&["project", "use", &version.project_id], 0)
+        .await?;
+    let conversation = &version.conversation_id;
+    let plan = &version.plan_id;
+    let original = cli.review(conversation, plan, &version.id).await?;
+    let path = dir.path().join("checks.json");
+    let path = path.to_str().ok_or("checks file path")?;
+    let edited = edit_cli_checks(&cli, &version, path).await?;
+    let apply = [
+        "plan",
+        "checks",
+        "--conversation",
+        conversation,
+        "--plan",
+        plan,
+        "--grant",
+        path,
+    ];
+    let revised = cli.call(&apply, 0).await?;
+    let head = &revised["draft"]["version"];
+    assert_ne!(head["id"], version.id);
+    assert_ne!(head["contentDigest"], version.content_digest);
+    assert_eq!(cli.call(&apply, 4).await?["error"]["reason"], "conflict");
+    assert_eq!(
+        cli.approve(conversation, plan, &original, 4).await?["error"]["reason"],
+        "conflict"
+    );
+    let fresh = cli.call(&["plan", "review"], 0).await?;
+    assert_eq!(fresh["review"]["version"], *head);
+    assert_eq!(
+        fresh["review"]["validation"]["contentDigest"],
+        head["contentDigest"]
+    );
+    let reviewed = &head["content"]["tasks"][0];
+    assert_eq!(reviewed["engineering"], edited["engineering"]);
+    assert_eq!(reviewed["judgmentIds"], edited["judgment_ids"]);
+    assert_eq!(reviewed["acceptanceCriteria"], edited["criteria"]);
+    assert_eq!(reviewed["allowance"], edited["allowance"]);
+    let current = fresh["approvalDigest"]
+        .as_str()
+        .ok_or("missing approval digest")?;
+    assert_ne!(current, original);
+    let admitted = cli.approve(conversation, plan, current, 0).await?;
+    assert_eq!(admitted["approval"]["versionId"], head["id"]);
+    assert_eq!(admitted["approval"]["contentDigest"], head["contentDigest"]);
+    assert_eq!(admitted["tasks"][0]["specification"], *reviewed);
+    assert_eq!(admitted["tasks"][0]["contentDigest"], head["contentDigest"]);
+    let retained = client
+        .get_plan_approval(ayni_orchestrator_api::v1::GetPlanApprovalRequest {
+            workspace_id: version.workspace_id,
+            project_id: version.project_id,
+            conversation_id: version.conversation_id,
+            plan_id: version.plan_id,
+        })
+        .await?
+        .into_inner();
+    assert_eq!(serde_json::to_value(retained.tasks)?, admitted["tasks"]);
+    shutdown.send(true)?;
+    server.await??;
+    Ok(())
+}
+
 async fn prove_trace_admission(
     conversations: &mut ProjectConversationServiceClient<Channel>,
     nonce: &str,
@@ -636,6 +760,7 @@ async fn prove_trace_admission(
         project_id: project_id.to_owned(),
         conversation_id: conversation_id.to_owned(),
         content: "durable admission".to_owned(),
+        ..Default::default()
     };
     let mut traced = request(command.clone(), nonce);
     traced.metadata_mut().insert("traceparent", PARENT.parse()?);

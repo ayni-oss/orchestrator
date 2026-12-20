@@ -100,6 +100,7 @@ async fn ambiguous_mcp_invocation_replay_cannot_send_again() {
     );
     let state = WorkerState {
         active: Mutex::new(std::collections::HashSet::new()),
+        research: Mutex::default(),
         provider: Mutex::new(None),
         session_id: "session".into(),
         generation: 1,
@@ -158,6 +159,7 @@ async fn exact_external_effect_consent_is_consumed_once_and_survives_ledger_reop
     let command_id = uuid::Uuid::now_v7().to_string();
     let state = WorkerState {
         active: Mutex::new(std::collections::HashSet::new()),
+        research: Mutex::default(),
         provider: Mutex::new(None),
         session_id: "session".into(),
         generation: 1,

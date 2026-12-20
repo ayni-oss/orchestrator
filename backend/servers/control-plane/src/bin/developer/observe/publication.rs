@@ -1,22 +1,10 @@
-use super::{Cli, Error, Result, attempt, evidence, selection, v1};
+use super::{Cli, Error, Result, attempt, candidate, evidence, selection, signing, v1};
 use ayni_orchestrator_control_plane::publication_review::{Frozen, compare_preview, review};
 use serde_json::{Value, json};
 
 const START: &str = "StartTaskPublication";
 const CANCEL_RUN: &str = "CancelTaskExecution";
 const CANCEL_PUBLICATION: &str = "CancelTaskPublication";
-const SIGNING: &str = "The product publisher adds DCO sign-off without a cryptographic signature.";
-const EXPORT: &str = "This repository requires signed delivery. Export with diff --output change.patch and evidence --output evidence.json for maintainer review and signing.";
-
-fn requires_signature(url: &str) -> bool {
-    let url = url.to_ascii_lowercase();
-    let name = url.trim_end_matches('/').trim_end_matches(".git");
-    matches!(
-        name,
-        "https://github.com/ayni-oss/ayni" | "https://github.com/ayni-oss/orchestrator"
-    )
-}
-
 fn effect(run: &v1::TaskAttempt) -> Result<&'static str> {
     if let Some(previous) = &run.publication {
         if run.revision_target.is_some()
@@ -80,32 +68,17 @@ pub(super) async fn publish(c: &mut Cli) -> Result<Value> {
     let run = attempt(c).await?;
     evidence::check_bytes(&run)?;
     let effect = effect(&run)?;
-    // Detect protected destinations even when the deployment is bound to
-    // another repository and cannot produce a publication preview.
-    let task = c
-        .workflow()
-        .get_task(v1::GetTaskRequest {
-            workspace_id: selected.workspace_id.clone(),
-            project_id: selected.project_id.clone(),
-            conversation_id: selected.conversation_id.clone(),
-            task_id: selected.task_id.clone(),
-        })
-        .await?
-        .into_inner()
-        .task
-        .ok_or_else(|| Error::invalid("Missing admitted task."))?;
+    let task = evidence::admitted(c, &run).await?;
+    candidate::require_current(c, &run, &task).await?;
     let spec = task
         .specification
+        .as_ref()
         .ok_or_else(|| Error::invalid("Missing task specification."))?;
-    if requires_signature(&spec.repository) {
-        if c.args.flag("approve") {
-            return Err(Error::blocked(format!("{SIGNING} {EXPORT}")));
-        }
-        return Ok(
-            json!({"blocked":true, "repository":spec.repository, "sourceRef":spec.source_ref,
-            "sourceCommit":run.source_commit, "patchDigest":run.patch_digest,
-            "qualityDigest":run.quality_digest, "signing":SIGNING,"reason":EXPORT}),
-        );
+    let acceptance = candidate::fetch(c, &run, spec).await?;
+    if !acceptance.accepted {
+        return Err(Error::blocked(
+            "Independent acceptance is required for publication. Inspect evidence and resolve any pending judgments.",
+        ));
     }
     let mut client = c.workflow();
     let key = format!(
@@ -115,21 +88,16 @@ pub(super) async fn publish(c: &mut Cli) -> Result<Value> {
     );
     let frozen = review(&mut client, selected.clone(), &key).await?;
     check_review(&selected, &run, &frozen)?;
-    if frozen.repository != spec.repository
-        || frozen.source_ref != spec.source_ref
-        || requires_signature(&frozen.repository)
-    {
-        return Err(Error::conflict(
-            "Publication destination differs from the approved task or requires a signature.",
-        ));
-    }
-    let preview = json!({"effect":effect, "review":frozen, "signing":SIGNING,
-        "patch":run.patch, "acceptance":"Review behavior manually. Managed quality alone does not establish acceptance."});
+    signing::destination(&frozen, &run, spec)?;
+    let signing = signing::review(&frozen, &acceptance)?;
+    let preview = json!({"effect":effect, "review":frozen, "signing":signing,
+        "patch":run.patch, "acceptance": candidate::summary(&acceptance)});
     if !c.approve("publish", &preview)? {
         return c.preview("publish", &preview);
     }
     let latest = review(&mut client, selected, &key).await?;
     compare_preview(&frozen, &latest)?;
+    candidate::require_current(c, &run, &task).await?;
     start(c, frozen.request).await
 }
 
@@ -137,14 +105,25 @@ async fn start(c: &mut Cli, request: v1::StartTaskPublicationRequest) -> Result<
     c.begin(START, &request)?;
     let receipt = c
         .workflow()
-        .start_task_publication(request)
+        .start_task_publication(request.clone())
         .await?
         .into_inner()
         .receipt
         .ok_or_else(|| Error::invalid("Missing publication receipt."))?;
+    if receipt.command_id.is_empty()
+        || receipt.publication_id.is_empty()
+        || receipt.attempt_id != request.attempt_id
+    {
+        return Err(Error::invalid(
+            "The publication acknowledgment does not match the selected attempt.",
+        ));
+    }
+    c.state
+        .receipts
+        .insert("publication".into(), receipt.publication_id.clone());
     c.finish(START)?;
     Ok(
-        json!({"receipt":receipt,"next":"Use watch to confirm the PR URL and head. This receipt only acknowledges the request."}),
+        json!({"receipt":receipt,"publicationDigest":request.expected_publication_digest,"next":"Use watch to confirm the PR URL and head. This receipt only acknowledges the request."}),
     )
 }
 
@@ -245,19 +224,6 @@ async fn stop_publication(c: &mut Cli, req: v1::CancelTaskPublicationRequest) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn maintainer_destinations_require_signed_delivery() {
-        for repository in [
-            "https://github.com/AYNI-OSS/ayni.git",
-            "https://github.com/ayni-oss/Orchestrator.git",
-        ] {
-            assert!(requires_signature(repository));
-        }
-        assert!(!requires_signature(
-            "https://github.com/ayni-oss/sandbox.git"
-        ));
-    }
 
     #[test]
     fn publication_requires_a_finished_checked_patch_and_never_blindly_retries() {

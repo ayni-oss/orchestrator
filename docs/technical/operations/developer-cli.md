@@ -1,23 +1,59 @@
 # Use the developer CLI
 
 The Rust client uses the same v1 workflow service as the local application.
-Install the [local deployment](local-development.md), import connections and
-create a workspace and project first. Set the project model, input and output
-limits in settings. From the Orchestrator checkout run
+Install the [local deployment](local-development.md) and import connections.
+From the Orchestrator checkout run
 
 ```sh
 cargo build --locked --bin orchestrator
 export PATH="$PWD/target/debug:$PATH"
 orchestrator project list
-orchestrator project use ayni-oss
+orchestrator project create ayni-oss
+orchestrator project model
+orchestrator repo connect ayni-oss/sandbox
 orchestrator repo status
 ```
 
-With a terminal, omit the project name to select from a list. A duplicate
+On a new installation, `project create` creates a matching workspace when
+needed. Use `--workspace ID` to choose an existing workspace. The command
+selects an existing project of the same name when the match is unique.
+`--goal TEXT` only sets the goal of a newly created project. The catalog
+command selects only the named repository from an authorized GitHub App
+installation. Use `--connection ID` for multiple source connections.
+Workspace access, project attachment and runtime preparation are separate.
+
+With a terminal, omit the project name on `project use` to select from a list. A duplicate
 name requires an ID. By default the client starts a temporary local port
 forward to the Docker Desktop service. For an existing local gRPC listener
 add `--endpoint http://127.0.0.1:PORT` to each command. The web gateway port
 is a different service. The standalone Ayni executable is unnecessary here.
+
+## Choose the project model
+
+New projects start with the scripted provider. Importing an OpenAI connection
+leaves this choice unchanged. `project model` reads the current project settings
+and lists models discovered on enabled, validated OpenAI connections. Use the
+exact model name and connection ID from that list. Choose a model that supports
+the Responses API and function calling. Discovery alone cannot confirm those
+capabilities. Enable `providers.openai.enabled` on the deployment before sending
+model requests.
+
+```sh
+orchestrator project model MODEL --connection ID \
+  --input-tokens 32768 --output-tokens 4096 --total-tokens 36864 --json
+```
+
+These example limits apply to future work in this project. The planner counts
+tool definitions and file excerpts against its input budget. A coding task has
+its own separately reviewed allowance. Omitting input or output limits keeps
+their current values. Omitting the total keeps it or increases it to cover
+their sum. The project instructions and idle timeout stay unchanged.
+
+Review the project, connection, model and limits. Repeat the command with
+`--approve DIGEST` using the returned approval digest. A changed project or
+connection revision requires a fresh review. Saving settings sends no model
+request. Run `project model` again to confirm the current revision. Use
+`resume` after a lost reply to recover the original saved revision.
 
 ## Inspect and prepare a repository
 
@@ -59,7 +95,22 @@ orchestrator evidence --output attempt.json
 
 Repeat `--file` for each existing file. This creates a draft without calling
 a model. Omitting files on a request previews a potentially paid planning
-message. The initial server cannot inspect arbitrary source from that message.
+message. For a grounded plan, use a repository and branch without `--file`.
+
+```sh
+orchestrator request --repo orchestrator --base alpha \
+  'Add offline help to workflow-diagnostic and test it'
+orchestrator watch
+orchestrator plan review
+orchestrator plan checks --output review.json
+```
+
+Inspect the immutable source citations and model-proposed permissions. Review
+each criterion against its executable check. Use `plan checks --grant review.json`
+after editing to prepare a new draft based on that exact version. This works
+on a single task. A newer version requires a fresh export. See the
+[self-development guide](self-development.md) for executable examples.
+Use `plan review` again to see the final draft before admission.
 Plan approval admits the tasks. Execution approval separately authorizes
 repository code and model usage. Inspect the commit, image, model and limits.
 Choose `--task ID` for a plan with multiple tasks. Watch reads current
@@ -67,10 +118,13 @@ snapshots again after missed events. Interrupting it leaves the task running.
 Use `status`, `watch --timeout 120` or `cancel` to inspect or stop the run.
 
 Exports never overwrite files. Store them privately. Check the actual patch
-and independent criteria. The initial server supplies managed quality only.
-On a destination that permits the initial publisher, use `orchestrator publish`
-to review the exact draft, then `watch`. The client blocks unsigned delivery
-to Ayni and Orchestrator. Patch export alone cannot qualify signed delivery.
+and independent criteria. Inspect `steps` for model usage, checkpoint and
+check results. Use `--attempt ID` to return to a previous candidate. An
+authorized repair can use only the remaining time, tokens and rounds.
+Plans without independent checks can still export patches. Live delivery
+requires accepted evidence and an authorized App binding. Use
+`orchestrator publish` to review the exact draft, then `watch`.
+Patch export alone cannot qualify signed delivery.
 
 After a draft, use `orchestrator continue 'Clarify the example'` to start a
 new reviewed plan on its existing head. Repeat plan review, approval,

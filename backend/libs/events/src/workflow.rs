@@ -615,6 +615,27 @@ fn validate_binding(binding: &ConversationTurnBinding, report: bool) -> Result<(
     Ok(())
 }
 
+fn validate_repository_snapshot(
+    source: &super::v1::RepositorySnapshot,
+) -> Result<(), ContractError> {
+    use crate::task_publication::{base_branch, github_repository, oid};
+    let linked = if source.source_ref.starts_with("refs/heads/task/") {
+        resource_identifier(&source.follows_plan_id) && resource_identifier(&source.publication_id)
+    } else {
+        source.follows_plan_id.is_empty() && source.publication_id.is_empty()
+    };
+    if !resource_identifier(&source.repository_id)
+        || source.connection_revision == 0
+        || github_repository(&source.repository).as_ref() != Some(&source.repository)
+        || base_branch(&source.source_ref).is_none()
+        || !oid(&source.commit_sha)
+        || !linked
+    {
+        return Err(ContractError::Invalid("repository snapshot"));
+    }
+    Ok(())
+}
+
 fn validate_command<'a>(
     payload: &'a ConversationTurnRequested,
     identity: &EventIdentity,
@@ -625,6 +646,9 @@ fn validate_command<'a>(
         .ok_or(ContractError::Invalid("missing workflow binding"))?;
     validate_binding(binding, false)?;
     validate_execution_configuration(payload)?;
+    if let Some(source) = &payload.repository {
+        validate_repository_snapshot(source)?;
+    }
     if let Some(session) = &payload.session
         && (!resource_identifier(&session.session_id)
             || session.generation == 0
@@ -805,7 +829,8 @@ fn tool_invocations_valid(tools: &[super::v1::ToolInvocationEvidence]) -> bool {
                         | "read_workspace_instructions"
                         | "read_project_status"
                         | "read_conversation_history"
-                ) || (tool.name.starts_with("mcp_") && simple_identifier(&tool.name)))
+                ) || crate::research::is_tool(&tool.name)
+                    || (tool.name.starts_with("mcp_") && simple_identifier(&tool.name)))
                 && digest(&tool.input_digest)
                 && digest(&tool.output_digest)
                 && matches!(

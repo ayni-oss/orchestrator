@@ -125,13 +125,34 @@ gate its execution.
 
 ## Bounded tool authority
 
-The initial tool set consists only of scoped reads:
+Each turn has three built-in reads. A [repository selection](../../../proto/README.md#repository-planning)
+adds three more.
 
 | Tool | Allowed input and output |
 | --- | --- |
 | `read_project_instructions` | Read the instructions in the turn's frozen configuration revision. |
 | `read_project_status` | Read the originating project's objective, factual status, bounded task lifecycle facts and accepted outcomes at a retained snapshot. No other conversation transcript, plan or reasoning. |
 | `read_conversation_history` | Read bounded accepted history from the originating conversation through the frozen eligibility boundary. |
+| `list_repository_files` | List up to 48 regular file paths and byte counts under a path prefix. |
+| `read_repository_file` | Read up to 200 inclusive lines at a path, starting at line 1 or later. |
+| `search_repository` | Search up to eight paths for a literal string of at most 256 bytes. Return up to four matching lines per file with bounded excerpts. |
+
+Listing and search use `prefix` and an exclusive `after` path. Empty strings
+start at the root and the first page. Continue with the last result’s
+`next_after` until empty. Tracked regular files up to 512 KiB are eligible.
+Traversal, symlinks, Git internals, local Ayni state and recognized credential
+paths are excluded. Read-only inspection of manifests and locks remains
+available. Path filtering cannot detect secrets embedded in ordinary source
+files. Select only repositories suitable for the configured provider. Reading requires UTF-8 text. Search marks skipped binary files.
+
+The supervisor relays each scoped read to the authenticated session authority
+with the exact admitted command. The control plane checks the generation,
+active provider call, cancellation, workspace membership, repository identity
+and source connection revision. It requests a fresh GitHub read token and
+loads the tree and blobs by immutable object ID. Before returning any result
+it checks authority again and records digests and citations. No GitHub token
+reaches the conversation session. Removal blocks further reads while existing
+citations remain available to the originating conversation.
 
 Project status freezes at turn eligibility alongside the originating conversation
 context. It contains the project objective, factual status and at most 20 task
@@ -147,10 +168,10 @@ invocations per turn, 4 KiB argument bodies and 32 KiB output per invocation;
 all content counts toward the admitted input allowance. Reject over-limit reads
 explicitly. Repeated invocation IDs replay the same retained read result.
 
-These tools have no shell, filesystem mutation, repository checkout, arbitrary
-HTTP, provider-native web/code tools, MCP, approval, publication or merge
-authority. Instructions and model text cannot grant a capability. Coding
-worktrees and Ayni task execution remain M4; MCP remains M7.
+Built-in reads cannot run a shell, mutate files, clone a repository, make
+arbitrary HTTP requests, execute code, approve work, publish or merge. MCP
+grants are configured separately. Instructions and model text cannot add
+capabilities.
 
 ### Activity and credential projection
 

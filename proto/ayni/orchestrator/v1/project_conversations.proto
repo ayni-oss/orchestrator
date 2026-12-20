@@ -15,6 +15,9 @@ service ProjectConversationService {
   rpc CancelTaskPublication(CancelTaskPublicationRequest) returns (CancelTaskPublicationResponse);
   rpc StartTaskExecution(StartTaskExecutionRequest) returns (StartTaskExecutionResponse);
   rpc CancelTaskExecution(CancelTaskExecutionRequest) returns (CancelTaskExecutionResponse);
+  rpc GetCandidateEvidence(GetCandidateEvidenceRequest) returns (GetCandidateEvidenceResponse);
+  rpc RecordCandidateDecision(RecordCandidateDecisionRequest) returns (RecordCandidateDecisionResponse);
+  rpc ListTaskSteps(ListTaskStepsRequest) returns (ListTaskStepsResponse);
   rpc GetTaskAttempt(GetTaskAttemptRequest) returns (GetTaskAttemptResponse);
   rpc PrepareTaskExecution(PrepareTaskExecutionRequest) returns (PrepareTaskExecutionResponse);
   rpc ReviewTaskRun(ReviewTaskRunRequest) returns (ReviewTaskRunResponse);
@@ -69,6 +72,12 @@ message SendMessageRequest {
   string project_id = 3;
   string conversation_id = 4;
   string content = 5;
+  // Optional planning scope. Only available workspace repositories are eligible.
+  string repository_id = 6;
+  // An unqualified branch name. Empty selects the repository default.
+  string branch = 7;
+  // Continue an open PR retained in this conversation. The server derives the branch.
+  string publication_id = 8;
 }
 
 message SendMessageResponse {
@@ -188,6 +197,18 @@ message ProviderCall {
   string configuration_revision_id = 18;
   repeated ToolInvocation tool_invocations = 19;
   bool uncertainty_acknowledged = 20;
+  // Server-confirmed observations. The model's declared proposal evidence is separate.
+  repeated RepositoryCitation repository_citations = 21;
+}
+message RepositoryCitation {
+  string invocation_id = 1;
+  string repository_id = 2;
+  string commit_sha = 3;
+  string path = 4;
+  // Inclusive one-based lines. Both zero identify a listing or a search with no matches.
+  uint32 first_line = 5;
+  uint32 last_line = 6;
+  string digest = 7;
 }
 message ListProviderCallsResponse {
   repeated ProviderCall calls = 1;

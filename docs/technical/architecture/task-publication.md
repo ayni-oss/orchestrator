@@ -117,6 +117,13 @@ lost or the publisher exits between the ref update and draft creation, an
 unmatched branch may remain. Inspect it before deciding how to proceed.
 An unobserved request never justifies a second write.
 
+Each workspace and repository pair has one active writer. When a write
+becomes uncertain, the attempt retains its commit and tree for read-only
+reconciliation and releases the writer slot. The next poll compares queued
+creation times with reconciliation lease deadlines. A renewed recheck yields
+to queued work. Older rechecks take precedence over newer arrivals once
+their leases expire.
+
 ## Credentials and cancellation
 
 The control plane mints an installation token for the selected repository

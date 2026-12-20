@@ -24,6 +24,9 @@ pub(super) async fn execute(c: &mut Cli, selector: &str) -> Result<Value> {
         .ok_or_else(|| Error::invalid("Missing runtime receipt."))?;
     check_receipt(&request, &receipt)?;
     c.state.repository.clone_from(&request.repository_id);
+    c.state
+        .receipts
+        .insert("runtime".into(), receipt.id.clone());
     c.finish("StartRepositoryRuntime")?;
     Ok(json!({
         "repository_id": request.repository_id,

@@ -1,4 +1,4 @@
-//! One bounded coding pass. The provider can propose file contents, never commands.
+//! Bounded coding rounds. Only the reviewed runner can execute a fixed command profile.
 use crate::responses::{PreparedRequest, ResponseError, ResponseEvidence};
 use serde_json::{Value, json};
 /// Prepare one complete bounded file-proposal request.
@@ -17,6 +17,11 @@ pub fn prepare(
     }
     let tools = json!([{"type":"function","name":"propose_file_changes","description":"Return complete UTF-8 contents for at most 16 changed files. No shell, deletion, symlink, lock or policy changes.","strict":true,"parameters":{"type":"object","properties":{"changes":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false}}},"required":["changes"],"additionalProperties":false}},
     {"type":"function","name":"request_task_recovery","description":"Ask a blocking question and propose a bounded continuation for explicit user review. This ends this coding segment and cannot authorize further work.","strict":true,"parameters":{"type":"object","properties":{"question":{"type":"string"},"explanation":{"type":"string"},"action":{"type":"string","enum":["continue","repair_quality","replace_attempt"]},"additional_seconds":{"type":"integer","minimum":1,"maximum":86_400},"additional_tokens":{"type":"integer","minimum":1,"maximum":1_000_000}},"required":["question","explanation","action","additional_seconds","additional_tokens"],"additionalProperties":false}}]);
+    let tools = if task.get("permissions").is_some() {
+        json!([engineering_tool(), tools[1]])
+    } else {
+        tools
+    };
     let input = json!([{"role":"user","content":serde_json::to_string(task).map_err(|_|ResponseError::Configuration)?}]);
     let input_bound = u64::try_from(
         serde_json::to_vec(&json!({"instructions":instructions,"input":input,"tools":tools}))
@@ -40,6 +45,26 @@ pub fn prepare(
         reserved_output_tokens: output,
     })
 }
+fn engineering_tool() -> Value {
+    json!({
+        "type":"function","name":"submit_candidate","strict":true,
+        "description":"Submit one reviewed Rust change. Read only the provided files. Use the exact permitted operation per path. Send full UTF-8 contents for edits and creations, and an empty string for deletions. Use create again to repair an earlier creation. Copy permissions.commands in order. The isolated verifier will run those commands.",
+        "parameters":{
+            "type":"object","additionalProperties":false,"required":["changes","commands"],
+            "properties":{
+                "changes":{"type":"array","minItems":1,"maxItems":16,"items":{
+                    "type":"object","additionalProperties":false,"required":["operation","path","content"],
+                    "properties":{
+                        "operation":{"type":"string","enum":["edit","create","delete"]},
+                        "path":{"type":"string"},"content":{"type":"string"}
+                    }
+                }},
+                "commands":{"type":"array","maxItems":2,
+                    "items":{"type":"string","enum":["cargo-test","cargo-build"]}}
+            }
+        }
+    })
+}
 /// Decode only the one permitted terminal file-proposal tool.
 /// # Errors
 /// Rejects provider failures, extra tools or oversized malformed output.
@@ -61,6 +86,20 @@ pub fn changes(evidence: &ResponseEvidence) -> Result<Value, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn engineering_proposals_offer_only_fixed_reviewed_profiles() {
+        let task = json!({"permissions":{"read":["src/main.rs"],"commands":["cargo-test"]}});
+        let request =
+            prepare("model", "", &task, 10000, 1000, 11000).unwrap_or_else(|_| panic!("fixture"));
+        let body: Value =
+            serde_json::from_slice(&request.bytes).unwrap_or_else(|_| panic!("fixture"));
+        assert_eq!(body["tools"][0]["name"], "submit_candidate");
+        assert_eq!(
+            body["tools"][0]["parameters"]["properties"]["commands"]["items"]["enum"],
+            json!(["cargo-test", "cargo-build"])
+        );
+        assert_eq!(body["tools"][1]["name"], "request_task_recovery");
+    }
     #[test]
     fn coding_requests_bound_file_and_recovery_proposals_without_execution_authority() {
         let task = json!({"objective":"Change one file","files":[]});

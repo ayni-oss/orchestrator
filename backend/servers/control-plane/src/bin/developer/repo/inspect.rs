@@ -85,6 +85,9 @@ pub(super) async fn execute(c: &mut Cli, selector: &str) -> Result<Value> {
         ));
     }
     c.state.repository.clone_from(&request.repository_id);
+    c.state
+        .receipts
+        .insert("inspection".into(), inspection.id.clone());
     c.finish("InspectRepository")?;
     report(c, &inspection).await
 }

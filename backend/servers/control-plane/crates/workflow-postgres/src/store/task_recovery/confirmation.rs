@@ -87,6 +87,10 @@ async fn eligible(
     if p.evidence.provider_uncertain && !request.acknowledge_uncertainty {
         return Err(StoreError::InvalidInput("acknowledge_provider_uncertainty"));
     }
+    // A new execution grant is required to increase a reviewed engineering budget.
+    if parent.engineering.is_some() {
+        return Err(StoreError::InvalidInput("engineering_amendment_required"));
+    }
     let row = tx
         .query_one(
             "SELECT specification FROM workflow_tasks WHERE id=$1",
@@ -148,13 +152,16 @@ async fn eligible(
     tx.query_one("SELECT revision FROM workflow_conversations WHERE workspace_id=$1 AND project_id=$2 AND id=$3 FOR UPDATE",&[&scope.workspace,&scope.project,&scope.conversation]).await?;
     Ok(())
 }
-async fn admit(
+pub(in crate::store) async fn admit(
     tx: &Transaction<'_>,
     scope: PlanScope<'_>,
     command: &TaskCommand,
     source: &[u8],
     request: &ConfirmRecovery<'_>,
 ) -> Result<RecoveryConfirmation, StoreError> {
+    if !command.provider_supported() {
+        return Err(StoreError::InvalidInput("provider_connection"));
+    }
     let recovery = command.recovery.as_ref().ok_or(StoreError::CorruptState)?;
     let command_id = support::new_id();
     let old = tx

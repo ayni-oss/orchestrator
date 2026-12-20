@@ -282,6 +282,19 @@ async fn build_preview(
         expected_digests.is_some(),
     )
     .await?;
+    let receipt = crate::store::engineering::require_accepted(tx, s, task, attempt).await?;
+    let marker = format!("<!-- ayni-publication:{attempt} -->");
+    let original = result
+        .command
+        .body
+        .strip_suffix(&marker)
+        .ok_or(StoreError::CorruptState)?;
+    result.command.body = format!("{original}Independent acceptance: `{receipt}`\n\n{marker}");
+    if result.command.body.len() > 24 * 1024 {
+        return Err(StoreError::InvalidInput("publication_metadata"));
+    }
+    // Independent acceptance above and a matching signed target are both
+    // mandatory for catalog-backed delivery.
     if let Some(id) = catalog {
         let command = &mut result.command;
         let binding = publisher(s.workspace, &command.repository, &id)

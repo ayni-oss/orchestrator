@@ -615,6 +615,7 @@ pub(super) async fn materialize_command(
         frozen_configuration,
         context_manifest,
         project_status,
+        repository: super::research::snapshot(transaction, command.turn_id).await?,
         session,
     };
     let identity = EventIdentity {

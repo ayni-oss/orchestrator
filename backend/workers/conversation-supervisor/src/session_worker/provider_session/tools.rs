@@ -1,5 +1,6 @@
 //! The model can request reads; only frozen session inputs grant their authority.
 use super::*;
+use ayni_orchestrator_events::research::{self, LIST, Query, READ, SEARCH};
 use ayni_orchestrator_events::v1::ToolInvocationEvidence;
 use ayni_orchestrator_observability::{
     TraceContext,
@@ -65,6 +66,11 @@ impl ProviderLoop {
             .frozen_configuration
             .ok_or(StatusCode::BAD_REQUEST)?;
         let mut sources = BTreeMap::new();
+        if command.repository.is_some() {
+            for name in [LIST, READ, SEARCH] {
+                sources.insert(name.into(), Value::Null);
+            }
+        }
         sources.insert(
             "read_project_instructions".into(),
             json!({"revision_id":config.revision_id,"instructions":config.instructions}),
@@ -215,6 +221,14 @@ pub(super) async fn execute(
             .iter()
             .any(|call| call.name == "propose_plan")
         {
+            if execution.sources.contains_key(READ)
+                && !execution
+                    .tools
+                    .values()
+                    .any(|tool| tool.call.name == READ && tool.state == "completed")
+            {
+                return Ok(fail(evidence, "invalid_plan_proposal"));
+            }
             return Ok(propose(&response, evidence, proposal));
         }
         if !input.allowed {
@@ -347,6 +361,12 @@ fn prepare_continuation(
     evidence: &ProviderCallEvidence,
     outputs: Vec<(FunctionCall, String)>,
 ) -> Result<bool, ()> {
+    if execution.sources.contains_key(READ) && outputs.iter().any(|(call, _)| call.name == READ) {
+        let tools = execution.request["tools"].as_array_mut().ok_or(())?;
+        if !tools.iter().any(|tool| tool["name"] == "propose_plan") {
+            tools.push(ayni_orchestrator_providers::engineering_tool());
+        }
+    }
     let items = execution
         .request
         .get_mut("input")
@@ -357,8 +377,20 @@ fn prepare_continuation(
     {
         items.push(json!({"role":"assistant","content":response.content}));
     }
+    let response = execution.response.as_ref().ok_or(())?;
+    for index in 0..=outputs.len() {
+        for item in response
+            .continuation
+            .iter()
+            .filter(|item| item.before_call == index)
+        {
+            items.push(json!({"type":"reasoning","id":item.id,"summary":[],"encrypted_content":item.encrypted_content}));
+        }
+        if let Some((call, _)) = outputs.get(index) {
+            items.push(json!({"type":"function_call","call_id":call.call_id,"name":call.name,"arguments":call.arguments}));
+        }
+    }
     for (call, output) in outputs {
-        items.push(json!({"type":"function_call","call_id":call.call_id,"name":call.name,"arguments":call.arguments}));
         items.push(json!({"type":"function_call_output","call_id":call.call_id,"output":output}));
     }
     let remaining_input = evidence
@@ -590,6 +622,59 @@ fn invoke(execution: &mut ProviderLoop, call: &FunctionCall) -> Result<String, &
     reason.map_or(Ok(output), Err)
 }
 
+async fn invoke_research(
+    state: &WorkerState,
+    input: &SendInput,
+    command_digest: &str,
+    execution: &mut ProviderLoop,
+    call: &FunctionCall,
+) -> Result<String, &'static str> {
+    let query = Query {
+        invocation_id: call.call_id.clone(),
+        name: call.name.clone(),
+        arguments: call.arguments.clone(),
+    };
+    if !execution.sources.contains_key(&call.name) || !query.valid() {
+        return Err("provider_tool_rejected");
+    }
+    if let Some(prior) = execution.tools.get(&call.call_id) {
+        return if prior.call == *call && prior.state == "completed" {
+            Ok(prior.output.clone())
+        } else {
+            Err("provider_tool_rejected")
+        };
+    }
+    if execution.tools.len() >= 8 {
+        return Err("provider_tool_limit");
+    }
+    let request =
+        crate::session_worker::research::request(state, &input.command_id, command_digest, query);
+    tokio::pin!(request);
+    let mut interval = tokio::time::interval(Duration::from_millis(100));
+    let output = loop {
+        tokio::select! {
+            result=&mut request=>break result,
+            _=interval.tick()=>if cancelled(state,&input.command_id){break None;},
+        }
+    };
+    execution.tools.insert(
+        call.call_id.clone(),
+        RetainedTool {
+            call: call.clone(),
+            input_digest: digest(call.arguments.as_bytes()),
+            output: output.clone().unwrap_or_default(),
+            state: if output.is_some() {
+                "completed"
+            } else {
+                "rejected"
+            }
+            .into(),
+            consent_id: None,
+        },
+    );
+    output.ok_or("provider_tool_rejected")
+}
+
 async fn invoke_observed(
     state: &WorkerState,
     input: &SendInput,
@@ -663,7 +748,9 @@ async fn invoke_observed(
     );
     span.record("tool", tool_name);
     let invoked = async {
-        if execution.mcp_tools.contains_key(&call.name) {
+        if research::is_tool(&call.name) {
+            invoke_research(state, input, &command_digest, execution, call).await
+        } else if execution.mcp_tools.contains_key(&call.name) {
             invoke_mcp(state, input, execution, call).await
         } else {
             invoke(execution, call)

@@ -3,6 +3,8 @@
 use super::{Cli, Error, Result, v1};
 use serde_json::{Value, json};
 
+#[path = "work/checks.rs"]
+mod checks;
 #[path = "work/request.rs"]
 mod request;
 #[cfg(test)]
@@ -23,13 +25,18 @@ pub(super) async fn execute(c: &mut Cli) -> Result<Value> {
         return Err(Error::usage("Use --plan or --task to select work."));
     }
     match c.args.cmd.as_str() {
-        "plan review" | "plan approve" => plan(c).await,
+        "plan review" | "plan approve" | "plan checks" => plan(c).await,
         "run" => run(c).await,
         _ => Err(Error::usage("Unknown work command.")),
     }
 }
 
 async fn plan(c: &mut Cli) -> Result<Value> {
+    if c.args.cmd == "plan checks"
+        && let Some(req) = c.pending("RevisePlan")?
+    {
+        return checks::revise(c, req).await;
+    }
     if c.args.cmd == "plan approve"
         && let Some(req) = c.pending("ApprovePlan")?
     {
@@ -69,6 +76,9 @@ async fn plan(c: &mut Cli) -> Result<Value> {
         .into_inner()
         .version
         .ok_or_else(|| Error::invalid("Missing plan version."))?;
+    if c.args.cmd == "plan checks" {
+        return checks::edit(c, version).await;
+    }
     let checked = c
         .workflow()
         .validate_plan_version(v1::ValidatePlanVersionRequest {
@@ -81,7 +91,10 @@ async fn plan(c: &mut Cli) -> Result<Value> {
         })
         .await?
         .into_inner();
-    let preview = plan_preview(&version, &checked)?;
+    let mut preview = plan_preview(&version, &checked)?;
+    if let Some(origin) = &version.provenance {
+        preview["citations"] = checks::citations(c, &origin.source_turn_id).await?;
+    }
     if c.args.cmd == "plan review" {
         return c.preview("plan approve", &preview);
     }
@@ -214,6 +227,11 @@ async fn run(c: &mut Cli) -> Result<Value> {
         .await?
         .into_inner();
     let preview = run_preview(&admitted, &review, &configuration(c).await?)?;
+    if let Some(p) = &review.preflight
+        && !p.blockers.is_empty()
+    {
+        return Err(Error::blocked(p.blockers.join(" ")));
+    }
     if !c.approve("run", &preview)? {
         return c.preview("run", &preview);
     }
@@ -238,13 +256,21 @@ fn run_preview(
         .specification
         .as_ref()
         .ok_or_else(|| Error::invalid("Missing reviewed task specification."))?;
-    if spec.repository != inputs.repository
+    if review.preflight.as_ref().is_some_and(|p| {
+        p.plan_content_digest != task.content_digest
+            || p.configuration_revision_id != config.revision_id
+    }) || spec.repository != inputs.repository
         || spec.source_ref != inputs.source_ref
         || spec.allowance.is_some_and(|limits| {
             limits.max_tokens != inputs.max_tokens || limits.max_seconds != inputs.max_seconds
         })
     {
         return Err(Error::conflict("Run inputs differ from the approved task."));
+    }
+    if spec.engineering.is_some() && review.preflight.is_none() {
+        return Err(Error::blocked(
+            "The server did not include a budget review for this engineering task.",
+        ));
     }
     let warning = if u64::from(inputs.max_tokens)
         < config
@@ -263,12 +289,18 @@ fn run_preview(
             "max_input_tokens": config.max_input_tokens, "max_output_tokens": config.max_output_tokens,
             "warning": warning
         },
-        "file_access": if spec.source_paths.is_empty() {
+        "file_access": if spec.engineering.is_some(){
+            "The engineering grant lists separate read, edit, create and delete permissions. Review all four lists."
+        }else if spec.source_paths.is_empty() {
             "No file selection. The worker uses the whole repository within its context bounds."
         } else {
             "Only the listed files are available for model input and changes."
         },
-        "effect": "Start coding and managed checks with the reviewed limits. Model usage may incur charges."
+        "effect": if spec.engineering.is_some(){
+            "Authorize coding, the listed commands, managed and independent checks, and automatic repairs within the shared allowance. Model calls may incur charges. Publication requires a separate review."
+        }else{
+            "Start coding and managed checks with the reviewed limits. Model usage may incur charges. Independent acceptance and publication are unavailable without a reviewed grant."
+        }
     }))
 }
 

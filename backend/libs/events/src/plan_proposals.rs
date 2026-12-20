@@ -64,6 +64,10 @@ pub struct PlanTaskSpecification {
     pub source_paths: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowance: Option<TaskExecutionAllowance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engineering: Option<crate::task_execution::EngineeringGrant>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub judgment_ids: Vec<String>,
 }
 
 fn text(value: &str, max: usize, required: bool) -> Result<(), &'static str> {
@@ -131,12 +135,63 @@ fn validate_tasks(tasks: &[PlanTaskSpecification]) -> Result<(), &'static str> {
             return Err("task_allowance");
         }
         items(&task.acceptance_criteria)?;
+        validate_engineering(
+            task.engineering.as_ref(),
+            &task.source_paths,
+            task.allowance.is_some(),
+            task.acceptance_criteria.len(),
+            &task.judgment_ids,
+        )?;
         items(&task.unresolved_inputs)?;
         if !crate::task_execution::valid_source_paths(&task.source_paths) {
             return Err("task_source_paths");
         }
     }
     validate_graph(tasks, &keys)
+}
+
+/// Apply the same review boundaries to operator and provider proposals.
+/// # Errors
+/// Returns the field that prevents a proposal from being reviewed.
+pub fn validate_engineering(
+    grant: Option<&crate::task_execution::EngineeringGrant>,
+    paths: &[String],
+    has_allowance: bool,
+    criteria: usize,
+    judgment_ids: &[String],
+) -> Result<(), &'static str> {
+    let Some(grant) = grant else {
+        return if judgment_ids.is_empty() {
+            Ok(())
+        } else {
+            Err("judgment_ids")
+        };
+    };
+    if !grant.validate()
+        || grant.read != paths
+        || grant.read.is_empty()
+        || !has_allowance
+        || grant.checks.len() + judgment_ids.len() != criteria
+    {
+        return Err("engineering_grant");
+    }
+    let mut ids: BTreeSet<_> = grant
+        .checks
+        .iter()
+        .map(|p| &p.id)
+        .chain(&grant.commands)
+        .collect();
+    for id in judgment_ids {
+        if !(1..=64).contains(&id.len())
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            || !ids.insert(id)
+        {
+            return Err("judgment_ids");
+        }
+    }
+    Ok(())
 }
 
 fn validate_graph(
@@ -232,6 +287,50 @@ mod tests {
             parse(&draft).unwrap().content.tasks[0].allowance,
             Some(allowance)
         );
+    }
+
+    #[test]
+    fn engineering_proposals_bind_paths_criteria_commands_and_limits() {
+        let mut draft = proposal();
+        draft["content"]["tasks"] = json!([{
+            "key":"task", "objective":"Add a command", "scope":"Rust CLI", "out_of_scope":"",
+            "acceptance_criteria":["Command prints help","Check copy"],"repository":"https://github.com/example/project.git",
+            "source_ref":"refs/heads/main","execution_limits":"","unresolved_inputs":[],
+            "source_paths":["src/main.rs"],"allowance":{"max_seconds":1200,"max_tokens":10240},
+            "engineering":{"read":["src/main.rs"],"edit":["src/main.rs"],"create":["src/help.rs"],"delete":[],
+                "commands":["cargo-test"],"checks":[{"id":"help","bin":"example","args":["--help"],"expected_stdout":"usage\n","expect_success":true}],"max_rounds":3},
+            "judgment_ids":["copy"]
+        }]);
+        let parse =
+            |value: &serde_json::Value| validate_proposal(&serde_json::to_vec(value).unwrap());
+        let approved_shape = parse(&draft).unwrap();
+        assert_eq!(
+            approved_shape.content.tasks[0]
+                .engineering
+                .as_ref()
+                .unwrap()
+                .create,
+            ["src/help.rs"]
+        );
+        for (path, bad) in [
+            ("engineering/max_rounds", json!(0)),
+            ("engineering/commands", json!(["shell"])),
+            ("engineering/edit", json!(["src/other.rs"])),
+            ("engineering/create", json!(["Cargo.toml"])),
+            ("engineering/read", json!(["src/other.rs"])),
+            ("engineering/checks", json!([])),
+            ("source_paths", json!([])),
+            ("judgment_ids", json!(["help"])),
+            ("judgment_ids", json!([])),
+            ("allowance", serde_json::Value::Null),
+            ("engineering", serde_json::Value::Null),
+        ] {
+            let mut invalid = draft.clone();
+            *invalid
+                .pointer_mut(&format!("/content/tasks/0/{path}"))
+                .unwrap() = bad;
+            assert!(parse(&invalid).is_err(), "accepted {path}");
+        }
     }
 
     #[test]

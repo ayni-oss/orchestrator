@@ -1,4 +1,6 @@
 //! Credential-free preparation and validation with retained launcher-owned evidence.
+#[path = "probes.rs"]
+pub mod probes;
 use super::{Result, Worker, ledger::Ledger};
 use ayni_orchestrator_conversation_supervisor::task_files;
 use ayni_orchestrator_events::{
@@ -188,6 +190,9 @@ pub fn freeze(worker: &Worker, command: &TaskCommand) -> Result {
         prepare_snapshot(worker, command, &outcome, &root, &mut metadata, &mut result)?;
     }
     metadata.result = result;
+    if let Some(grant) = &command.engineering {
+        probes::prepare(&root, grant)?;
+    }
     write(frozen.join("manifest.json"), &metadata)
 }
 
@@ -209,6 +214,7 @@ fn prepare_snapshot(
         command,
     )?;
     apply_patch(&source, &outcome.patch)?;
+    task_files::verify_candidate(&source, command)?;
     // The index remains frozen and read-only in every untrusted runtime stage.
     let lock: Value = serde_json::from_str(&task_files::read_file(
         &source,
@@ -308,6 +314,12 @@ pub fn seal() -> Result {
             Err(_) => blocked(&mut frozen.result, "source_changed"),
         }
     }
+    if frozen.result.state != "blocked"
+        && Path::new(PRIVATE).join("probe-inputs.json").exists()
+        && probes::seal(&frozen.result.lock_fingerprint).is_err()
+    {
+        blocked(&mut frozen.result, "runtime_unavailable");
+    }
     write(manifest, &frozen)
 }
 fn executable_digest(path: &str) -> Result<String> {
@@ -373,7 +385,7 @@ pub fn launch(stage: &str) -> Result {
     marker.sync_all()?;
     fs::File::open(PRIVATE)?.sync_all()?;
     prepare_cache_directories()?;
-    capture(stage, &mut result)?;
+    capture(stage, &[], &mut result)?;
     if stage == "quality"
         && !result.stdout.is_empty()
         && tree_digest(Path::new(SOURCE))? == frozen.result.validation_input_digest
@@ -423,7 +435,32 @@ fn prepare_cache_directories() -> Result {
     }
     Ok(())
 }
-fn capture(stage: &str, result: &mut RuntimeResult) -> Result {
+fn strip_authority(command: &mut Command, keys: impl Iterator<Item = std::ffi::OsString>) {
+    for key in keys {
+        let name = key.to_string_lossy();
+        if [
+            "ORCHESTRATOR_",
+            "KUBERNETES_",
+            "GITHUB_",
+            "GHCR_",
+            "OPENAI_",
+            "ANTHROPIC_",
+            "AYNI_ENV_CERTIFICATE_",
+            "CARGO_REGISTRIES_",
+        ]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+            || matches!(
+                name.as_ref(),
+                "GH_TOKEN" | "CARGO_REGISTRY_TOKEN" | "SSH_AUTH_SOCK"
+            )
+        {
+            command.env_remove(key);
+        }
+    }
+}
+
+fn capture(stage: &str, args: &[String], result: &mut RuntimeResult) -> Result {
     use std::os::unix::{fs::OpenOptionsExt as _, process::CommandExt as _};
     let _ = ayni_orchestrator_execution::install_from_environment();
     let stdout = Path::new(PRIVATE).join(format!("{stage}.stdout"));
@@ -437,8 +474,13 @@ fn capture(stage: &str, result: &mut RuntimeResult) -> Result {
     };
     // Regular files are intentional: Landlock cannot restrict reopening a pipe
     // through procfs, but does restrict reopening these private file inodes.
-    let mut child = Command::new(env::current_exe()?)
+    let mut process = Command::new(env::current_exe()?);
+    // The launcher alone owns telemetry capture. No project process needs
+    // supervisor configuration or authority, including during managed tests.
+    strip_authority(&mut process, env::vars_os().map(|(key, _)| key));
+    let mut child = process
         .args(["quality-child", stage])
+        .args(args)
         .process_group(0)
         .uid(10002)
         .gid(10002)
@@ -488,7 +530,11 @@ fn finish_capture(stdout: &Path, stderr: &Path, result: &mut RuntimeResult) -> R
         .take(u64::try_from(MAX_ARTIFACT)? + 1)
         .read_to_end(&mut bytes)?;
     if !oversized_stdout && !oversized_stderr && bytes.len() <= MAX_ARTIFACT {
-        result.stdout = String::from_utf8(std::mem::take(&mut bytes)).unwrap_or_default();
+        if let Ok(value) = String::from_utf8(std::mem::take(&mut bytes)) {
+            result.stdout = value;
+        } else {
+            result.exit_code = None;
+        }
     } else {
         result.stdout.clear();
     }
@@ -516,7 +562,17 @@ pub fn child(stage: &str) -> Result {
     // shared verification removes every remaining privilege escalation path.
     ayni_orchestrator_worker_sandbox::identity::isolate_child(10002, 10002)?;
     super::network::isolate().map_err(|_| "quality child network isolation failed")?;
-    super::filesystem::isolate(stage).map_err(|_| "quality child filesystem isolation failed")?;
+    let profile = if stage.starts_with("probe-") {
+        "quality"
+    } else {
+        stage
+    };
+    super::filesystem::isolate(profile).map_err(|_| "quality child filesystem isolation failed")?;
+    if stage.starts_with("probe-") {
+        let args = env::args().skip(3).collect::<Vec<_>>();
+        let mut command = probes::child_command(&args)?;
+        return Err(command.current_dir(SOURCE).exec().into());
+    }
     let mut command = Command::new("/usr/local/bin/ayni-entrypoint");
     if stage == "prepare" {
         command.arg("/bin/true");
@@ -531,7 +587,7 @@ pub fn child(_: &str) -> Result {
     Err("quality privilege isolation requires Linux".into())
 }
 
-pub async fn collect(worker: &Worker) -> Result {
+pub async fn collect(worker: &Worker, command: &TaskCommand) -> Result {
     let frozen: Frozen = read(Path::new(FROZEN).join("manifest.json"))?;
     let mut result = frozen.result;
     if result.safe_reason == "execution_failed" {
@@ -591,6 +647,9 @@ pub async fn collect(worker: &Worker) -> Result {
             .await
             .is_ok()
         {
+            if let Some(grant) = &command.engineering {
+                probes::report(worker, grant, &result).await?;
+            }
             return Ok(());
         }
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -601,6 +660,29 @@ pub async fn collect(worker: &Worker) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn project_children_keep_tools_but_never_inherit_launcher_authority() {
+        let mut command = Command::new("fixture");
+        command.env("CARGO_HOME", "/tmp/cargo");
+        let blocked = [
+            "ORCHESTRATOR_TELEMETRY_SPOOL",
+            "ORCHESTRATOR_TASK_AUTHORITY_URL",
+            "OPENAI_API_KEY",
+            "SSH_AUTH_SOCK",
+            "CARGO_REGISTRIES_PRIVATE_TOKEN",
+        ];
+        strip_authority(&mut command, blocked.into_iter().map(Into::into));
+        let vars = command
+            .get_envs()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for key in blocked {
+            assert_eq!(vars.get(std::ffi::OsStr::new(key)), Some(&None));
+        }
+        assert_eq!(
+            vars.get(std::ffi::OsStr::new("CARGO_HOME")),
+            Some(&Some(std::ffi::OsStr::new("/tmp/cargo")))
+        );
+    }
     #[test]
     fn capture_retains_complete_repository_reports_and_rejects_excess_output() -> Result {
         let directory = tempfile::tempdir()?;

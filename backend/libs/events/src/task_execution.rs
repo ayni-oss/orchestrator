@@ -1,7 +1,14 @@
 //! Bounded task handoff on the authenticated supervisor authority, within v1.
 use hmac::{Hmac, Mac as _};
+mod engineering;
+mod protected;
+pub use engineering::{BehaviorProbe, EngineeringGrant, ProbeResult};
+pub use protected::{credential_input, protected_input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+/// Reviewed scope shared by the publication acceptance driver and scripted worker.
+pub const SCRIPTED_PUBLICATION_GRANT: &str =
+    include_str!("task_execution/publication_fixture.json");
 pub const MAX_SOURCE_PACK: usize = 8 * 1024 * 1024;
 pub const MAX_PATCH: usize = 60 * 1024;
 /// Frozen coding/recovery context, including the complete retained quality artifact.
@@ -15,6 +22,8 @@ pub const MAX_TASK_WORKER_REQUEST_BYTES: usize =
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskCommand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engineering: Option<EngineeringGrant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision_target: Option<crate::task_publication::RevisionTarget>,
     pub attempt_id: String,
@@ -65,6 +74,29 @@ pub struct TaskFile {
 }
 
 impl TaskCommand {
+    /// Only the trusted dispatcher can issue paid calls for reviewed engineering runs.
+    #[must_use]
+    pub fn provider_supported(&self) -> bool {
+        self.engineering.is_none()
+            || EngineeringGrant::supports_provider(
+                &self.provider,
+                &self.provider_credential_revision,
+            )
+    }
+
+    /// Created files may enter a later repair's context after they were written.
+    #[must_use]
+    pub fn can_read(&self, path: &str) -> bool {
+        if !readable_source_path(path) {
+            return false;
+        }
+        let contains = |paths: &[String]| paths.iter().any(|p| p == path);
+        self.engineering.as_ref().map_or_else(
+            || self.source_paths.is_empty() || contains(&self.source_paths),
+            |grant| contains(&grant.read) || (self.recovery.is_some() && contains(&grant.create)),
+        )
+    }
+
     /// Build the same provider input in the worker ledger and trusted dispatcher.
     #[must_use]
     pub fn coding_context(&self, files: &[TaskFile]) -> serde_json::Value {
@@ -73,7 +105,28 @@ impl TaskCommand {
         if !self.project_goal.is_empty() {
             task["project_goal"] = json!(self.project_goal);
         }
+        if let Some(grant) = &self.engineering {
+            // External checks and their expected results stay with the verifier.
+            if self.recovery.is_some() {
+                task["recovery"]["quality_evidence"] = json!("");
+            }
+            task["permissions"] = json!({
+                "read": grant.read, "edit": grant.edit, "create": grant.create,
+                "delete": grant.delete, "commands": grant.commands,
+            });
+        }
         task
+    }
+}
+impl EngineeringGrant {
+    /// Repairs require a retained credential revision, except for credential-free fixtures.
+    #[must_use]
+    pub fn supports_provider(provider: &str, credential_revision: &str) -> bool {
+        match provider {
+            "scripted" => credential_revision.is_empty(),
+            "openai" => !credential_revision.trim().is_empty(),
+            _ => false,
+        }
     }
 }
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -226,6 +279,9 @@ pub enum WorkerRequest {
     QualityReport {
         outcome: crate::task_quality::QualityOutcome,
     },
+    ProbeReport {
+        results: Vec<ProbeResult>,
+    },
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WorkerResponse {
@@ -282,22 +338,42 @@ mod recovery_tests {
 pub fn valid_source_paths(paths: &[String]) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     paths.len() <= 64
-        && paths.iter().all(|path| {
-            !path.is_empty()
-                && path.len() <= 256
-                && !path.chars().any(char::is_control)
-                && !matches!(path.as_str(), ".ayni.lock" | ".ayni.toml")
-                && !path.contains('\\')
-                && path
-                    .split('/')
-                    .all(|part| !matches!(part, "" | "." | ".." | ".git" | ".ayni"))
-                && seen.insert(path)
-        })
+        && paths
+            .iter()
+            .all(|path| readable_source_path(path) && seen.insert(path))
+}
+
+/// Never include credential files in model inputs, even for an older command
+/// whose empty source selection would otherwise include the full checkout.
+#[must_use]
+pub fn readable_source_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 256
+        && !path.chars().any(char::is_control)
+        && !matches!(path, ".ayni.lock" | ".ayni.toml")
+        && !path.contains('\\')
+        && !credential_input(path)
+        && path
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".." | ".git" | ".ayni"))
 }
 
 #[cfg(test)]
 mod source_selection_tests {
-    use super::valid_source_paths;
+    use super::{TaskCommand, valid_source_paths};
+
+    #[test]
+    fn provider_authority_blocks_credential_reads_in_legacy_commands() {
+        let mut command = TaskCommand::default();
+        for path in ["dev/.env", "secret.json", ".ssh/id_rsa", "path/token.pem"] {
+            assert!(!command.can_read(path));
+            command.source_paths = vec![path.into()];
+            assert!(!command.can_read(path));
+            assert!(!valid_source_paths(&command.source_paths));
+            command.source_paths.clear();
+        }
+        assert!(command.can_read("Cargo.toml"));
+    }
     #[test]
     fn source_paths_are_exact_bounded_and_exclude_protected_inputs() {
         assert!(valid_source_paths(&[]));

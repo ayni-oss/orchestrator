@@ -271,6 +271,7 @@ fn execution_inputs_and_session_scope_are_bounded_and_bound_to_the_command()
         input_content: "hello".into(),
         context: Vec::new(),
         project_status: None,
+        repository: None,
         frozen_configuration: Some(AgentExecutionConfiguration {
             connection_id: String::new(),
             credential_revision: String::new(),

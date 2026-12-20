@@ -103,12 +103,16 @@ results remain visible with a safe reason and no raw provider error body.
 
 ## Tool continuations and explicit recovery
 
-The Responses adapter exposes only the three reads in the
-[conversation execution contract](conversation-execution.md#bounded-tool-authority).
-The initial tool profile accepts function calls without reasoning items. A
-response that combines reasoning with tool calls fails as `provider_tool_rejected`
-before tool execution or continuation. The runtime does not guess model behavior
-from a name or retain reasoning to satisfy a continuation requirement.
+The Responses adapter can continue after [scoped reads](conversation-execution.md#bounded-tool-authority).
+With `store=false`, a response may include opaque provider state alongside a
+function call. For nonterminal reads the session accepts up to eight encrypted
+items of at most 64 KiB each and preserves their order relative to calls.
+It returns only the item ID, encrypted content and an empty summary alongside
+the calls and results. Missing or malformed encrypted state in a reasoning item
+fails as `provider_tool_rejected` before any read. A terminal proposal or answer
+discards the state. The session keeps continuation tokens inside its private
+exchange ledger. Plaintext reasoning and summaries are discarded. Tokens,
+prompts and tool results stay out of activity, provider evidence and logs.
 
 Each exchange retains sending intent, bounded provider evidence and tool results
 before a continuation. Tool output comes from frozen turn inputs. The model

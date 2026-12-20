@@ -73,7 +73,7 @@ fn positive(value: u64) -> Result<i64, StoreError> {
 fn unsigned(row: &Row, name: &str) -> Result<u64, StoreError> {
     u64::try_from(row.get::<_, i64>(name)).map_err(|_| StoreError::CorruptState)
 }
-fn repository(row: &Row) -> Result<Repository, StoreError> {
+pub(super) fn repository(row: &Row) -> Result<Repository, StoreError> {
     Ok(Repository {
         id: row.get("id"),
         connection_id: row.get("connection_id"),

@@ -91,7 +91,9 @@ pub(super) fn prepare(
     tools.extend(selected.values().map(|tool| json!({"type":"function","name":tool.alias,"description":tool.description,"parameters":tool.input_schema,"strict":true})));
     let prepared = prepare_items_with_tools(
         &config.model,
-        &config.instructions,
+        body["instructions"]
+            .as_str()
+            .ok_or(StatusCode::BAD_REQUEST)?,
         body["input"].as_array().ok_or(StatusCode::BAD_REQUEST)?,
         config.max_input_tokens,
         config.max_output_tokens,

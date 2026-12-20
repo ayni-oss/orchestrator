@@ -32,6 +32,8 @@ import {
   ConfirmTaskRecoveryResponse,
   CreatePlanRequest,
   CreatePlanResponse,
+  GetCandidateEvidenceRequest,
+  GetCandidateEvidenceResponse,
   GetPlanApprovalRequest,
   GetPlanApprovalResponse,
   GetPlanRunRequest,
@@ -56,8 +58,12 @@ import {
   ListTaskRecoveryResponse,
   ListTasksRequest,
   ListTasksResponse,
+  ListTaskStepsRequest,
+  ListTaskStepsResponse,
   PrepareTaskExecutionRequest,
   PrepareTaskExecutionResponse,
+  RecordCandidateDecisionRequest,
+  RecordCandidateDecisionResponse,
   RecordTaskRecoveryRequest,
   RecordTaskRecoveryResponse,
   ReviewTaskPublicationRequest,
@@ -103,6 +109,12 @@ export interface SendMessageRequest {
   projectId: string;
   conversationId: string;
   content: string;
+  /** Optional planning scope. Only available workspace repositories are eligible. */
+  repositoryId: string;
+  /** An unqualified branch name. Empty selects the repository default. */
+  branch: string;
+  /** Continue an open PR retained in this conversation. The server derives the branch. */
+  publicationId: string;
 }
 
 export interface SendMessageResponse {
@@ -231,6 +243,19 @@ export interface ProviderCall {
   configurationRevisionId: string;
   toolInvocations: ToolInvocation[];
   uncertaintyAcknowledged: boolean;
+  /** Server-confirmed observations. The model's declared proposal evidence is separate. */
+  repositoryCitations: RepositoryCitation[];
+}
+
+export interface RepositoryCitation {
+  invocationId: string;
+  repositoryId: string;
+  commitSha: string;
+  path: string;
+  /** Inclusive one-based lines. Both zero identify a listing or a search with no matches. */
+  firstLine: number;
+  lastLine: number;
+  digest: string;
 }
 
 export interface ListProviderCallsResponse {
@@ -591,7 +616,16 @@ export const CreateConversationResponse: MessageFns<CreateConversationResponse> 
 };
 
 function createBaseSendMessageRequest(): SendMessageRequest {
-  return { idempotencyKey: "", workspaceId: "", projectId: "", conversationId: "", content: "" };
+  return {
+    idempotencyKey: "",
+    workspaceId: "",
+    projectId: "",
+    conversationId: "",
+    content: "",
+    repositoryId: "",
+    branch: "",
+    publicationId: "",
+  };
 }
 
 export const SendMessageRequest: MessageFns<SendMessageRequest> = {
@@ -610,6 +644,15 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
     }
     if (message.content !== "") {
       writer.uint32(42).string(message.content);
+    }
+    if (message.repositoryId !== "") {
+      writer.uint32(50).string(message.repositoryId);
+    }
+    if (message.branch !== "") {
+      writer.uint32(58).string(message.branch);
+    }
+    if (message.publicationId !== "") {
+      writer.uint32(66).string(message.publicationId);
     }
     return writer;
   },
@@ -667,6 +710,30 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
             message.content = reader.string();
             continue;
           }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.repositoryId = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.branch = reader.string();
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.publicationId = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -702,6 +769,17 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
         ? globalThis.String(object.conversation_id)
         : "",
       content: isSet(object.content) ? globalThis.String(object.content) : "",
+      repositoryId: isSet(object.repositoryId)
+        ? globalThis.String(object.repositoryId)
+        : isSet(object.repository_id)
+        ? globalThis.String(object.repository_id)
+        : "",
+      branch: isSet(object.branch) ? globalThis.String(object.branch) : "",
+      publicationId: isSet(object.publicationId)
+        ? globalThis.String(object.publicationId)
+        : isSet(object.publication_id)
+        ? globalThis.String(object.publication_id)
+        : "",
     };
   },
 
@@ -722,6 +800,15 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
     if (message.content !== "") {
       obj.content = message.content;
     }
+    if (message.repositoryId !== "") {
+      obj.repositoryId = message.repositoryId;
+    }
+    if (message.branch !== "") {
+      obj.branch = message.branch;
+    }
+    if (message.publicationId !== "") {
+      obj.publicationId = message.publicationId;
+    }
     return obj;
   },
 
@@ -735,6 +822,9 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
     message.projectId = object.projectId ?? "";
     message.conversationId = object.conversationId ?? "";
     message.content = object.content ?? "";
+    message.repositoryId = object.repositoryId ?? "";
+    message.branch = object.branch ?? "";
+    message.publicationId = object.publicationId ?? "";
     return message;
   },
 };
@@ -2522,6 +2612,7 @@ function createBaseProviderCall(): ProviderCall {
     configurationRevisionId: "",
     toolInvocations: [],
     uncertaintyAcknowledged: false,
+    repositoryCitations: [],
   };
 }
 
@@ -2586,6 +2677,9 @@ export const ProviderCall: MessageFns<ProviderCall> = {
     }
     if (message.uncertaintyAcknowledged !== false) {
       writer.uint32(160).bool(message.uncertaintyAcknowledged);
+    }
+    for (const v of message.repositoryCitations) {
+      RepositoryCitation.encode(v!, writer.uint32(170).fork()).join();
     }
     return writer;
   },
@@ -2763,6 +2857,14 @@ export const ProviderCall: MessageFns<ProviderCall> = {
             message.uncertaintyAcknowledged = reader.bool();
             continue;
           }
+          case 21: {
+            if (tag !== 170) {
+              break;
+            }
+
+            message.repositoryCitations.push(RepositoryCitation.decode(reader, reader.uint32()));
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -2865,6 +2967,11 @@ export const ProviderCall: MessageFns<ProviderCall> = {
         : isSet(object.uncertainty_acknowledged)
         ? globalThis.Boolean(object.uncertainty_acknowledged)
         : false,
+      repositoryCitations: globalThis.Array.isArray(object?.repositoryCitations)
+        ? object.repositoryCitations.map((e: any) => RepositoryCitation.fromJSON(e))
+        : globalThis.Array.isArray(object?.repository_citations)
+        ? object.repository_citations.map((e: any) => RepositoryCitation.fromJSON(e))
+        : [],
     };
   },
 
@@ -2930,6 +3037,9 @@ export const ProviderCall: MessageFns<ProviderCall> = {
     if (message.uncertaintyAcknowledged !== false) {
       obj.uncertaintyAcknowledged = message.uncertaintyAcknowledged;
     }
+    if (message.repositoryCitations?.length) {
+      obj.repositoryCitations = message.repositoryCitations.map((e) => RepositoryCitation.toJSON(e));
+    }
     return obj;
   },
 
@@ -2958,6 +3068,192 @@ export const ProviderCall: MessageFns<ProviderCall> = {
     message.configurationRevisionId = object.configurationRevisionId ?? "";
     message.toolInvocations = object.toolInvocations?.map((e) => ToolInvocation.fromPartial(e)) || [];
     message.uncertaintyAcknowledged = object.uncertaintyAcknowledged ?? false;
+    message.repositoryCitations = object.repositoryCitations?.map((e) => RepositoryCitation.fromPartial(e)) || [];
+    return message;
+  },
+};
+
+function createBaseRepositoryCitation(): RepositoryCitation {
+  return { invocationId: "", repositoryId: "", commitSha: "", path: "", firstLine: 0, lastLine: 0, digest: "" };
+}
+
+export const RepositoryCitation: MessageFns<RepositoryCitation> = {
+  encode(message: RepositoryCitation, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.invocationId !== "") {
+      writer.uint32(10).string(message.invocationId);
+    }
+    if (message.repositoryId !== "") {
+      writer.uint32(18).string(message.repositoryId);
+    }
+    if (message.commitSha !== "") {
+      writer.uint32(26).string(message.commitSha);
+    }
+    if (message.path !== "") {
+      writer.uint32(34).string(message.path);
+    }
+    if (message.firstLine !== 0) {
+      writer.uint32(40).uint32(message.firstLine);
+    }
+    if (message.lastLine !== 0) {
+      writer.uint32(48).uint32(message.lastLine);
+    }
+    if (message.digest !== "") {
+      writer.uint32(58).string(message.digest);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): RepositoryCitation {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseRepositoryCitation();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.invocationId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.repositoryId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.commitSha = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.path = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.firstLine = reader.uint32();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.lastLine = reader.uint32();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.digest = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): RepositoryCitation {
+    return {
+      invocationId: isSet(object.invocationId)
+        ? globalThis.String(object.invocationId)
+        : isSet(object.invocation_id)
+        ? globalThis.String(object.invocation_id)
+        : "",
+      repositoryId: isSet(object.repositoryId)
+        ? globalThis.String(object.repositoryId)
+        : isSet(object.repository_id)
+        ? globalThis.String(object.repository_id)
+        : "",
+      commitSha: isSet(object.commitSha)
+        ? globalThis.String(object.commitSha)
+        : isSet(object.commit_sha)
+        ? globalThis.String(object.commit_sha)
+        : "",
+      path: isSet(object.path) ? globalThis.String(object.path) : "",
+      firstLine: isSet(object.firstLine)
+        ? globalThis.Number(object.firstLine)
+        : isSet(object.first_line)
+        ? globalThis.Number(object.first_line)
+        : 0,
+      lastLine: isSet(object.lastLine)
+        ? globalThis.Number(object.lastLine)
+        : isSet(object.last_line)
+        ? globalThis.Number(object.last_line)
+        : 0,
+      digest: isSet(object.digest) ? globalThis.String(object.digest) : "",
+    };
+  },
+
+  toJSON(message: RepositoryCitation): unknown {
+    const obj: any = {};
+    if (message.invocationId !== "") {
+      obj.invocationId = message.invocationId;
+    }
+    if (message.repositoryId !== "") {
+      obj.repositoryId = message.repositoryId;
+    }
+    if (message.commitSha !== "") {
+      obj.commitSha = message.commitSha;
+    }
+    if (message.path !== "") {
+      obj.path = message.path;
+    }
+    if (message.firstLine !== 0) {
+      obj.firstLine = Math.round(message.firstLine);
+    }
+    if (message.lastLine !== 0) {
+      obj.lastLine = Math.round(message.lastLine);
+    }
+    if (message.digest !== "") {
+      obj.digest = message.digest;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<RepositoryCitation>): RepositoryCitation {
+    return RepositoryCitation.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<RepositoryCitation>): RepositoryCitation {
+    const message = createBaseRepositoryCitation();
+    message.invocationId = object.invocationId ?? "";
+    message.repositoryId = object.repositoryId ?? "";
+    message.commitSha = object.commitSha ?? "";
+    message.path = object.path ?? "";
+    message.firstLine = object.firstLine ?? 0;
+    message.lastLine = object.lastLine ?? 0;
+    message.digest = object.digest ?? "";
     return message;
   },
 };
@@ -5333,6 +5629,39 @@ export const ProjectConversationServiceService = {
       Buffer.from(CancelTaskExecutionResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): CancelTaskExecutionResponse => CancelTaskExecutionResponse.decode(value),
   },
+  getCandidateEvidence: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/GetCandidateEvidence" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetCandidateEvidenceRequest): Buffer =>
+      Buffer.from(GetCandidateEvidenceRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetCandidateEvidenceRequest => GetCandidateEvidenceRequest.decode(value),
+    responseSerialize: (value: GetCandidateEvidenceResponse): Buffer =>
+      Buffer.from(GetCandidateEvidenceResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetCandidateEvidenceResponse => GetCandidateEvidenceResponse.decode(value),
+  },
+  recordCandidateDecision: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/RecordCandidateDecision" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: RecordCandidateDecisionRequest): Buffer =>
+      Buffer.from(RecordCandidateDecisionRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): RecordCandidateDecisionRequest => RecordCandidateDecisionRequest.decode(value),
+    responseSerialize: (value: RecordCandidateDecisionResponse): Buffer =>
+      Buffer.from(RecordCandidateDecisionResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): RecordCandidateDecisionResponse =>
+      RecordCandidateDecisionResponse.decode(value),
+  },
+  listTaskSteps: {
+    path: "/ayni.orchestrator.v1.ProjectConversationService/ListTaskSteps" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ListTaskStepsRequest): Buffer => Buffer.from(ListTaskStepsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListTaskStepsRequest => ListTaskStepsRequest.decode(value),
+    responseSerialize: (value: ListTaskStepsResponse): Buffer =>
+      Buffer.from(ListTaskStepsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListTaskStepsResponse => ListTaskStepsResponse.decode(value),
+  },
   getTaskAttempt: {
     path: "/ayni.orchestrator.v1.ProjectConversationService/GetTaskAttempt" as const,
     requestStream: false as const,
@@ -5708,6 +6037,9 @@ export interface ProjectConversationServiceServer extends UntypedServiceImplemen
   cancelTaskPublication: handleUnaryCall<CancelTaskPublicationRequest, CancelTaskPublicationResponse>;
   startTaskExecution: handleUnaryCall<StartTaskExecutionRequest, StartTaskExecutionResponse>;
   cancelTaskExecution: handleUnaryCall<CancelTaskExecutionRequest, CancelTaskExecutionResponse>;
+  getCandidateEvidence: handleUnaryCall<GetCandidateEvidenceRequest, GetCandidateEvidenceResponse>;
+  recordCandidateDecision: handleUnaryCall<RecordCandidateDecisionRequest, RecordCandidateDecisionResponse>;
+  listTaskSteps: handleUnaryCall<ListTaskStepsRequest, ListTaskStepsResponse>;
   getTaskAttempt: handleUnaryCall<GetTaskAttemptRequest, GetTaskAttemptResponse>;
   prepareTaskExecution: handleUnaryCall<PrepareTaskExecutionRequest, PrepareTaskExecutionResponse>;
   reviewTaskRun: handleUnaryCall<ReviewTaskRunRequest, ReviewTaskRunResponse>;
@@ -5852,6 +6184,51 @@ export interface ProjectConversationServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: CancelTaskExecutionResponse) => void,
+  ): ClientUnaryCall;
+  getCandidateEvidence(
+    request: GetCandidateEvidenceRequest,
+    callback: (error: ServiceError | null, response: GetCandidateEvidenceResponse) => void,
+  ): ClientUnaryCall;
+  getCandidateEvidence(
+    request: GetCandidateEvidenceRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: GetCandidateEvidenceResponse) => void,
+  ): ClientUnaryCall;
+  getCandidateEvidence(
+    request: GetCandidateEvidenceRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: GetCandidateEvidenceResponse) => void,
+  ): ClientUnaryCall;
+  recordCandidateDecision(
+    request: RecordCandidateDecisionRequest,
+    callback: (error: ServiceError | null, response: RecordCandidateDecisionResponse) => void,
+  ): ClientUnaryCall;
+  recordCandidateDecision(
+    request: RecordCandidateDecisionRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: RecordCandidateDecisionResponse) => void,
+  ): ClientUnaryCall;
+  recordCandidateDecision(
+    request: RecordCandidateDecisionRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: RecordCandidateDecisionResponse) => void,
+  ): ClientUnaryCall;
+  listTaskSteps(
+    request: ListTaskStepsRequest,
+    callback: (error: ServiceError | null, response: ListTaskStepsResponse) => void,
+  ): ClientUnaryCall;
+  listTaskSteps(
+    request: ListTaskStepsRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ListTaskStepsResponse) => void,
+  ): ClientUnaryCall;
+  listTaskSteps(
+    request: ListTaskStepsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ListTaskStepsResponse) => void,
   ): ClientUnaryCall;
   getTaskAttempt(
     request: GetTaskAttemptRequest,

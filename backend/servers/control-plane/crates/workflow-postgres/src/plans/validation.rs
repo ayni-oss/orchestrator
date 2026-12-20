@@ -34,6 +34,7 @@ pub struct PlanValidation {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct PlanTaskValidation {
+    pub reviewed_task: PlanTaskSpecification,
     pub task_key: String,
     pub missing_acceptance_criteria: bool,
     pub review_blockers: Vec<TaskReviewBlocker>,
@@ -103,6 +104,7 @@ impl PlanTaskSpecification {
             blockers.push(TaskReviewBlocker::WorkspaceAccessRequired);
         }
         PlanTaskValidation {
+            reviewed_task: self.clone(),
             task_key: self.key.clone(),
             missing_acceptance_criteria: self.acceptance_criteria.is_empty(),
             review_blockers: blockers,

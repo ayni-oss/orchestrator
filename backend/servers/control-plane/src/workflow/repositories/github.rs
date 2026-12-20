@@ -475,6 +475,17 @@ pub struct FrozenSource {
     pub tree_sha: String,
 }
 impl FrozenSource {
+    pub(crate) fn files(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.entries
+            .iter()
+            .filter(|(path, item)| {
+                item.kind == "blob"
+                    && matches!(item.mode.as_str(), "100644" | "100755")
+                    && safe_path(path)
+                    && path.len() <= 256
+            })
+            .map(|(path, item)| (path.as_str(), item.size))
+    }
     /// Continue reading the same repository's git pack under the already verified installation.
     pub fn into_read_token(self) -> Zeroizing<String> {
         self.token

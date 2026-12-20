@@ -85,6 +85,7 @@ fn snapshot(plan: PlanRun) -> v1::PlanRunSnapshot {
                         task_id: facts.id.clone(),
                     }),
                     review: Some(v1::ReviewTaskRunResponse {
+                        preflight: None,
                         repository_id: runtime.repository_id.clone(),
                         preparation_id: runtime.preparation_id.clone(),
                         inputs: plans::preparation(prep.clone()).inputs,
@@ -258,7 +259,34 @@ fn execution(facts: &TaskRunFacts, result: &mut TaskRunSnapshot) {
         _ => Stage::Unobserved,
     }
     .into();
+    result.acceptance = acceptance(facts).into();
     recovery(facts, result);
+}
+
+fn acceptance(facts: &TaskRunFacts) -> Stage {
+    let Some(ev) = &facts.acceptance else {
+        return Stage::Unobserved;
+    };
+    if ev.quality.is_empty() || ev.quality != facts.quality_digest || ev.checks.is_empty() {
+        return Stage::Blocked;
+    }
+    if ev.checks.iter().any(|r| r.state == "failed") || ev.decisions.iter().any(|d| !d.approved) {
+        return Stage::Failed;
+    }
+    if facts.quality_state != "passed"
+        || facts.state != "completed"
+        || ev.checks.iter().any(|r| r.state != "passed")
+    {
+        return Stage::Blocked;
+    }
+    if !ev.pending.is_empty() {
+        return Stage::Waiting;
+    }
+    if ev.accepted && !ev.acceptance.is_empty() {
+        Stage::Succeeded
+    } else {
+        Stage::Blocked
+    }
 }
 
 fn recovery(facts: &TaskRunFacts, result: &mut TaskRunSnapshot) {
@@ -281,7 +309,9 @@ fn recovery(facts: &TaskRunFacts, result: &mut TaskRunSnapshot) {
         && facts.has_feedback
         && facts.publication_state.is_empty()
         && matches!(state, "failed" | "interrupted" | "completed" | "cancelled")
-        && (state != "completed" || result.quality() != Stage::Succeeded)
+        && (state != "completed"
+            || result.quality() != Stage::Succeeded
+            || result.acceptance() == Stage::Failed)
     {
         result.actions.push(Action::ReviewRecovery.into());
     }
@@ -324,6 +354,9 @@ fn publication(facts: &TaskRunFacts, result: &mut TaskRunSnapshot) {
                 result.blockers.push(Blocker::EmptyPatch.into());
                 result.actions.push(Action::RevisePlan.into());
                 Stage::Blocked
+            } else if result.acceptance() != Stage::Succeeded {
+                result.blockers.push(Blocker::Publication.into());
+                Stage::Blocked
             } else {
                 result.actions.push(Action::ReviewPublication.into());
                 Stage::Waiting
@@ -338,6 +371,55 @@ fn publication(facts: &TaskRunFacts, result: &mut TaskRunSnapshot) {
 mod tests {
     use super::*;
     use ayni_orchestrator_events::task_execution::TaskOutcome;
+
+    #[test]
+    fn only_a_current_explicit_acceptance_receipt_offers_publication() {
+        use ayni_orchestrator_events::task_execution::ProbeResult;
+        use ayni_orchestrator_workflow_postgres::store::engineering::Evidence;
+        let mut facts = TaskRunFacts {
+            state: "completed".into(),
+            outcome: Some(TaskOutcome {
+                state: "completed".into(),
+                patch: "diff".into(),
+                ..Default::default()
+            }),
+            quality_state: "passed".into(),
+            quality_digest: digest(b"quality"),
+            ..Default::default()
+        };
+        assert_eq!(task(&facts).publication(), Stage::Blocked);
+        assert!(task(&facts).actions.is_empty());
+        facts.acceptance = Some(Evidence {
+            candidate: digest(b"candidate"),
+            quality: facts.quality_digest.clone(),
+            checks: vec![ProbeResult {
+                state: "failed".into(),
+                ..Default::default()
+            }],
+            decisions: vec![],
+            pending: vec!["name".into()],
+            accepted: false,
+            acceptance: String::new(),
+        });
+        assert_eq!(task(&facts).acceptance(), Stage::Failed);
+        if let Some(ev) = &mut facts.acceptance {
+            ev.checks[0].state = "passed".into();
+        }
+        assert_eq!(task(&facts).acceptance(), Stage::Waiting);
+        assert_eq!(task(&facts).publication(), Stage::Blocked);
+        if let Some(ev) = &mut facts.acceptance {
+            ev.pending.clear();
+            ev.accepted = true;
+            ev.acceptance = digest(b"receipt");
+        }
+        let accepted = task(&facts);
+        assert_eq!(accepted.acceptance(), Stage::Succeeded);
+        assert_eq!(accepted.publication(), Stage::Waiting);
+        assert_eq!(accepted.actions, [Action::ReviewPublication as i32]);
+        facts.quality_digest = digest(b"another");
+        assert_eq!(task(&facts).acceptance(), Stage::Blocked);
+        assert!(task(&facts).actions.is_empty());
+    }
 
     #[test]
     fn cancellation_preserves_evidence_without_offering_publication() {

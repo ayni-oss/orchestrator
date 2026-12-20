@@ -34,7 +34,15 @@ pub(super) async fn observe(c: &mut Cli) -> Result<Value> {
         return Ok(serde_json::to_value(page)?);
     }
     if !watching {
-        return Ok(snapshot(c).await?.view);
+        let prior = super::super::State::load(&c.path)?;
+        let observation = snapshot(c).await?;
+        if !c.args.flag("attempt")
+            && (prior.cursor != observation.cursor || prior.attempt != c.state.attempt)
+        {
+            c.state.cursor.clone_from(&observation.cursor);
+            c.save()?;
+        }
+        return Ok(observation.view);
     }
     let seconds = c.args.number("timeout", 1800)?;
     if !(1..=86_400).contains(&seconds) {
@@ -50,9 +58,18 @@ pub(super) async fn observe(c: &mut Cli) -> Result<Value> {
 }
 
 async fn watch(c: &mut Cli) -> Result<Value> {
+    let previous_session = super::super::State::load(&c.path)?;
+    let mut saved = previous_session.attempt;
     let mut previous = Value::Null;
     loop {
         let current = snapshot(c).await?;
+        // Persist a newly selected repair once. Cursor-only refreshes must not
+        // race another terminal's cancellation or overwrite a pending write.
+        if !c.state.attempt.is_empty() && c.state.attempt != saved {
+            c.state.cursor.clone_from(&current.cursor);
+            c.save()?;
+            saved.clone_from(&c.state.attempt);
+        }
         if !current.active {
             return Ok(current.view);
         }
@@ -104,9 +121,9 @@ async fn wake(c: &Cli, cursor: String) -> std::result::Result<(), tonic::Status>
 }
 
 async fn snapshot(c: &mut Cli) -> Result<Observation> {
-    // An explicit attempt can be historical after a recovery. Never replace
-    // that selection with the current attempt from the plan projection.
-    if c.args.flag("attempt") || (c.state.plan.is_empty() && !c.state.attempt.is_empty()) {
+    // Status can inspect a historical attempt. Watch follows the task to
+    // its current attempt, including a repair admitted during cleanup.
+    if c.args.cmd != "watch" && c.args.flag("attempt") {
         let mut run = attempt(c).await?;
         let active = matches!(
             run.state.as_str(),
@@ -126,7 +143,7 @@ async fn snapshot(c: &mut Cli) -> Result<Observation> {
             timing.observed_at = None;
         }
         return Ok(Observation {
-            view: json!({"attempt":run}),
+            view: json!({"attempt":run,"publicationReceipt":super::signing::receipt(&run)?}),
             active,
             cursor: String::new(),
         });
@@ -146,18 +163,11 @@ async fn snapshot(c: &mut Cli) -> Result<Observation> {
             .ok_or_else(|| Error::invalid("Missing admitted task."))?;
         c.state.plan = task.plan_id;
     }
-    let observation = if c.state.plan.is_empty() {
-        conversation(c).await?
+    if c.state.plan.is_empty() {
+        conversation(c).await
     } else {
-        plan(c).await?
-    };
-    // A watcher is read-only. Another terminal can cancel or resume without
-    // racing a cursor write on every refresh. Reconnect from a fresh snapshot.
-    if c.args.cmd != "watch" && c.state.cursor != observation.cursor {
-        c.state.cursor.clone_from(&observation.cursor);
-        c.save()?;
+        plan(c).await
     }
-    Ok(observation)
 }
 
 async fn conversation(c: &Cli) -> Result<Observation> {
@@ -192,6 +202,13 @@ async fn plan(c: &mut Cli) -> Result<Observation> {
         .into_inner()
         .run
         .ok_or_else(|| Error::invalid("Missing plan run."))?;
+    if run.workspace_id != c.state.workspace
+        || run.project_id != c.state.project
+        || run.conversation_id != c.state.conversation
+        || run.plan_id != c.state.plan
+    {
+        return Err(Error::conflict("Server returned a different plan."));
+    }
     let selected = if c.state.task.is_empty() {
         if let [only] = run.tasks.as_slice() {
             Some(only)
@@ -207,14 +224,68 @@ async fn plan(c: &mut Cli) -> Result<Observation> {
         )
     };
     if let Some(task) = selected {
+        if c.args.cmd == "watch"
+            && !c.state.attempt.is_empty()
+            && c.state.attempt != task.attempt_id
+        {
+            require_link(c, task).await?;
+        }
         c.state.select_task(task.task_id.clone());
         c.state.attempt.clone_from(&task.attempt_id);
     }
+    let receipt = if let Some(t) = selected.filter(|t| !t.publication_id.is_empty()) {
+        let detail = attempt(c).await?;
+        if detail
+            .publication
+            .as_ref()
+            .is_none_or(|p| p.publication_id != t.publication_id)
+        {
+            return Err(Error::conflict(
+                "Publication changed during lookup. Refresh status.",
+            ));
+        }
+        super::signing::receipt(&detail)?
+    } else {
+        Value::Null
+    };
     Ok(Observation {
-        view: json!({"run":run}),
+        view: json!({"run":run,"publicationReceipt":receipt}),
         active: selected.map_or_else(|| run.tasks.iter().any(in_progress), in_progress),
         cursor: run.resume_cursor,
     })
+}
+
+async fn require_link(c: &Cli, task: &v1::TaskRunSnapshot) -> Result<()> {
+    // A slow observer may have missed several automatic repairs.
+    let mut id = task.parent_attempt_id.clone();
+    let mut seen = std::collections::BTreeSet::new();
+    while !id.is_empty() && seen.insert(id.clone()) {
+        if id == c.state.attempt {
+            return Ok(());
+        }
+        let parent = c
+            .workflow()
+            .get_task_attempt(v1::GetTaskAttemptRequest {
+                workspace_id: c.state.workspace.clone(),
+                project_id: c.state.project.clone(),
+                conversation_id: c.state.conversation.clone(),
+                task_id: task.task_id.clone(),
+                attempt_id: id.clone(),
+            })
+            .await?
+            .into_inner()
+            .attempt
+            .ok_or_else(|| Error::conflict("A linked attempt is unavailable."))?;
+        if parent.task_id != task.task_id || parent.attempt_id != id {
+            return Err(Error::conflict(
+                "The repair chain does not match the selected task.",
+            ));
+        }
+        id = parent.parent_attempt_id;
+    }
+    Err(Error::conflict(
+        "The current attempt does not descend from the selected attempt. Use status to inspect the task.",
+    ))
 }
 
 fn in_progress(task: &v1::TaskRunSnapshot) -> bool {
@@ -232,6 +303,25 @@ fn in_progress(task: &v1::TaskRunSnapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn watch_stays_on_the_selected_repair_chain() -> Result<()> {
+        let mut c = Cli {
+            args: super::super::super::Args::default(),
+            state: super::super::super::State::default(),
+            path: std::path::PathBuf::new(),
+            channel: tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy(),
+        };
+        c.state.attempt = "first".into();
+        let mut task = v1::TaskRunSnapshot {
+            attempt_id: "repair".into(),
+            parent_attempt_id: "first".into(),
+            ..Default::default()
+        };
+        require_link(&c, &task).await?;
+        task.parent_attempt_id.clear();
+        assert!(require_link(&c, &task).await.is_err());
+        Ok(())
+    }
     #[test]
     fn watch_waits_for_quality_cleanup_and_publication_but_stops_for_decisions() {
         let mut task = v1::TaskRunSnapshot {

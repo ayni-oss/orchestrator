@@ -24,7 +24,7 @@ pub(super) fn display(out: &mut impl Write, v: &Value) -> Result<bool> {
         if rows.is_empty() {
             write!(
                 out,
-                "No projects available. Create a project in the local web application."
+                "No projects available. Start with orchestrator project create NAME."
             )?;
         }
         for r in rows {
@@ -57,7 +57,7 @@ pub(super) fn display(out: &mut impl Write, v: &Value) -> Result<bool> {
         write!(
             out,
             "Selected {} / {}  {}",
-            clean(&v["workspace"]),
+            clean(v.get("workspace").unwrap_or_else(|| &v["workspaceId"])),
             clean(&v["project"]),
             clean(&v["selection"]["project"])
         )?;

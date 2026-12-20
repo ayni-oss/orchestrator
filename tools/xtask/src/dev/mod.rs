@@ -35,6 +35,9 @@ pub fn kube() -> Command {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
+    if args.first().is_some_and(|arg| arg == "import-signer") {
+        return import::additional_signer(&args[1..]);
+    }
     let (action_args, settings) = match args.iter().position(|v| v == "--env-file") {
         Some(i) => {
             let (path, name) = match &args[i + 1..] {
@@ -50,7 +53,10 @@ pub fn run(args: &[String]) -> Result<()> {
         let (file, name) = settings.context("dev import requires --env-file PATH")?;
         return import::run(file, name);
     }
-    let args = action_args;
+    run_controller(action_args, settings)
+}
+
+fn run_controller(args: &[String], settings: Option<(&Path, &str)>) -> Result<()> {
     ensure!(
         args.len() <= 1,
         "usage: cargo xtask dev [status|stop|redeploy]"

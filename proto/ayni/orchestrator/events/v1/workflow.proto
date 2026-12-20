@@ -38,6 +38,18 @@ message ConversationTurnRequested {
   AgentExecutionConfiguration frozen_configuration = 6;
   ConversationContextManifest context_manifest = 7;
   ProjectStatusSnapshot project_status = 8;
+  RepositorySnapshot repository = 9;
+}
+
+// The application resolves the branch once. No repository credential crosses this boundary.
+message RepositorySnapshot {
+  string repository_id = 1;
+  string repository = 2;
+  string source_ref = 3;
+  string commit_sha = 4;
+  uint64 connection_revision = 5;
+  string publication_id = 6;
+  string follows_plan_id = 7;
 }
 
 enum ConversationTurnReportKind {
