@@ -2,7 +2,8 @@
 
 Use the [developer CLI](operations/developer-cli.md) to operate Orchestrator.
 Start with [local development](operations/local-development.md) for the
-Docker Desktop backend, then [verify a change](operations/self-development.md).
+Docker Desktop backend. Run the [Ayni 0.18 onboarding test](operations/runtime-onboarding-test.md)
+before [verifying a change](operations/self-development.md).
 The [operator handbook](../site/index.md) covers everyday use.
 
 The Rust CLI talks directly to trusted v1 gRPC. Each command that needs the

@@ -1,5 +1,6 @@
 # Verify a change to Ayni or Orchestrator
 
+First [qualify both coding runtimes](runtime-onboarding-test.md) for the selected release.
 Use the [developer CLI](developer-cli.md) with an attached repository, inspected commit and verified runtime. Start with the small Rust example. Each reviewed task fixes the files, allowance and checks before the coding model runs. [Plan and evidence contracts](../../../proto/ayni/orchestrator/v1/plans.proto) also support clients using gRPC directly.
 
 ## Review a Rust change
@@ -87,6 +88,8 @@ fn main() {
 For Orchestrator, request help before any endpoint connection. Check `workflow-diagnostic` with `["--help"]`, successful exit and `usage: workflow-diagnostic [--endpoint URL]\n`. Add an exact test under package `ayni-orchestrator-control-plane`, target `bin:workflow-diagnostic`. Network isolation blocks server access. Review the code for early return before connection setup.
 
 ## Qualification of inspected commits
+
+These measurements describe the older 0.17.1 inputs. Repeat them for the new release.
 
 The local App successfully inspected both commits and sandbox main at
 `c22fb79400b95fa0664b08a7c4d84cce2660f6ab` using the developer CLI. Both
