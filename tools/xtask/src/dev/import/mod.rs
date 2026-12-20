@@ -1,6 +1,9 @@
 //! Explicit install-time configuration of the retained Docker Desktop environment.
+mod additional;
 mod settings;
 mod transport;
+
+pub use additional::additional_signer;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -83,6 +86,7 @@ fn signer(client: &Client, id: &str, seed: &str, public: &str) -> Result<String>
     )?;
     ensure!(
         op["operation"]["state"] == "completed"
+            && op["signer"]["keyId"] == id
             && op["signer"]["publicKey"] == public
             && op["signer"]["enabled"] == true,
         "signer import incomplete; check Runtime signing and retry"

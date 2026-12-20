@@ -33,6 +33,9 @@ async fn execute_inner(
     if state == "sending" {
         return Err("provider_uncertain");
     }
+    if !c.provider_supported() {
+        return Err("provider_disabled");
+    }
     if c.provider == "scripted" {
         return execute_fixture(worker, c).await;
     }

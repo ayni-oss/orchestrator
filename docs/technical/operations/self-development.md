@@ -4,9 +4,13 @@ Use the [developer CLI](developer-cli.md) with an attached repository, inspected
 
 ## Review a Rust change
 
+Select a ready OpenAI connection in the project settings before reviewing an engineering run. The trusted dispatcher uses its retained credential revision for coding and repairs. Workspace secrets cannot authorize these runs. For the example below, review a project input ceiling of 32,768 and an output ceiling of 8,192 tokens. The default 8,192 input limit is too small for the inspected source plus the request. The task allowance applies across all rounds and does not increase either project ceiling.
+
+For an isolated deterministic run, keep the project's scripted configuration, enable the local `taskExecution.fixtureEnabled` setting and use the exact objective `Task ceil-div verification fixture` in the same request below. Keep the same files, criteria and checks. This path requires execution approval and runs repository code. It uses no paid provider. Disable the fixture before switching to a real model and record the real outcome separately.
+
 ```sh
 orchestrator request --repo sandbox --base main --file src/main.rs \
-  --seconds 1200 --tokens 32768 \
+  --seconds 1200 --tokens 81920 \
   --criterion 'Round up a remainder' --criterion 'Preserve exact division' \
   --criterion 'Support zero numerator' --criterion 'Avoid overflow' \
   --criterion 'Reject zero denominator' \
@@ -82,9 +86,14 @@ fn main() {
 
 For Orchestrator, request help before any endpoint connection. Check `workflow-diagnostic` with `["--help"]`, successful exit and `usage: workflow-diagnostic [--endpoint URL]\n`. Add an exact test under package `ayni-orchestrator-control-plane`, target `bin:workflow-diagnostic`. Network isolation blocks server access. Review the code for early return before connection setup.
 
-## Static qualification of local commits
+## Qualification of inspected commits
 
-These measurements use committed files and a local depth-one Git upload-pack request. Remote compression, active signer, repository authorization, runtime readiness and live artifact sizes remain unverified.
+The local App successfully inspected both commits and sandbox main at
+`c22fb79400b95fa0664b08a7c4d84cce2660f6ab` using the developer CLI. Both
+target locks reproduced byte for byte with Ayni 0.17.1 in clean exports.
+Use mise 2026.6.14 for Ayni and 2026.10.25 for Orchestrator. The pack sizes
+below use a local depth-one Git upload-pack request. Remote compression,
+runtime readiness and live artifact sizes remain unverified.
 
 | Measurement | Ayni main | Orchestrator alpha |
 | --- | --- | --- |
@@ -95,7 +104,7 @@ These measurements use committed files and a local depth-one Git upload-pack req
 | Lock bytes and locked Rust toolchain | 5,231 bytes, Rust 1.97.1 | 8,243 bytes, Rust 1.94.0 |
 | Public trust pairs, abbreviated | `project-2026=503e6585…` | `project-2026=503e6585…`, `ayni-oss=aa5c009e…` |
 
-Both trees have a single locked Rust root, no submodules or symlinks, and matching contract and dependency-input digests. Both locks specify Ayni 0.17.1, Linux arm64 and amd64, four CPUs, 8,192 MiB, 2,048 processes, 8,192 file descriptors and no Docker or network access. The sandbox public entry `ayni-oss=503e6585…` at `a2a043ea` does not match either target as a pair. Compare the full public key and ID before preparation. Follow the [signer setup procedure](../../site/repositories.md#set-up-a-signer) for missing trust.
+Both trees have a single locked Rust root, no submodules or symlinks, and matching contract and dependency-input digests. Both locks specify Ayni 0.17.1, Linux arm64 and amd64, four CPUs, 8,192 MiB, 2,048 processes, 8,192 file descriptors and no Docker or network access. The sandbox public entry `ayni-oss=503e6585…` at `c22fb794` matched the enabled local signer. Neither target accepted that exact pair during inspection. Compare the full public key and ID before preparation. Follow the [signer setup procedure](../../site/repositories.md#set-up-a-signer) for missing trust.
 
 Both files fit the 64-file, 128 KiB selection and 32 KiB replacement limits. Whole-tree context exceeds both selection limits. An 8,192-token input ceiling is already too small for the Orchestrator example under the conservative encoded-byte reservation. Check preflight on the actual plan. The Git pack limit is 8 MiB and the cumulative patch limit is 60 KiB. Validate the complete managed report on a real worker against 512 KiB stdout, 8 KiB stderr and 2 MiB serialized quality evidence. Tree size cannot establish those results.
 

@@ -53,6 +53,16 @@ async fn resolve(
             "Review upstream selections with the trusted task preparation tool.",
         ));
     }
+    let config = store
+        .task_review_configuration(scope, &spec)
+        .await
+        .map_err(|e| match e {
+            StoreError::InvalidInput("provider_connection") => precondition(
+                c,
+                "Choose a ready OpenAI connection for this project's engineering runs.",
+            ),
+            _ => c.store(&e),
+        })?;
     let op = store
         .project_task_runtime(scope.workspace, scope.project, &spec.repository)
         .await
@@ -107,6 +117,7 @@ async fn resolve(
     let preflight = preflight::inspect(
         store,
         scope,
+        config,
         (&github, &tree),
         &spec,
         (&commit, &admitted.content_digest),

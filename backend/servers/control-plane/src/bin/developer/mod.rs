@@ -72,7 +72,7 @@ impl Cli {
 
     async fn dispatch(&mut self) -> Result<Value> {
         match self.args.cmd.as_str() {
-            "project use" | "project list" => project::execute(self).await,
+            command if command.starts_with("project ") => project::execute(self).await,
             command if command.starts_with("repo ") => repo::execute(self).await,
             "request" | "continue" | "plan review" | "plan checks" | "plan approve" | "run" => {
                 work::execute(self).await
@@ -156,6 +156,9 @@ pub async fn entry() -> std::process::ExitCode {
 const HELP: &str = r"orchestrator    Review repository work on a local Orchestrator deployment
 
   project list | project use [NAME|ID]
+  project create NAME [--workspace ID] [--goal TEXT]
+  project model [MODEL] [--connection ID] [--input-tokens N --output-tokens N --total-tokens N]
+  repo connect OWNER/REPOSITORY [--connection ID]
   repo status [REPO] | repo allow REPO | repo attach REPO
   repo inspect REPO [--base BRANCH]
   repo prepare REPO [--base BRANCH] [--registry ID] [--signer ID] [--build] [--seconds N]
@@ -173,6 +176,7 @@ const HELP: &str = r"orchestrator    Review repository work on a local Orchestra
   publish | cancel [--publication]
   pending | resume
 
+Use project model without a name to list validated OpenAI connections and their models.
 Use --file and --criterion repeatedly for scoped drafts, --seconds and --tokens for limits.
 Without files, request and continue preview paid planning with bounded repository reads.
 Use plan checks to review or replace proposed checks before approval. Execution is separate.

@@ -292,41 +292,73 @@ async fn poll(
     repository: &str,
     uid: &str,
 ) -> Result<Option<PublicationRun>, StoreError> {
-    let active=tx.query_opt(&format!("{SELECT} WHERE workspace_id=$1 AND repository=$2 AND state IN ('claimed','prepared','creating','uncertain') LIMIT 1 FOR UPDATE"),&[&workspace,&repository]).await?;
-    if let Some(r) = active {
-        let run = row(&r)?;
-        if expire(tx, &run).await? {
-            return Ok(None);
-        }
-        let valid:bool=tx.query_one("SELECT lease_until>clock_timestamp() FROM workflow_task_publications WHERE publication_id=$1",&[&run.command.publication_id]).await?.get(0);
-        if run.pod_uid != uid && valid {
-            return Ok(None);
-        }
-        if run.pod_uid != uid {
-            tx.execute("UPDATE workflow_task_publications SET generation=generation+1,pod_uid=$2,state=CASE WHEN state='creating' THEN 'uncertain' ELSE state END WHERE publication_id=$1",&[&run.command.publication_id,&uid]).await?;
-            if run.state == "creating" {
-                update(tx, &run.command, "publication_create_uncertain").await?;
-            }
-        }
-        renew(tx, &run.command.publication_id).await?;
-        return Ok(Some(by_id(tx, &run.command.publication_id).await?));
-    }
-    let pending=tx.query_opt(&format!("{SELECT} WHERE workspace_id=$1 AND repository=$2 AND state='queued' ORDER BY created_at,publication_id LIMIT 1 FOR UPDATE"),&[&workspace,&repository]).await?;
-    let Some(r) = pending else {
-        return Ok(None);
+    // Only one writer may own this repository. When it yields, merge queued
+    // writes and read-only rechecks by age. A renewed read goes behind the
+    // existing queue, and once its lease ages out new arrivals cannot starve it.
+    let active = tx
+        .query_opt(
+            &format!(
+                "{SELECT} WHERE workspace_id=$1 AND repository=$2
+                   AND state IN ('claimed','prepared','creating') FOR UPDATE"
+            ),
+            &[&workspace, &repository],
+        )
+        .await?;
+    let selected = if let Some(writer) = active {
+        writer
+    } else {
+        let next = tx
+            .query_opt(
+                &format!(
+                    "{SELECT} WHERE workspace_id=$1 AND repository=$2
+                    AND state IN ('queued','uncertain')
+                    AND (pod_uid=$3 OR lease_until IS NULL OR lease_until<=clock_timestamp())
+                    ORDER BY COALESCE(lease_until,created_at),publication_id
+                    LIMIT 1 FOR UPDATE"
+                ),
+                &[&workspace, &repository, &uid],
+            )
+            .await?;
+        let Some(pending) = next else { return Ok(None) };
+        pending
     };
-    let run = row(&r)?;
+    let run = row(&selected)?;
     if expire(tx, &run).await? {
         return Ok(None);
     }
-    tx.execute(
-        "UPDATE workflow_task_publications SET state='claimed',pod_uid=$2 WHERE publication_id=$1",
-        &[&run.command.publication_id, &uid],
-    )
-    .await?;
-    renew(tx, &run.command.publication_id).await?;
-    update(tx, &run.command, "publication_claimed").await?;
-    Ok(Some(by_id(tx, &run.command.publication_id).await?))
+    let id = &run.command.publication_id;
+    if run.state == "queued" {
+        tx.execute(
+            "UPDATE workflow_task_publications SET state='claimed',pod_uid=$2 WHERE publication_id=$1",
+            &[id,&uid],
+        ).await?;
+        update(tx, &run.command, "publication_claimed").await?;
+    } else {
+        if run.pod_uid != uid {
+            let transferred = tx
+                .execute(
+                    "UPDATE workflow_task_publications SET generation=generation+1,pod_uid=$2
+                 WHERE publication_id=$1 AND lease_until<=clock_timestamp()",
+                    &[id, &uid],
+                )
+                .await?;
+            if transferred == 0 {
+                return Ok(None);
+            }
+        }
+        // A subsequent poll after BeginCreate is a recovery even when the
+        // publisher process kept its Pod ID. It can never obtain another permit.
+        if run.state == "creating" {
+            tx.execute(
+                "UPDATE workflow_task_publications SET state='uncertain' WHERE publication_id=$1",
+                &[id],
+            )
+            .await?;
+            update(tx, &run.command, "publication_create_uncertain").await?;
+        }
+    }
+    renew(tx, id).await?;
+    Ok(Some(by_id(tx, id).await?))
 }
 async fn prepared(
     tx: &Transaction<'_>,

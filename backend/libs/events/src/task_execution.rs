@@ -74,6 +74,16 @@ pub struct TaskFile {
 }
 
 impl TaskCommand {
+    /// Only the trusted dispatcher can issue paid calls for reviewed engineering runs.
+    #[must_use]
+    pub fn provider_supported(&self) -> bool {
+        self.engineering.is_none()
+            || EngineeringGrant::supports_provider(
+                &self.provider,
+                &self.provider_credential_revision,
+            )
+    }
+
     /// Created files may enter a later repair's context after they were written.
     #[must_use]
     pub fn can_read(&self, path: &str) -> bool {
@@ -106,6 +116,17 @@ impl TaskCommand {
             });
         }
         task
+    }
+}
+impl EngineeringGrant {
+    /// Repairs require a retained credential revision, except for credential-free fixtures.
+    #[must_use]
+    pub fn supports_provider(provider: &str, credential_revision: &str) -> bool {
+        match provider {
+            "scripted" => credential_revision.is_empty(),
+            "openai" => !credential_revision.trim().is_empty(),
+            _ => false,
+        }
     }
 }
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

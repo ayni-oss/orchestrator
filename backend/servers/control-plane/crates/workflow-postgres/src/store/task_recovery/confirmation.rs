@@ -159,6 +159,9 @@ pub(in crate::store) async fn admit(
     source: &[u8],
     request: &ConfirmRecovery<'_>,
 ) -> Result<RecoveryConfirmation, StoreError> {
+    if !command.provider_supported() {
+        return Err(StoreError::InvalidInput("provider_connection"));
+    }
     let recovery = command.recovery.as_ref().ok_or(StoreError::CorruptState)?;
     let command_id = support::new_id();
     let old = tx

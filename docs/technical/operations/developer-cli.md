@@ -1,23 +1,59 @@
 # Use the developer CLI
 
 The Rust client uses the same v1 workflow service as the local application.
-Install the [local deployment](local-development.md), import connections and
-create a workspace and project first. Set the project model, input and output
-limits in settings. From the Orchestrator checkout run
+Install the [local deployment](local-development.md) and import connections.
+From the Orchestrator checkout run
 
 ```sh
 cargo build --locked --bin orchestrator
 export PATH="$PWD/target/debug:$PATH"
 orchestrator project list
-orchestrator project use ayni-oss
+orchestrator project create ayni-oss
+orchestrator project model
+orchestrator repo connect ayni-oss/sandbox
 orchestrator repo status
 ```
 
-With a terminal, omit the project name to select from a list. A duplicate
+On a new installation, `project create` creates a matching workspace when
+needed. Use `--workspace ID` to choose an existing workspace. The command
+selects an existing project of the same name when the match is unique.
+`--goal TEXT` only sets the goal of a newly created project. The catalog
+command selects only the named repository from an authorized GitHub App
+installation. Use `--connection ID` for multiple source connections.
+Workspace access, project attachment and runtime preparation are separate.
+
+With a terminal, omit the project name on `project use` to select from a list. A duplicate
 name requires an ID. By default the client starts a temporary local port
 forward to the Docker Desktop service. For an existing local gRPC listener
 add `--endpoint http://127.0.0.1:PORT` to each command. The web gateway port
 is a different service. The standalone Ayni executable is unnecessary here.
+
+## Choose the project model
+
+New projects start with the scripted provider. Importing an OpenAI connection
+leaves this choice unchanged. `project model` reads the current project settings
+and lists models discovered on enabled, validated OpenAI connections. Use the
+exact model name and connection ID from that list. Choose a model that supports
+the Responses API and function calling. Discovery alone cannot confirm those
+capabilities. Enable `providers.openai.enabled` on the deployment before sending
+model requests.
+
+```sh
+orchestrator project model MODEL --connection ID \
+  --input-tokens 32768 --output-tokens 4096 --total-tokens 36864 --json
+```
+
+These example limits apply to future work in this project. The planner counts
+tool definitions and file excerpts against its input budget. A coding task has
+its own separately reviewed allowance. Omitting input or output limits keeps
+their current values. Omitting the total keeps it or increases it to cover
+their sum. The project instructions and idle timeout stay unchanged.
+
+Review the project, connection, model and limits. Repeat the command with
+`--approve DIGEST` using the returned approval digest. A changed project or
+connection revision requires a fresh review. Saving settings sends no model
+request. Run `project model` again to confirm the current revision. Use
+`resume` after a lost reply to recover the original saved revision.
 
 ## Inspect and prepare a repository
 

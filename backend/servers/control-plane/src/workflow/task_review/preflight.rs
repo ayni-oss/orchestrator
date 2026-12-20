@@ -7,10 +7,12 @@ use super::{
 };
 use ayni_orchestrator_events::task_execution::{TaskCommand, TaskFile, digest};
 use ayni_orchestrator_providers::coding;
+use ayni_orchestrator_workflow_postgres::model::AgentConfiguration;
 
 pub(super) async fn inspect(
     store: &WorkflowStore,
     scope: PlanScope<'_>,
+    config: AgentConfiguration,
     source: (&Github, &FrozenSource),
     spec: &PlanTaskSpecification,
     identity: (&str, &str),
@@ -18,10 +20,6 @@ pub(super) async fn inspect(
 ) -> Result<v1::TaskPreflight, Status> {
     let (github, tree) = source;
     let (commit, plan) = identity;
-    let config = store
-        .get_scoped_agent_configuration(scope.workspace, scope.project, "")
-        .await
-        .map_err(|e| c.store(&e))?;
     let goal = store.task_goal(scope).await.map_err(|e| c.store(&e))?;
     let mut files = Vec::new();
     let mut size = 0;

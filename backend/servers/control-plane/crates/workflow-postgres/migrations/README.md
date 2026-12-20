@@ -28,6 +28,7 @@ changes to the same table have been folded into that definition.
 | `020` | Project attachments scoped to current workspace repository membership |
 | `021` | Immutable repository research snapshots and citations |
 | `022` | Immutable candidate reports and reviewed judgment decisions |
+| `023` | One publication writer per repository and independent read-only reconciliation |
 
 Layers are ordered by their foreign-key dependencies. Circular references between
 messages/turns, plans/versions and signers/revisions are completed at the end of

@@ -134,9 +134,7 @@ impl WorkflowStore {
             }
             WorkerRequest::Sending { request_digest } => {
                 require_current(&run, generation)?;
-                if request_digest.len() != 71 || !request_digest.starts_with("sha256:") {
-                    return Err(StoreError::InvalidInput("request_digest"));
-                }
+                validate_dispatch(&run.command, request_digest)?;
                 response.authorized=tx.execute("UPDATE workflow_task_runs SET provider_state='sending',request_digest=$2 WHERE attempt_id=$1 AND provider_state='not_started' AND deadline_at>clock_timestamp()",&[&attempt,&request_digest]).await?==1;
             }
             WorkerRequest::ProbeReport { results } => {
@@ -188,6 +186,16 @@ async fn by_id(tx: &Transaction<'_>, attempt: &str) -> Result<TaskRun, StoreErro
         .ok_or(StoreError::NotFound)?;
     run_row(&row)
 }
+fn validate_dispatch(command: &super::TaskCommand, request_digest: &str) -> Result<(), StoreError> {
+    if !command.provider_supported() {
+        return Err(StoreError::InvalidInput("provider_connection"));
+    }
+    if request_digest.len() != 71 || !request_digest.starts_with("sha256:") {
+        return Err(StoreError::InvalidInput("request_digest"));
+    }
+    Ok(())
+}
+
 fn require_current(run: &TaskRun, generation: u64) -> Result<(), StoreError> {
     if run.generation == generation && run.state == "claimed" {
         Ok(())
@@ -442,4 +450,32 @@ async fn stopped(
         Box::pin(crate::store::engineering::repair_after_cleanup(tx, &done)).await?;
     }
     Ok(Some(done))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ayni_orchestrator_events::task_execution::{EngineeringGrant, TaskCommand, digest};
+
+    #[test]
+    fn sending_permit_rechecks_retained_engineering_commands() {
+        let mut command = TaskCommand {
+            engineering: Some(EngineeringGrant::default()),
+            provider: "openai".into(),
+            ..Default::default()
+        };
+        let request = digest(b"request");
+        assert!(matches!(
+            validate_dispatch(&command, &request),
+            Err(StoreError::InvalidInput("provider_connection"))
+        ));
+        command.provider_credential_revision = "bound".into();
+        assert!(validate_dispatch(&command, &request).is_ok());
+        assert!(matches!(
+            validate_dispatch(&command, ""),
+            Err(StoreError::InvalidInput("request_digest"))
+        ));
+        command.provider = "anthropic".into();
+        assert!(validate_dispatch(&command, &request).is_err());
+    }
 }

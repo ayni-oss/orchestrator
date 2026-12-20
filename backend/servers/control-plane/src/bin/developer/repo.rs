@@ -7,6 +7,8 @@ use v1::{
     runtime_preparation_service_client::RuntimePreparationServiceClient as Runtimes,
 };
 
+#[path = "repo/connect.rs"]
+mod connect;
 #[path = "repo/inspect.rs"]
 mod inspect;
 #[path = "repo/prepare.rs"]
@@ -20,6 +22,7 @@ pub(super) async fn execute(c: &mut Cli) -> Result<Value> {
         .cloned()
         .unwrap_or_else(|| c.args.get("repo").unwrap_or_default().to_owned());
     match c.args.cmd.as_str() {
+        "repo connect" => connect::execute(c, &selector).await,
         "repo status" => status(c, &selector).await,
         "repo allow" => allow(c, &selector).await,
         "repo attach" => attach(c, &selector).await,

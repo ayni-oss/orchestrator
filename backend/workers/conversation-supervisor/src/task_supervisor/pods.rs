@@ -262,7 +262,9 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
     let runtime_resources =
         json!({"requests":{"cpu":"100m","memory":"128Mi"},"limits":{"cpu":"4","memory":"8Gi"}});
     let fixture = command.provider == "scripted" && s.fixture;
-    let coding_image = if fixture || !command.provider_credential_revision.is_empty() {
+    let workspace_provider =
+        command.engineering.is_none() && command.provider_credential_revision.is_empty();
+    let coding_image = if fixture || !workspace_provider {
         &s.image
     } else {
         &command.runtime_image
@@ -281,8 +283,9 @@ fn pod_spec(s: &Supervisor, run: &TaskRun, name: &str) -> Result<Pod> {
         {"name":"runtime-temporary","emptyDir":{"sizeLimit":"16Gi"}},
         {"name":"capability","secret":{"secretName":name}}
     ]);
-    if (command.provider == "openai" && s.openai && command.provider_credential_revision.is_empty())
-        || (command.provider == "anthropic" && s.anthropic)
+    if workspace_provider
+        && ((command.provider == "openai" && s.openai)
+            || (command.provider == "anthropic" && s.anthropic))
     {
         let secret = format!(
             "provider-{}-{}",
@@ -750,7 +753,14 @@ mod tests {
         let pod = pod_spec(supervisor, &scoped, "task-verify")?
             .spec
             .ok_or("spec")?;
+        // Even a retained unbound command must not inherit the workspace secret.
+        assert!(!scoped.command.provider_supported());
+        assert!(pod.volumes.iter().flatten().all(|v| v.name != "provider"));
         let stages = pod.init_containers.ok_or("stages")?;
+        let coding = stages.iter().find(|s| s.name == "coding").ok_or("coding")?;
+        assert_eq!(coding.image.as_ref(), Some(&supervisor.image));
+        scoped.command.provider_credential_revision = "active".into();
+        assert!(scoped.command.provider_supported());
         let verifier = stages.last().ok_or("missing verification stage")?;
         assert_eq!(verifier.name, "verify-candidate");
         assert_runtime_boundary(verifier)?;
