@@ -3,6 +3,7 @@
 #[cfg(test)]
 use ayni_core::TargetIdentity;
 use ayni_core::{EnvironmentCertificateEnvelope, EnvironmentLock, RunArtifact, sha256_fingerprint};
+use ayni_orchestrator_events::runtime_preparation::ADMITTED_AYNI_VERSION;
 use ayni_orchestrator_events::task_quality::MAX_ARTIFACT;
 use ayni_orchestrator_runtime_preparation::{Failure, source};
 use serde::{Deserialize, Serialize};
@@ -155,13 +156,7 @@ fn inspect_inputs(expected: &Expected) -> Result<Inputs, Failure> {
         524_288,
     )?)
     .map_err(|_| Failure::ArtifactInvalid)?;
-    if lock.fingerprint() != expected.lock
-        || certificate.certificate.lock_fingerprint != expected.lock
-        || certificate.certificate.platform != expected.platform
-        || expected.platform != native_platform()
-    {
-        return Err(Failure::CertificationFailed);
-    }
+    validate_identity(&lock, &certificate, expected)?;
     let policy_digest = file_digest(&Path::new(SOURCE).join(".ayni.toml"), 524_288)?;
     if policy_digest != lock.repository().contract_digest {
         return Err(Failure::SourceIdentityMismatch);
@@ -172,6 +167,24 @@ fn inspect_inputs(expected: &Expected) -> Result<Inputs, Failure> {
         policy_digest,
     })
 }
+fn validate_identity(
+    lock: &EnvironmentLock,
+    envelope: &EnvironmentCertificateEnvelope,
+    expected: &Expected,
+) -> Result<(), Failure> {
+    let certificate = &envelope.certificate;
+    if lock.ayni_version() != ADMITTED_AYNI_VERSION
+        || certificate.ayni_version != ADMITTED_AYNI_VERSION
+        || lock.fingerprint() != expected.lock
+        || certificate.lock_fingerprint != expected.lock
+        || certificate.platform != expected.platform
+        || expected.platform != native_platform()
+    {
+        return Err(Failure::CertificationFailed);
+    }
+    Ok(())
+}
+
 const fn native_platform() -> &'static str {
     if cfg!(target_arch = "aarch64") {
         "linux/arm64"

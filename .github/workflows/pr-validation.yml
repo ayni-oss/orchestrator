@@ -191,7 +191,7 @@ jobs:
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
 
       - name: Reuse or build the locked repository environment
-        uses: ayni-oss/ayni/.github/actions/managed-check@82966446499f11f5668dd314a432c8ab74788c3d # shared CI
+        uses: ayni-oss/ayni/.github/actions/managed-check@0fe4fdf9a2981c04115ad745cfc7120eb556072b # shared CI
         with:
           cli: ${{ steps.cli.outputs.cli }}
           repository: ${{ github.repository }}
