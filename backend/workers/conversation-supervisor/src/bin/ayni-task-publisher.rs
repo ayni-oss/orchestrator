@@ -27,13 +27,15 @@ async fn main() -> Result {
     result
 }
 async fn run() -> Result {
-    let configuration = config::Configuration::load()?;
+    let bindings = config::Configuration::load()?;
     let http = github::client()?;
     loop {
-        let operation = workflow::poll(&http, &configuration);
-        tokio::select! {
-            result = operation => if result.is_err() { eprintln!("task publication awaits reconciliation; inspect retained publication state"); },
-            () = ayni_orchestrator_execution::process::termination() => return Ok(())
+        for configuration in &bindings {
+            let operation = workflow::poll(&http, configuration);
+            tokio::select! {
+                result = operation => if result.is_err() { eprintln!("task publication awaits reconciliation; inspect retained publication state"); },
+                () = ayni_orchestrator_execution::process::termination() => return Ok(())
+            }
         }
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }

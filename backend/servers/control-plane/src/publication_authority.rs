@@ -6,8 +6,8 @@ use axum::{
     routing::post,
 };
 use ayni_orchestrator_events::task_publication::{
-    PublicationRun, PublicationSupervisorRequest, PublicationWorkerRequest,
-    PublicationWorkerResponse, github_repository,
+    AppBinding, PublicationRun, PublicationSupervisorRequest, PublicationWorkerRequest,
+    PublicationWorkerResponse, targets,
 };
 use ayni_orchestrator_observability::{
     TraceContext,
@@ -22,50 +22,68 @@ use tracing::Instrument as _;
 struct Authority {
     store: WorkflowStore,
     token: Arc<str>,
-    workspace: Arc<str>,
-    repository: Arc<str>,
-    catalog_id: Option<String>,
+    routes: Arc<[Route]>,
 }
 
-struct Binding {
+struct Route {
     workspace: String,
     repository: String,
-    catalog_id: Option<String>,
+    app: Option<AppBinding>,
 }
 
-impl Binding {
-    fn from_environment() -> io::Result<Self> {
+fn routes() -> io::Result<Vec<Route>> {
+    if std::env::var("ORCHESTRATOR_PUBLICATION_FIXTURE_ENABLED").as_deref() == Ok("true") {
         let workspace = std::env::var("ORCHESTRATOR_PUBLICATION_WORKSPACE_ID")
-            .map_err(|_| io::Error::other("publication workspace missing"))?;
-        uuid::Uuid::parse_str(&workspace)
-            .map_err(|_| io::Error::other("publication workspace invalid"))?;
-        let repository = std::env::var("ORCHESTRATOR_PUBLICATION_REPOSITORY")
-            .ok()
-            .and_then(|s| github_repository(&s))
-            .ok_or_else(|| io::Error::other("publication repository invalid"))?;
-        let catalog_id = std::env::var("ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY").ok();
-        if let Some(id) = &catalog_id {
-            uuid::Uuid::parse_str(id)
-                .map_err(|_| io::Error::other("invalid publication catalog ID"))?;
-        }
-        Ok(Self {
+            .map_err(|_| io::Error::other("missing fixture workspace"))?;
+        uuid::Uuid::parse_str(&workspace).map_err(|_| io::Error::other("invalid workspace"))?;
+        return Ok(vec![Route {
             workspace,
-            repository,
-            catalog_id,
+            repository: "https://github.com/fixture/repo.git".into(),
+            app: None,
+        }]);
+    }
+    let raw = std::env::var("ORCHESTRATOR_PUBLICATION_TARGETS")
+        .map_err(|_| io::Error::other("missing publication targets"))?;
+    Ok(targets(&raw)?
+        .into_iter()
+        .map(|app| Route {
+            workspace: app.workspace_id.clone(),
+            repository: app.repository.clone(),
+            app: Some(app),
         })
-    }
-
-    fn matches(&self, workspace: &str, repository: &str, id: &str) -> bool {
-        self.workspace == workspace
-            && self.repository == repository
-            && self.catalog_id.as_deref().is_none_or(|bound| bound == id)
-    }
+        .collect())
 }
 
-/// Check the destination enabled at server startup without opening any credential.
+pub(crate) fn target_for(workspace: &str, repository: &str, id: &str) -> Option<AppBinding> {
+    std::env::var_os("ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH")?;
+    routes()
+        .ok()?
+        .into_iter()
+        .filter_map(|route| route.app)
+        .find(|app| app.matches(workspace, repository, id))
+}
+
 pub(crate) fn configured_for(workspace: &str, repository: &str, id: &str) -> bool {
-    std::env::var_os("ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH").is_some()
-        && Binding::from_environment().is_ok_and(|b| b.matches(workspace, repository, id))
+    target_for(workspace, repository, id).is_some()
+}
+
+impl Authority {
+    fn route(&self, headers: &HeaderMap) -> Result<&Route, StatusCode> {
+        authorized(headers, &self.token)?;
+        let workspace = headers
+            .get("x-publication-workspace")
+            .and_then(|h| h.to_str().ok());
+        let catalog = headers
+            .get("x-publication-catalog")
+            .and_then(|h| h.to_str().ok());
+        self.routes
+            .iter()
+            .find(|r| {
+                Some(r.workspace.as_str()) == workspace
+                    && r.app.as_ref().map(|a| a.catalog_repository_id.as_str()) == catalog
+            })
+            .ok_or(StatusCode::FORBIDDEN)
+    }
 }
 
 /// Install publication only when a separate configured credential and binding exist.
@@ -82,11 +100,7 @@ pub fn router(store: WorkflowStore) -> Result<Router, io::Error> {
     if !(32..=256).contains(&token.len()) {
         return Err(io::Error::other("publication authority invalid"));
     }
-    let Binding {
-        workspace,
-        repository,
-        catalog_id,
-    } = Binding::from_environment()?;
+    let routes = routes()?;
     Ok(Router::new()
         .route(
             "/v1/publication-worker/{publication}/{generation}/github",
@@ -99,11 +113,9 @@ pub fn router(store: WorkflowStore) -> Result<Router, io::Error> {
         )
         .layer(DefaultBodyLimit::max(32 * 1024))
         .with_state(Authority {
-            store,
-            catalog_id,
+            store: store.with_catalog_publisher(target_for),
+            routes: Arc::from(routes),
             token: Arc::from(token),
-            workspace: Arc::from(workspace),
-            repository: Arc::from(repository),
         }))
 }
 fn authorized(headers: &HeaderMap, token: &str) -> Result<(), StatusCode> {
@@ -123,12 +135,16 @@ async fn poll(
     headers: HeaderMap,
     Json(request): Json<PublicationSupervisorRequest>,
 ) -> Result<Json<Option<PublicationRun>>, StatusCode> {
-    authorized(&headers, &s.token)?;
-    s.store
-        .publication_supervisor(&s.workspace, &s.repository, &request)
+    let route = s.route(&headers)?;
+    let run = s
+        .store
+        .publication_supervisor(&route.workspace, &route.repository, &request)
         .await
-        .map(Json)
-        .map_err(|_| StatusCode::CONFLICT)
+        .map_err(|_| StatusCode::CONFLICT)?;
+    if run.as_ref().is_some_and(|run| run.command.app != route.app) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(Json(run))
 }
 async fn worker(
     State(s): State<Authority>,
@@ -136,7 +152,7 @@ async fn worker(
     headers: HeaderMap,
     Json(request): Json<PublicationWorkerRequest>,
 ) -> Result<Json<PublicationWorkerResponse>, StatusCode> {
-    authorized(&headers, &s.token)?;
+    let route = s.route(&headers)?;
     let uid = headers
         .get("x-publication-pod-uid")
         .and_then(|v| v.to_str().ok())
@@ -146,7 +162,7 @@ async fn worker(
         .and_then(|value| value.to_str().ok())
         .and_then(|parent| TraceContext::parse(parent, None));
     let span = Workflow {
-        workspace_id: s.workspace.to_string(),
+        workspace_id: route.workspace.clone(),
         event_id: id.clone(),
         generation,
         ..Workflow::default()
@@ -156,7 +172,7 @@ async fn worker(
     let result = s
         .store
         .publication_worker(
-            (&s.workspace, &s.repository),
+            (&route.workspace, &route.repository),
             &id,
             generation,
             uid,
@@ -181,8 +197,9 @@ async fn github_access(
     Path((id, generation)): Path<(String, u64)>,
     headers: HeaderMap,
 ) -> Result<([(axum::http::HeaderName, &'static str); 1], String), StatusCode> {
-    authorized(&headers, &s.token)?;
-    let catalog = s.catalog_id.as_deref().ok_or(StatusCode::FORBIDDEN)?;
+    let route = s.route(&headers)?;
+    let app = route.app.as_ref().ok_or(StatusCode::FORBIDDEN)?;
+    let catalog = &app.catalog_repository_id;
     let uid = headers
         .get("x-publication-pod-uid")
         .and_then(|v| v.to_str().ok())
@@ -190,7 +207,7 @@ async fn github_access(
     let access = s
         .store
         .publication_worker(
-            (&s.workspace, &s.repository),
+            (&route.workspace, &route.repository),
             &id,
             generation,
             uid,
@@ -199,12 +216,17 @@ async fn github_access(
         .await
         .map_err(|_| StatusCode::CONFLICT)?;
     let command = access.command.as_ref().ok_or(StatusCode::CONFLICT)?;
-    if !access.authorized {
+    if !access.authorized || command.app.as_ref() != Some(app) {
         return Err(StatusCode::CONFLICT);
     }
     let (repo, revision) = s
         .store
-        .publication_repository(&s.workspace, &command.project_id, catalog, &s.repository)
+        .publication_repository(
+            &route.workspace,
+            &command.project_id,
+            catalog,
+            &route.repository,
+        )
         .await
         .map_err(|_| StatusCode::FORBIDDEN)?;
     let credential = s
@@ -229,26 +251,6 @@ async fn github_access(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn readiness_requires_the_configured_publication_destination() {
-        let mut binding = Binding {
-            workspace: "workspace".into(),
-            repository: "https://github.com/fixture/project.git".into(),
-            catalog_id: Some("selected".into()),
-        };
-        let url = &binding.repository;
-        assert!(binding.matches("workspace", url, "selected"));
-        assert!(!binding.matches("other", url, "selected"));
-        assert!(!binding.matches(
-            "workspace",
-            "https://github.com/fixture/other.git",
-            "selected"
-        ));
-        assert!(!binding.matches("workspace", url, "other"));
-        binding.catalog_id = None;
-        assert!(binding.matches("workspace", url, "selected"));
-    }
-
     #[test]
     fn other_capabilities_cannot_publish() {
         let mut headers = HeaderMap::new();

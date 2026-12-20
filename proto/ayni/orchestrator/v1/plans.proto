@@ -481,6 +481,8 @@ message StartTaskPublicationRequest {
   string idempotency_key = 6;
   string expected_patch_digest = 7;
   string expected_quality_digest = 8;
+  // Signed publication binds the reviewed App identity, destination and copy.
+  string expected_publication_digest = 9;
 }
 message CancelTaskPublicationRequest {
   string workspace_id = 1;
@@ -519,6 +521,9 @@ message TaskPublication {
   string patch_digest = 13;
   string repository = 14;
   string pr_state = 15;
+  // Set only after the publisher has verified the signed commit object.
+  string verified_bot_login = 16;
+  string verified_bot_user_id = 17;
 }
 
 // Immutable first actionable execution/quality feedback for an attempt.

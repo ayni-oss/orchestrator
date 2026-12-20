@@ -61,43 +61,60 @@ async fn claim(f: &Fixture, url: &str, uid: &str) -> Result<String> {
         .store
         .review_task_publication(f.scope(), &a.task_id, &a.attempt_id)
         .await?;
-    let unbound = f.store.clone().with_catalog_publisher(|_, _, _| false);
+    let unbound = f.store.clone().with_catalog_publisher(|_, _, _| None);
+    let digest = preview.command.review_digest()?;
+    assert_eq!(preview.command.author_name, "test[bot]");
+    assert!(
+        preview
+            .command
+            .commit_message
+            .contains("Signed-off-by: test[bot] <42+test[bot]@users.noreply.github.com>")
+    );
     let command = key();
     let patch = &preview.command.patch_digest;
     let quality = &preview.command.quality_digest;
     assert!(matches!(
         unbound
-            .start_task_publication(
+            .start_reviewed_publication(
                 f.scope(),
                 &a.task_id,
                 &a.attempt_id,
                 &command,
-                patch,
-                quality
+                (patch, quality, &digest),
+            )
+            .await,
+        Err(StoreError::TaskExecutionConflict)
+    ));
+    assert!(matches!(
+        f.store
+            .start_reviewed_publication(
+                f.scope(),
+                &a.task_id,
+                &a.attempt_id,
+                &command,
+                (patch, quality, "different")
             )
             .await,
         Err(StoreError::TaskExecutionConflict)
     ));
     let receipt = f
         .store
-        .start_task_publication(
+        .start_reviewed_publication(
             f.scope(),
             &a.task_id,
             &a.attempt_id,
             &command,
-            patch,
-            quality,
+            (patch, quality, &digest),
         )
         .await?;
     assert_eq!(
         unbound
-            .start_task_publication(
+            .start_reviewed_publication(
                 f.scope(),
                 &a.task_id,
                 &a.attempt_id,
                 &command,
-                patch,
-                quality
+                (patch, quality, &digest),
             )
             .await?,
         receipt
@@ -119,6 +136,47 @@ async fn claim(f: &Fixture, url: &str, uid: &str) -> Result<String> {
     Ok(receipt.publication_id)
 }
 
+async fn signing_permit(f: &Fixture, binding: (&str, &str), id: &str, uid: &str) -> Result {
+    let permit = Worker::BeginSigning {
+        tree_sha: "c".repeat(40),
+    };
+    for expected in [true, false] {
+        assert_eq!(
+            f.store
+                .publication_worker(binding, id, 1, uid, &permit)
+                .await?
+                .authorized,
+            expected
+        );
+    }
+    for denied in [
+        Worker::Prepared {
+            commit_sha: "b".repeat(40),
+            tree_sha: "c".repeat(40),
+        },
+        Worker::Verified {
+            bot_login: "another[bot]".into(),
+            bot_user_id: "42".into(),
+            commit_sha: "b".repeat(40),
+            tree_sha: "c".repeat(40),
+        },
+        Worker::Verified {
+            bot_login: "test[bot]".into(),
+            bot_user_id: "42".into(),
+            commit_sha: "b".repeat(40),
+            tree_sha: "d".repeat(40),
+        },
+    ] {
+        assert!(matches!(
+            f.store
+                .publication_worker(binding, id, 1, uid, &denied)
+                .await,
+            Err(StoreError::TaskExecutionConflict)
+        ));
+    }
+    Ok(())
+}
+
 pub async fn prove() -> Result {
     // The completed helper task becomes catalog-backed before publication review.
     let full_name = format!("example/membership-{}", key());
@@ -133,7 +191,15 @@ pub async fn prove() -> Result {
             .await,
         Err(StoreError::TaskExecutionConflict)
     ));
-    f.store = f.store.with_catalog_publisher(|_, _, _| true);
+    f.store = f.store.with_catalog_publisher(|workspace, url, id| {
+        Some(ayni_orchestrator_events::task_publication::AppBinding {
+            workspace_id: workspace.into(),
+            repository: url.into(),
+            catalog_repository_id: id.into(),
+            bot_login: "test[bot]".into(),
+            bot_user_id: "42".into(),
+        })
+    });
     let uid = key();
     let id = &claim(&f, &url, &uid).await?;
     let binding = (f.workspace.as_str(), url.as_str());
@@ -144,12 +210,14 @@ pub async fn prove() -> Result {
             .await?
             .authorized
     );
-    let prepared = Worker::Prepared {
+    signing_permit(&f, binding, id, &uid).await?;
+    let prepared = Worker::Verified {
+        bot_login: "test[bot]".into(),
+        bot_user_id: "42".into(),
         commit_sha: "b".repeat(40),
         tree_sha: "c".repeat(40),
     };
-    // The first request retains the commit. The identical second request is
-    // the last permission check before pushing a branch or updating a PR.
+    // Verification and the subsequent visible write both require a current grant.
     for expected in ["claimed", "prepared"] {
         f.store
             .set_workspace_repository(&key(), &f.workspace, &repository, false)

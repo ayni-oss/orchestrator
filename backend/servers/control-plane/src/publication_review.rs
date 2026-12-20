@@ -94,6 +94,11 @@ mod tests {
         assert_eq!(json["existing_pr_number"], 37);
         assert_eq!(json["request"]["attemptId"], "attempt");
         assert_eq!(json["request"]["idempotencyKey"], "publish-attempt");
+        // Persisted requests from before signed delivery have no review digest.
+        assert!(json["request"].get("expectedPublicationDigest").is_none());
+        let prior: v1::StartTaskPublicationRequest =
+            serde_json::from_value(json["request"].clone())?;
+        assert!(prior.expected_publication_digest.is_empty());
         assert_eq!(serde_json::from_value::<Frozen>(json)?, frozen);
         let first = serde_json::to_value(Frozen {
             existing_pr_number: None,

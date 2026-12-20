@@ -32,6 +32,9 @@ pub(super) async fn review(
         )
         .await
         .map_err(|e| context.store(&e))?;
+    let expected_publication_digest = command
+        .review_digest()
+        .map_err(|_| Status::internal("publication review could not be encoded"))?;
     Ok(context.response(v1::ReviewTaskPublicationResponse {
         request: Some(v1::StartTaskPublicationRequest {
             workspace_id: command.workspace_id,
@@ -40,6 +43,7 @@ pub(super) async fn review(
             task_id: command.task_id,
             attempt_id: command.attempt_id,
             idempotency_key: value.idempotency_key,
+            expected_publication_digest,
             expected_patch_digest: command.patch_digest,
             expected_quality_digest: command.quality_digest,
         }),
@@ -77,13 +81,16 @@ pub(super) async fn start(
         false,
     );
     let result = store
-        .start_task_publication(
+        .start_reviewed_publication(
             plans::scope(&v.workspace_id, &v.project_id, &v.conversation_id),
             &v.task_id,
             &v.attempt_id,
             &v.idempotency_key,
-            &v.expected_patch_digest,
-            &v.expected_quality_digest,
+            (
+                &v.expected_patch_digest,
+                &v.expected_quality_digest,
+                &v.expected_publication_digest,
+            ),
         )
         .instrument(span.clone())
         .await;
@@ -123,7 +130,14 @@ fn receipt(r: PublicationReceipt) -> v1::TaskPublicationCommandReceipt {
 }
 pub(super) fn projection(run: PublicationRun) -> v1::TaskPublication {
     let outcome = run.outcome.unwrap_or_default();
+    let bot = run
+        .command
+        .app
+        .as_ref()
+        .filter(|_| !run.commit_sha.is_empty());
     v1::TaskPublication {
+        verified_bot_login: bot.map(|b| b.bot_login.clone()).unwrap_or_default(),
+        verified_bot_user_id: bot.map(|b| b.bot_user_id.clone()).unwrap_or_default(),
         publication_id: run.command.publication_id,
         attempt_id: run.command.attempt_id,
         state: run.state,

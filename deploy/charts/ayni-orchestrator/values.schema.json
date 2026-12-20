@@ -366,6 +366,7 @@
       "additionalProperties": false,
       "required": [
         "enabled",
+        "targets",
         "workspaceId",
         "repository",
         "authoritySecretName",
@@ -387,9 +388,21 @@
         "authoritySecretName": {
           "type": "string"
         },
-        "catalogRepositoryId": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+        "targets": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["workspaceId", "catalogRepositoryId", "repository", "botLogin", "botUserId"],
+            "properties": {
+              "workspaceId": {"type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"},
+              "catalogRepositoryId": {"type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"},
+              "repository": {"type": "string", "pattern": "^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[.]git$"},
+              "botLogin": {"type": "string", "pattern": "^[a-z0-9-]{1,100}\\[bot\\]$"},
+              "botUserId": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}
+            }
+          }
         },
         "githubSecretName": {
           "type": "string"
@@ -415,20 +428,27 @@
           },
           "then": {
             "properties": {
-              "workspaceId": {
-                "pattern": "^[a-f0-9-]{36}$"
-              },
-              "repository": {
-                "pattern": "^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[.]git$"
-              },
-              "authoritySecretName": {
-                "minLength": 1
+              "authoritySecretName": {"minLength": 1}
+            },
+            "if": {"properties": {"fixtureEnabled": {"const": true}}},
+            "then": {
+              "properties": {
+                "workspaceId": {"pattern": "^[a-f0-9-]{36}$"},
+                "repository": {"const": "https://github.com/fixture/repo.git"},
+                "githubSecretName": {"minLength": 1},
+                "targets": {"maxItems": 0}
               }
             },
-            "anyOf": [
-              {"required": ["catalogRepositoryId"]},
-              {"properties": {"githubSecretName": {"minLength": 1}}}
-            ]
+            "else": {
+              "properties": {
+                "targets": {"minItems": 1},
+                "workspaceId": {"const": ""},
+                "repository": {"const": ""},
+                "fixtureApiUrl": {"const": ""},
+                "fixtureGitUrl": {"const": ""},
+                "githubSecretName": {"const": ""}
+              }
+            }
           }
         }
       ]

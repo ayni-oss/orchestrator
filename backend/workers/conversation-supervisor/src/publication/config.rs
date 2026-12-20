@@ -2,6 +2,7 @@ use super::Result;
 use ayni_orchestrator_events::task_publication::PublicationCommand;
 use std::{env, fs, path::PathBuf};
 
+use ayni_orchestrator_events::task_publication::{AppBinding, targets};
 #[derive(Clone)]
 pub struct Configuration {
     pub authority: String,
@@ -15,6 +16,7 @@ pub struct Configuration {
     pub api: String,
     pub remote: String,
     pub fixture: bool,
+    pub app: Option<AppBinding>,
     pub scratch: PathBuf,
 }
 fn required(name: &str) -> Result<String> {
@@ -57,14 +59,30 @@ pub fn repository(value: &str) -> Result<(String, String)> {
     Ok((owner.into(), name.into()))
 }
 impl Configuration {
-    pub fn load() -> Result<Self> {
-        let repository = required("ORCHESTRATOR_PUBLICATION_REPOSITORY")?;
+    pub fn load() -> Result<Vec<Self>> {
+        if env::var("ORCHESTRATOR_PUBLICATION_FIXTURE_ENABLED").as_deref() == Ok("true") {
+            return Ok(vec![Self::route(None)?]);
+        }
+        let bindings = targets(&required("ORCHESTRATOR_PUBLICATION_TARGETS")?)?;
+        bindings
+            .into_iter()
+            .map(|app| Self::route(Some(app)))
+            .collect()
+    }
+    fn route(app: Option<AppBinding>) -> Result<Self> {
+        let (repository, workspace) = if let Some(target) = &app {
+            (target.repository.clone(), target.workspace_id.clone())
+        } else {
+            (
+                "https://github.com/fixture/repo.git".into(),
+                required("ORCHESTRATOR_PUBLICATION_WORKSPACE_ID")?,
+            )
+        };
         let (owner, name) = self::repository(&repository)?;
-        let workspace = required("ORCHESTRATOR_PUBLICATION_WORKSPACE_ID")?;
         uuid::Uuid::parse_str(&workspace).map_err(|_| "publication workspace invalid")?;
         let authority = required("ORCHESTRATOR_PUBLICATION_AUTHORITY_URL")?;
         http_url(&authority, false)?;
-        let fixture = env::var("ORCHESTRATOR_PUBLICATION_FIXTURE_ENABLED").as_deref() == Ok("true");
+        let fixture = app.is_none();
         let (api, remote) = if fixture {
             let api = required("ORCHESTRATOR_PUBLICATION_FIXTURE_API_URL")?;
             http_url(&api, false)?;
@@ -72,6 +90,8 @@ impl Configuration {
             let parsed =
                 reqwest::Url::parse(&remote).map_err(|_| "fixture Git endpoint invalid")?;
             if parsed.scheme() != "git"
+                || !api.starts_with("http://publication-fixture.")
+                || !remote.starts_with("git://publication-fixture.")
                 || parsed.host_str().is_none()
                 || !parsed.username().is_empty()
                 || parsed.password().is_some()
@@ -90,13 +110,12 @@ impl Configuration {
         Ok(Self {
             authority,
             authority_token: token("ORCHESTRATOR_PUBLICATION_AUTHORITY_TOKEN_PATH")?,
-            github_token: if env::var_os("ORCHESTRATOR_PUBLICATION_CATALOG_REPOSITORY").is_some()
-                && !fixture
-            {
-                String::new()
-            } else {
+            github_token: if fixture {
                 token("ORCHESTRATOR_PUBLICATION_GITHUB_TOKEN_PATH")?
+            } else {
+                String::new()
             },
+            app,
             workspace_id: workspace,
             repository,
             owner,
@@ -109,6 +128,21 @@ impl Configuration {
         })
     }
     pub fn validate(&self, command: &PublicationCommand) -> Result {
+        if command.app != self.app || self.fixture != self.app.is_none() {
+            return Err("publication mode mismatch".into());
+        }
+        if let Some(app) = &self.app {
+            if command.author_name != app.bot_login
+                || command.author_email != app.email()
+                || command.commit_message != command.signed_message()
+            {
+                return Err("approved bot identity mismatch".into());
+            }
+        } else if command.author_name != "Ayni Orchestrator"
+            || command.author_email != "orchestrator@ayni.build"
+        {
+            return Err("fixture identity invalid".into());
+        }
         if command.repository != self.repository
             || command.workspace_id != self.workspace_id
             || command.patch.len() > 60 * 1024
@@ -116,8 +150,6 @@ impl Configuration {
             || command.body.len() > 24 * 1024
             || command.commit_message.len() > 8192
             || command.commit_timestamp <= 0
-            || command.author_name != "Ayni Orchestrator"
-            || command.author_email != "orchestrator@ayni.build"
             || command.branch
                 != format!(
                     "task/{}",

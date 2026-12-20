@@ -69,23 +69,33 @@ wrapper nests them under `ayni-orchestrator`.
 
 ### Pull request publication
 
-The following local-chart values bind the publisher to one workspace and
-one connected repository. Take the UUIDs from the application URLs for your
-workspace (`/workspaces/<uuid>`) and connected repository
-(`/repositories/<uuid>`). Set `repository` to that repository’s HTTPS clone URL.
+List the repositories where the installed GitHub App may publish. Copy each
+workspace and catalog repository UUID from the application URLs. Use the bot’s
+public login, including `[bot]`, and its numeric GitHub **user ID** in quotes.
+The App ID and installation ID identify different resources. Confirm that the
+bot is authorized to sign off contributions under your project’s DCO policy.
 
 ```yaml
 ayni-orchestrator:
   publication:
     enabled: true
-    workspaceId: "<workspace UUID>"
-    catalogRepositoryId: "<catalog repository UUID>"
-    repository: "https://github.com/ayni-oss/sandbox.git"
+    targets:
+      - workspaceId: "<workspace UUID>"
+        catalogRepositoryId: "<Ayni catalog UUID>"
+        repository: "https://github.com/ayni-oss/ayni.git"
+        botLogin: "example-app[bot]"
+        botUserId: "12345"
+      - workspaceId: "<workspace UUID>"
+        catalogRepositoryId: "<Orchestrator catalog UUID>"
+        repository: "https://github.com/ayni-oss/orchestrator.git"
+        botLogin: "example-app[bot]"
+        botUserId: "12345"
 ```
 
-With this binding, the publisher obtains a repository-scoped GitHub App
-installation token after publication approval. Project and task containers
-have no access to that token. See [pull request delivery](delivery.md).
+Replace the example identities with your installation’s public details. Keep
+only the entries you intend to authorize. The publisher obtains access to one
+repository after approval. Project and task containers never receive its token.
+See [pull request delivery](delivery.md).
 
 ### Local builds behind a TLS-inspecting proxy
 

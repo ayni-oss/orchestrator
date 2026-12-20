@@ -1,3 +1,5 @@
+#[path = "signed.rs"]
+mod signed;
 use super::{
     Result,
     config::Configuration,
@@ -23,7 +25,12 @@ async fn authority<T: DeserializeOwned>(
         .post(format!("{}{path}", c.authority.trim_end_matches('/')))
         .bearer_auth(&c.authority_token)
         .header("x-publication-pod-uid", &c.pod_uid)
+        .header("x-publication-workspace", &c.workspace_id)
         .json(request);
+    if let Some(app) = &c.app {
+        request_builder =
+            request_builder.header("x-publication-catalog", &app.catalog_repository_id);
+    }
     if let Some(context) = ayni_orchestrator_observability::current_context() {
         request_builder = request_builder.header("traceparent", context.traceparent);
     }
@@ -95,6 +102,7 @@ pub async fn poll(http: &Client, c: &Configuration) -> Result {
             );
             capture
         });
+        c.validate(command)?;
         let mut active = c.clone();
         if active.github_token.is_empty() {
             let response = http
@@ -104,6 +112,14 @@ pub async fn poll(http: &Client, c: &Configuration) -> Result {
                 ))
                 .bearer_auth(&c.authority_token)
                 .header("x-publication-pod-uid", &c.pod_uid)
+                .header("x-publication-workspace", &c.workspace_id)
+                .header(
+                    "x-publication-catalog",
+                    &c.app
+                        .as_ref()
+                        .ok_or("publication binding missing")?
+                        .catalog_repository_id,
+                )
                 .send()
                 .await
                 .map_err(|_| "publication access unavailable")?;
@@ -179,6 +195,9 @@ async fn execute(http: &Client, c: &Configuration, mut run: PublicationRun) -> R
             return report(http, c, &run, failure(&run, "blocked", reason)).await;
         }
     };
+    if c.app.is_some() {
+        return signed::deliver(http, c, &run, prepared).await;
+    }
     let response = worker(
         http,
         c,

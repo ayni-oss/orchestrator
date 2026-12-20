@@ -1,5 +1,7 @@
 //! Publication authority is separate from coding and managed validation.
 use serde::{Deserialize, Serialize};
+mod binding;
+pub use binding::{AppBinding, targets};
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RevisionTarget {
@@ -10,6 +12,8 @@ pub struct RevisionTarget {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicationCommand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<AppBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision_target: Option<RevisionTarget>,
     pub publication_id: String,
@@ -108,6 +112,17 @@ pub enum PublicationSupervisorRequest {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PublicationWorkerRequest {
     Input,
+    /// Once-only permission to create an unreferenced signed object.
+    BeginSigning {
+        tree_sha: String,
+    },
+    /// The publisher has checked the object and the authenticated bot identity.
+    Verified {
+        tree_sha: String,
+        commit_sha: String,
+        bot_login: String,
+        bot_user_id: String,
+    },
     Prepared {
         commit_sha: String,
         tree_sha: String,
@@ -172,15 +187,26 @@ pub const TITLE_MAX_BYTES: usize = 256;
 /// Publication copy is derived only from the task details the operator approved.
 #[must_use]
 pub fn title(objective: &str) -> String {
-    let mut title = String::from("feat(tasks): ");
-    for character in objective
+    let subject = objective
         .lines()
+        .map(str::trim)
+        .find(|line| line.chars().any(|c| !c.is_control()))
+        .unwrap_or("Complete reviewed task");
+    let category = match subject
+        .split_whitespace()
         .next()
-        .unwrap_or("Complete reviewed task")
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(145)
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
     {
+        "fix" | "repair" | "correct" | "prevent" => "fix",
+        "document" | "docs" | "explain" => "docs",
+        "test" | "cover" => "test",
+        "refactor" | "simplify" => "refactor",
+        _ => "feat",
+    };
+    let mut title = format!("{category}(tasks): ");
+    for character in subject.chars().filter(|c| !c.is_control()).take(145) {
         if title.len() + character.len_utf8() > TITLE_MAX_BYTES {
             break;
         }
@@ -191,6 +217,7 @@ pub fn title(objective: &str) -> String {
 #[must_use]
 pub fn body(
     command: &crate::task_execution::TaskCommand,
+    report: &crate::task_quality::QualityOutcome,
     quality: &str,
     patch: &str,
     publication: &str,
@@ -204,8 +231,14 @@ pub fn body(
         .collect::<Vec<_>>()
         .join("\n");
     format!(
-        "{objective}\n\nScope: {scope}\n\nAcceptance criteria:\n{criteria}\n\nTask: {}\nAttempt: {}\nSource: {}\nPatch: {patch}\nManaged quality: {quality}\n\n<!-- ayni-publication:{publication} -->",
-        command.task_id, command.attempt_id, command.source_commit
+        "## Objective\n\n{objective}\n\n{scope}\n\n## Acceptance criteria\n\n{criteria}\n\n## Validation\n\nManaged Ayni quality passed for {}/{} targets.\n\n- Task `{}`\n- Attempt `{}`\n- Source `{}`\n- Patch `{patch}`\n- Snapshot `{}`\n- Managed quality `{quality}`\n- Artifact `{}`\n\n## Review limits\n\nCheck the requested behavior against the criteria above. Managed quality alone does not verify each criterion. Human review and merge are required.\n\n<!-- ayni-publication:{publication} -->",
+        report.completed_targets,
+        report.expected_targets,
+        command.task_id,
+        command.attempt_id,
+        command.source_commit,
+        report.snapshot_digest,
+        report.artifact_digest
     )
 }
 
@@ -222,6 +255,11 @@ mod tests {
             assert!(objective.starts_with(actual.trim_start_matches("feat(tasks): ")));
             assert_eq!(title(&format!("{objective}\nignored")), actual);
         }
+        assert_eq!(
+            title("\n Fix empty subject\nAnother line"),
+            "fix(tasks): Fix empty subject"
+        );
+        assert_eq!(title("Document usage"), "docs(tasks): Document usage");
         assert_eq!(title("Reviewed task"), "feat(tasks): Reviewed task");
         assert_eq!(title("kept\ttext"), "feat(tasks): kepttext");
     }

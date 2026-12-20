@@ -90,8 +90,11 @@ flowchart TD
 Enable publication for the intended workspace and catalog repository. The
 installed GitHub App needs write access to **Contents** and **Pull requests**.
 Select **Review publication** to check the destination, proposed branch and
-base. **Approve draft PR** authorizes publication of the checked patch. The
-recorded link and PR number identify the result on GitHub.
+base. Check the proposed title, description, bot identity and sign-off.
+**Approve draft PR** authorizes publication of the checked patch. The publisher
+verifies the GitHub App signature, bot identity, sign-off, source commit and
+exact file tree before updating a branch. A failed check blocks publication.
+The recorded link, PR number and commit identify the result on GitHub.
 
 ## Revise an open pull request
 
@@ -103,5 +106,6 @@ managed checks. Publication review identifies the PR to update.
 Before pushing, the publisher checks the PR identity, open state and reviewed
 head. A changed head blocks the write and requires fresh review. A successful
 revision advances the head under the same PR number. If publication is
-interrupted, recover or recheck the existing attempt against GitHub before
-retrying a write. The maintainer decides when to merge.
+interrupted, recheck the same attempt. An uncertain write allows read-only
+reconciliation. If no PR appears, inspect the task branch and publication
+record before taking further action. The maintainer decides when to merge.

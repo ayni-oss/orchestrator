@@ -47,16 +47,33 @@ impl WorkflowStore {
         patch: &str,
         quality: &str,
     ) -> Result<PublicationReceipt, StoreError> {
+        self.start_reviewed_publication(s, task, attempt, key, (patch, quality, ""))
+            .await
+    }
+
+    /// Approve exactly the reviewed candidate, destination, bot identity and message.
+    /// # Errors
+    /// Rejects missing or stale signed reviews. Old acknowledgements retain their original key.
+    pub async fn start_reviewed_publication(
+        &self,
+        s: PlanScope<'_>,
+        task: &str,
+        attempt: &str,
+        key: &str,
+        evidence: (&str, &str, &str),
+    ) -> Result<PublicationReceipt, StoreError> {
+        let (patch, quality, review) = evidence;
         validate(s, task, attempt, key)?;
-        let hash = support::request_digest(
-            "StartTaskPublication",
-            &[
-                task.as_bytes(),
-                attempt.as_bytes(),
-                patch.as_bytes(),
-                quality.as_bytes(),
-            ],
-        );
+        let mut fields = vec![
+            task.as_bytes(),
+            attempt.as_bytes(),
+            patch.as_bytes(),
+            quality.as_bytes(),
+        ];
+        if !review.is_empty() {
+            fields.push(review.as_bytes());
+        }
+        let hash = support::request_digest("StartTaskPublication", &fields);
         let (mut client, driver) = crate::connect(&self.database_url).await?;
         let tx = client.transaction().await?;
         lock(&tx).await?;
@@ -76,6 +93,14 @@ impl WorkflowStore {
         )
         .await?
         .command;
+        if (command.app.is_some() || !review.is_empty())
+            && command
+                .review_digest()
+                .map_err(|_| StoreError::CorruptState)?
+                != review
+        {
+            return Err(StoreError::TaskExecutionConflict);
+        }
         if let Some(record) = tx
             .query_opt(
                 &format!("{SELECT} WHERE attempt_id=$1 FOR UPDATE"),
@@ -210,7 +235,7 @@ async fn retain(
 }
 async fn build_preview(
     tx: &Transaction<'_>,
-    publisher: fn(&str, &str, &str) -> bool,
+    publisher: crate::store::CatalogPublisher,
     s: PlanScope<'_>,
     task: &str,
     attempt: &str,
@@ -248,7 +273,7 @@ async fn build_preview(
     {
         return Err(StoreError::TaskExecutionConflict);
     }
-    let result = preview(&row, s, task, attempt, expected_digests)?;
+    let mut result = preview(&row, s, task, attempt, expected_digests)?;
     let catalog = crate::store::repositories::task_repository(
         tx,
         s.workspace,
@@ -257,8 +282,15 @@ async fn build_preview(
         expected_digests.is_some(),
     )
     .await?;
-    if catalog.is_some_and(|id| !publisher(s.workspace, &result.command.repository, &id)) {
-        return Err(StoreError::TaskExecutionConflict);
+    if let Some(id) = catalog {
+        let command = &mut result.command;
+        let binding = publisher(s.workspace, &command.repository, &id)
+            .filter(|target| target.matches(s.workspace, &command.repository, &id))
+            .ok_or(StoreError::TaskExecutionConflict)?;
+        command.author_name.clone_from(&binding.bot_login);
+        command.author_email = binding.email();
+        command.commit_message = command.signed_message();
+        command.app = Some(binding);
     }
     Ok(result)
 }
@@ -306,6 +338,7 @@ fn preview(
         format!("{title}\n\nSigned-off-by: {author_name} <{author_email}>\nai-generated: true\n");
     let body = ayni_orchestrator_events::task_publication::body(
         &coding,
+        &quality,
         &quality_digest,
         &patch_digest,
         &publication_id,
@@ -314,6 +347,7 @@ fn preview(
         return Err(StoreError::InvalidInput("publication_metadata"));
     }
     let command = PublicationCommand {
+        app: None,
         publication_id,
         attempt_id: attempt.into(),
         task_id: task.into(),

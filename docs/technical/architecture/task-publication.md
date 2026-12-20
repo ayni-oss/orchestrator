@@ -27,32 +27,23 @@ reruns coding or merges a pull request.
 
 ## Operator authority
 
-`StartTaskPublication` freezes the full originating scope, attempt, patch digest
-and quality digest under an idempotency key. Admission rejects failed quality,
-empty changes, changed digests, unsupported repository identities and competing
-publication keys. The immutable task preparation supplies repository, base ref
-and source commit; callers cannot redirect publication.
+`ReviewTaskPublication` supplies the exact start request, destination, checked
+patch and quality digests, commit message and PR description. Review the
+bot’s DCO sign-off and approved content before sending that request unchanged.
+`expected_publication_digest` covers the full stable command, including the
+App identity and repository binding. The server assigns the write deadline.
+Changed evidence requires a new review. Replaying a retained idempotency key
+with the same inputs returns its receipt, including older acknowledgements
+without this digest. A new App publication always requires the digest.
 
-The first profile supports canonical `https://github.com/owner/repo.git` repositories and branch refs. GitHub Enterprise endpoints are unsupported. A separately configured publisher is authorized for
-one workspace and repository. Its dedicated application capability differs from
-conversation and task-worker authority.
-
-In the contributor console, select a task under **Tasks**, inspect its accepted
-patch and managed quality evidence, then choose **Review draft publication**.
-Review the exact preview and explicitly consent before **Authorize draft
-publication**. The console can cancel publication before draft creation begins;
-creating or uncertain requests remain under read-only reconciliation. The
-[console contract](contributor-console.md#task-observation-and-publication-controls)
-defines pending-command recovery and stale-review fencing.
-
-Alternatively, use the trusted local helper to review the exact title, body, repository, source,
-branch and evidence before submission:
-
-Historical command sequences are retained in the [previous revision](https://github.com/ayni-oss/orchestrator/blob/9de06f53/docs/technical/architecture/task-publication.md).
-
-`selection.json` contains the full `GetTaskAttemptRequest` scope. Preparation
-writes a new file and does not authorize external actions. Retain that file and
-resubmit it after a lost response; it contains the original key and digests.
+The control plane and publisher share an explicit allowlist of up to 16
+[targets](../../site/configuration.md#pull-request-publication). A target binds
+one workspace and catalog repository to a canonical public GitHub HTTPS
+clone URL and an expected bot login and numeric user ID. Duplicate routes
+within a workspace are invalid. Workspace availability, project association,
+the current catalog identity and the installation’s scope still apply.
+Control-plane access uses a dedicated authority capability and fenced Pod
+identity. A task cannot choose a token, owner, API host or signing key.
 
 ## Durable external actions
 
@@ -64,88 +55,87 @@ config:
   layout: elk
 ---
 flowchart TD
-  reviewed["Explicit reviewed publication intent"] --> prepared["Deterministic commit and retained identities"]
-  prepared --> branch["Create branch with expected-absent lease"]
-  branch --> lookup["Find matching PR across all states"]
-  lookup -->|"Exact match"| retained["Retain existing external identity"]
-  lookup -->|"No match and unused sending permit"| create["Create draft once"]
-  create -->|"Confirmed response"| retained
-  create -->|"Ambiguous response"| uncertain["Retain uncertainty and reconcile by reads"]
-  uncertain --> lookup
+  reviewed["Approved publication"] --> tree["Apply checked patch to frozen source"]
+  tree --> sign["Spend one signing permit and ask GitHub to create objects"]
+  sign --> verify{"Verified bot, sign-off, parent and tree?"}
+  verify -->|No| stop["Block before any ref update"]
+  verify -->|Yes| receipt["Retain commit, tree and verified identity"]
+  receipt --> branch["Spend write permit and push with exact Git lease"]
+  branch -->|Revision| observe["Verify same open PR at signed head"]
+  branch -->|New branch| draft["Look up prior PR and create a draft at most once"]
+  branch -->|Response lost| recover["Reconcile by reads only"]
+  draft -->|Response lost| recover
+  recover -->|Exact PR match| retained["Retain result"]
+  draft -->|Confirmed| retained
+  observe -->|Confirmed| retained
 ```
 
-PostgreSQL retains publication ownership, generations, leases, commit/tree IDs,
-receipts and the consumed sending permit. Before a create permit is consumed, publisher restarts reconstruct the same
-commit from frozen Git objects and the accepted patch. Creating or uncertain
-publication recovers through reads using retained commit/tree IDs. Neither path
-needs the coding workspace or its retained volume.
-
-Each intent has a fixed ten-minute write window and a ninety-second ownership
-lease. Expiry stops new Git pushes and PR creation. A consumed permit still
-allows read-only reconciliation of a possibly completed external action.
+PostgreSQL retains the immutable command, ownership generation, ninety-second
+lease, ten-minute write deadline, identities, receipts and permit state. A
+claimed App publication with a retained tree and no commit has spent its
+signing permit. Lost authorization or object responses can leave unreferenced
+objects, and the attempt blocks without another signing request. Once prepared,
+a restart can retrieve and verify only the retained commit. No step requires
+the original coding workspace.
 
 ### Commit and branch
 
-The publisher uses Git object operations without checking out source. It runs no
-project hooks, dependency preparation or quality commands. Commit metadata and
-timestamp are frozen, so recovery produces the same commit and tree.
+The publisher applies the accepted patch to the frozen Git index without
+checking out files or running repository hooks. It sends supported UTF-8 file
+changes to GitHub’s Git Trees API and compares the returned tree ID to
+`git write-tree`. GitHub must already have the exact base tree and parent commit.
+An unpublished integration snapshot cannot be substituted with a moving branch.
 
-The frozen archive contains the selected source snapshot without its history.
-Before pushing, the publisher fetches only that exact source commit at depth one,
-without trees or blobs, from its configured remote. If the source is an unpublished
-integration commit, it instead fetches its exact parent commits, up to 32, and
-preserves the frozen source tree and commit identity. Those parents must already
-be available from the same remote; unavailable ancestry blocks publication.
-No moving branch is fetched or substituted, and create-only branch leases still
-protect existing remote work.
+The [Git commits API](https://docs.github.com/en/rest/git/commits#create-a-commit)
+receives only the reviewed message, candidate tree and sole source parent.
+GitHub supplies the author, committer and signature under its
+[bot signing rules](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots).
+The publisher reads the object and attributed account back from GitHub.
+It requires a valid verified signature, matching bot type, login, numeric
+user ID, Git author name and email, DCO trailer, exact parent and candidate
+tree. It checks the signed payload and reconstructs the signed Git object for
+transport only when its hash equals GitHub’s commit ID. There is no unsigned
+fallback or personal key access.
 
-The fixed service identity is `Ayni Orchestrator <orchestrator@ayni.build>`.
-Commits carry its DCO sign-off and an `ai-generated: true` trailer. They have no
-personal cryptographic signature; a remote policy requiring one rejects this
-publication profile. Runtime publication never uses an operator's SSH agent or
-personal signing key.
-
-The deterministic branch is `task/<attempt-id>`. An expected-absent lease creates
-it once, and an existing different head blocks publication. Recovery verifies the
-same expected commit without overwriting another branch value.
+After retaining that identity and rechecking the destination, the publisher
+consumes the write permit **before** advancing the ref. A Git lease requires
+an absent branch for a new task or the exact reviewed head for a revision.
+A revision also requires the original open PR, repository, marker and base.
+A concurrent human change blocks the update. Approval for a revision never
+authorizes replacement of PR text or creation of another PR.
 
 ### Draft and uncertain results
 
-The publisher queries pull requests in every state using repository, head branch
-and base. It verifies the exact head commit, repository and retained marker before
-accepting a match. A closed or merged matching PR preserves its existing identity
-and does not authorize another create request.
-
-Creating a draft requires a consumed application-owned sending permit. A lost
-response permits reconciliation reads, not another POST. A consumed permit with
-no observable PR remains uncertain even if the request may never have reached
-GitHub. Drafts disable maintainer branch modification in the creation request.
+On confirmed push, a new task checks all PR states for the exact branch,
+head, base, repository and marker. An existing match preserves its identity.
+With no match, current authority and an unchanged head, the publisher can
+send a single draft request with maintainer branch modification disabled.
+Creating and uncertain states recover only through reads. If a response is
+lost or the publisher exits between the ref update and draft creation, an
+unmatched branch may remain. Inspect it before deciding how to proceed.
+An unobserved request never justifies a second write.
 
 ## Credentials and cancellation
 
-The dedicated publisher Pod receives only its scoped application capability and
-operator-provided repository publication token. The GitHub token is mounted
-directly there; coding, quality, the console and the database receive none of it.
-Git uses an in-memory authorization header, without putting tokens in repository
-URLs, command arguments or retained metadata.
+The control plane mints an installation token for the selected repository
+after authorization. Recovery requests read access. The publisher Pod has
+a disposable workspace and no Kubernetes, database or coding credential.
+Git receives authorization through the process environment. Project code
+does not run there. Static fixture credentials and unsigned Git fixtures
+are limited to explicitly enabled, isolated acceptance endpoints.
 
-The publisher has no Kubernetes API token or coding/provider credential. Its
-scratch volume is disposable. The original source snapshot and publication
-receipts remain authoritative in PostgreSQL.
-
-Queued or pre-create publication can be explicitly cancelled with
-`dev/ctl publish-task cancel cancel.json`. Cancellation fences late workers;
-a branch already created may remain. Once the create permit is consumed,
-cancellation cannot claim that no external action occurred.
+Cancellation fences pending work before consumption of the write permit.
+Once consumed, the application cannot promise that no external action occurred.
 
 ## Observation and validation
 
-`GetTaskAttempt` and the console expose publication separately from execution and
-quality. Retained fields include branch, base, commit/tree IDs, PR identity,
-external PR state, blockers and evidence digests under the full originating scope.
+`GetTaskAttempt` exposes the publication state, branch, base, commit and tree IDs,
+verified bot login and user ID, PR identity, blockers and evidence digests.
+Compare the head and signature on GitHub. Keep the command receipt for replay.
+The PR description identifies requested acceptance criteria, managed checks,
+source, patch, snapshot and artifact. It states the limits of automated checks.
 
-The [cumulative publication profile](../operations/local-development.md#task-publication-acceptance)
-uses actual Git transport and an explicitly enabled GitHub protocol fixture.
-It covers response loss, retained identity after owner restarts, quality rejection,
-queued cancellation and branch collision. Fixture evidence does not establish
-live GitHub authentication or remote repository policy compatibility.
+Credential-free tests exercise typed requests, signature and identity checks,
+exact Git object restoration, lease conflicts, ownership, approval and receipt
+replay. Qualification with an installed GitHub App requires an approved live
+publication and independent observation of the signed PR head.
