@@ -72,29 +72,39 @@ can span several focused PRs. Demonstrate the cumulative outcome before closing 
 
 | GitHub milestone | Scope | Completion evidence |
 | --- | --- | --- |
-| [Alpha 1 — Autonomous engineering](https://github.com/ayni-oss/orchestrator/milestone/9) | Remaining API1–4, SPEC1–4, RUN1–3 | In one repository, block a patch that passes managed quality but fails a required behavioral check. The worker repairs it within the approved allowance. A separate verifier checks the new candidate before publication. |
+| [Alpha 1 — Autonomous engineering](https://github.com/ayni-oss/orchestrator/milestone/9) | Developer CLI, API1–4, SPEC1–4, RUN1–3 and the planning, runtime and publication work needed for self-development | Demonstrate a rejected candidate and autonomous repair, model-generated signed drafts in Orchestrator and Ayni and a revision of the original Orchestrator PR. |
 | [Alpha 2 — Intelligent project chat](https://github.com/ayni-oss/orchestrator/milestone/10) | PLAN1–4, RUN4 | Research source and project decisions with scoped skills and MCP tools. Take a reviewed plan through a real provider, worker and publisher to a draft PR and a revision on that PR. |
 | [Alpha 3 — Resilient execution](https://github.com/ayni-oss/orchestrator/milestone/11) | OPS1–4 | Repeat the live task using durable events. Demonstrate cancellation, recovery, a dependency change with a matching verified runtime, and deployment qualification. |
 | [Alpha 4 — Multi-task orchestration](https://github.com/ayni-oss/orchestrator/milestone/12) | DAG1–4 | Run sequential and parallel tasks across repositories, verify integration, and recover shared, separate and stacked PR delivery. Pass the [backend qualification gate](#backend-qualification-gate). |
 | [Alpha 5 — Complete product experience](https://github.com/ayni-oss/orchestrator/milestone/13) | [Browser qualification](#e-alpha-qualification) | Repeat the complete journey in the current web application, including a real Orchestrator change, interruptions and recovery. Publish the tested Ayni integration matrix. |
 
-**Alpha 1 is in progress.** The merged [PR #306](https://github.com/ayni-oss/orchestrator/pull/306)
-added execution snapshots, repository readiness, recovery guidance, expanded
-input bounds and reviewed time and token limits. Work on
-[SPEC1](#execution-permissions-and-independent-acceptance) starts with
-read-only `ValidatePlanVersion`. Independent behavioral verification and the
-[repair scenario](#autonomous-engineering-and-repair) remain open.
+### Alpha 1 self-development
 
-Check provider continuation (PLAN1) and deployment prerequisites (OPS4) during
-Alpha 1. Preserve existing web workflows and checks throughout. Start new UI
-work only after the backend demonstrates real parallel execution, verified
-isolation and every other qualification requirement.
+Start from [PR #307](https://github.com/ayni-oss/orchestrator/pull/307) and
+its read-only plan validation. Keep all five milestones. Bring forward the
+parts of PLAN, RUN and OPS needed for a supervised single-task workflow.
+
+| Delivery | Gate |
+| --- | --- |
+| 1.1 [Developer CLI](docs/technical/operations/developer-cli.md) | Complete a scoped existing-file task entirely from the terminal after installation. Retain the checked patch and evidence. |
+| 1.2 Repository-aware planning | Research an immutable revision, cite inspected files and review independent checks without an operator-supplied file list. |
+| 1.3 Autonomous engineering | Create code and tests, execute reviewed commands and repair a failure within one cumulative grant. |
+| 1.4 Independent verification | Reject a quality-passing incorrect sandbox `ceil-div`, retain that attempt and accept its verified repair. Record the real provider's first-pass outcome separately. |
+| 1.5 Signed delivery | Verify the App identity, tree, parent and signature before updating the expected head. Recover uncertain writes by reading GitHub. |
+| 1.6 Self-development qualification | Use the CLI for Orchestrator progress tests and offline `workflow-diagnostic --help` against `alpha`, then revise the same PR. Deliver Node language parsing regressions against Ayni `main`. |
+
+Qualify both committed Ayni 0.17.1 locks, trust, image digests, source and
+storage limits. Preserve manifests, policy and locks during generated tasks.
+Record approvals, failures, candidate history, checks, GitHub URLs and heads,
+human edits and manual intervention. Patch export remains a fallback. Only
+verified real drafts count. Record Docker Desktop's NetworkPolicy limitation
+separately. Keep the existing web application working throughout.
 
 ## Capability areas
 
 Areas A–E describe what alpha must support across milestones. For example,
-Alpha 1 can start with an operator-authored plan while Alpha 2 adds research
-and planning through project chat.
+Alpha 1 starts with operator-authored plans and adds scoped repository research.
+Alpha 2 expands project context, memory, skills and MCP tools.
 
 ### A: Workspace scope and execution-ready repositories
 

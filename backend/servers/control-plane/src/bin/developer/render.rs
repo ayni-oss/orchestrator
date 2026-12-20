@@ -1,0 +1,90 @@
+//! Keep exact authorization material visible, but make common reads easy to scan.
+use super::{Result, Value};
+use std::io::Write;
+
+fn clean(value: &Value) -> String {
+    value
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect()
+}
+
+pub(super) fn display(out: &mut impl Write, v: &Value) -> Result<bool> {
+    if let Some(patch) = v["patch"].as_str() {
+        for c in patch.chars() {
+            if !c.is_control() || matches!(c, '\n' | '\t') {
+                write!(out, "{c}")?;
+            } else {
+                write!(out, "{}", c.escape_default())?;
+            }
+        }
+    } else if let Some(rows) = v["projects"].as_array() {
+        if rows.is_empty() {
+            write!(
+                out,
+                "No projects available. Create a project in the local web application."
+            )?;
+        }
+        for r in rows {
+            let marker = if r["selected"] == true { "*" } else { " " };
+            writeln!(
+                out,
+                "{marker} {} / {}  {}",
+                clean(&r["workspace"]),
+                clean(&r["project"]),
+                clean(&r["projectId"])
+            )?;
+        }
+    } else if let Some(rows) = v["repositories"].as_array() {
+        if rows.is_empty() {
+            write!(
+                out,
+                "No repositories available. Check the GitHub App installation."
+            )?;
+        }
+        for r in rows {
+            writeln!(
+                out,
+                "{}  {}  {}",
+                clean(&r["repository"]),
+                clean(&r["default_branch"]),
+                clean(&r["repository_id"])
+            )?;
+        }
+    } else if v["selection"].is_object() {
+        write!(
+            out,
+            "Selected {} / {}  {}",
+            clean(&v["workspace"]),
+            clean(&v["project"]),
+            clean(&v["selection"]["project"])
+        )?;
+    } else if v["approvalRequired"] == true {
+        writeln!(out, "Review {}", clean(&v["action"]))?;
+        serde_json::to_writer_pretty(&mut *out, &v["review"])?;
+        write!(
+            out,
+            "\n{}\n--approve {}",
+            clean(&v["next"]),
+            clean(&v["approvalDigest"])
+        )?;
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn displays_patch_lines_without_terminal_commands() -> Result<()> {
+        let mut b = Vec::new();
+        display(&mut b, &serde_json::json!({"patch":"+foo\n+\u{1b}[2J"}))?;
+        assert!(b.starts_with(b"+foo\n+"));
+        assert!(!b.contains(&27));
+        Ok(())
+    }
+}
