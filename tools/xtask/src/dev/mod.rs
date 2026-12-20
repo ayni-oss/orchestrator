@@ -161,6 +161,14 @@ fn preflight() -> Result<bool> {
     credentials::ensure_local()?;
     Ok(installed)
 }
+
+fn current_branch() -> Result<String> {
+    // Finish this short read like the file scan. The build cancellation path
+    // would otherwise turn a stop during status refresh into an error.
+    let branch = crate::command::output("git", &["branch", "--show-current"])?;
+    Ok(branch.trim_end().to_owned())
+}
+
 fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
     let installed = preflight()?;
     let previous = state::read(directory).unwrap_or_default();
@@ -169,7 +177,7 @@ fn start(directory: &Path, settings: Option<(&Path, &str)>) -> Result<()> {
         pid: std::process::id(),
         session: uuid::Uuid::new_v4().to_string(),
         checkout: checkout.clone(),
-        branch: process::output(Command::new("git").args(["branch", "--show-current"]))?,
+        branch: current_branch()?,
         ..Status::default()
     };
     if installed && previous.checkout == checkout {
@@ -280,7 +288,7 @@ fn watch(
                 "Development controller changed; run cargo xtask dev stop, then cargo xtask dev",
             )?;
         }
-        status.branch = process::output(Command::new("git").args(["branch", "--show-current"]))?;
+        status.branch = current_branch()?;
         status.save(directory)?;
         thread::sleep(Duration::from_millis(500));
     }
