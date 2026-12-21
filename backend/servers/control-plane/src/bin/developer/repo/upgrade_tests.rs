@@ -1,6 +1,7 @@
 use super::super::super::{Args, State};
 use super::*;
 use ayni_core::sha256_fingerprint as hash;
+use v1::{OpenRepositoryUpgradeResponse as Receipt, ReviewRepositoryUpgradeRequest as Review};
 
 fn proposal() -> Upgrade {
     Upgrade {
@@ -47,7 +48,7 @@ fn only_version_mismatch_is_repairable_and_current_needs_no_write() -> Result<()
         branch: request.base_branch.clone(),
         commit: request.expected_commit_sha.clone(),
     };
-    let mut input = v1::RepositoryInspectionResult {
+    let input = v1::RepositoryInspectionResult {
         ayni_version: review.from_version.clone(),
         policy_digest: review.policy_digest.clone(),
         lock_digest: review.lock_digest.clone(),
@@ -60,20 +61,27 @@ fn only_version_mismatch_is_repairable_and_current_needs_no_write() -> Result<()
     };
     assert!(inspect::blocked(&input, false));
     assert!(preflight(&source, &input)?.is_none());
-    check_review(&review, &request, &source.repository, &input)?;
+    let mut snapshot = setup::Snapshot {
+        target: source,
+        request,
+        input,
+    };
+    check_review(&review, &snapshot)?;
     review.source.get_or_insert_default().base_branch = "main".into();
-    assert!(check_review(&review, &request, &source.repository, &input).is_err());
-    review.source = Some(request.clone());
+    assert!(check_review(&review, &snapshot).is_err());
+    review.source = Some(snapshot.request.clone());
     review.policy_digest = hash("different policy");
-    assert!(check_review(&review, &request, &source.repository, &input).is_err());
+    assert!(check_review(&review, &snapshot).is_err());
+    let source = &snapshot.target;
+    let input = &mut snapshot.input;
     input.findings[0].code = "trust_fingerprint_mismatch".into();
-    assert!(preflight(&source, &input).is_err());
+    assert!(preflight(source, input).is_err());
     input.ayni_version = ADMITTED_AYNI_VERSION.into();
-    let blocked = preflight(&source, &input)?.unwrap_or_default();
+    let blocked = preflight(source, input)?.unwrap_or_default();
     assert_eq!(blocked["static_blocked"], true);
     assert_eq!(blocked["findings"][0]["code"], "trust_fingerprint_mismatch");
     input.findings.clear();
-    let current = preflight(&source, &input)?.unwrap_or_default();
+    let current = preflight(source, input)?.unwrap_or_default();
     assert_eq!(current["state"], "already_current");
     assert_eq!(current["static_blocked"], false);
     assert_eq!(current["approvalRequired"], false);
@@ -155,11 +163,11 @@ fn recovered_pull_request_must_belong_to_the_reviewed_repo_and_branch() -> Resul
         state: "draft".into(),
         head_sha: "b".repeat(40),
     };
-    check_receipt(&review, &receipt)?;
+    setup::check_receipt(&review.repository, &review.branch, &receipt)?;
     receipt.state = "closed".into();
-    check_receipt(&review, &receipt)?;
+    setup::check_receipt(&review.repository, &review.branch, &receipt)?;
     receipt.branch = "other".into();
-    assert!(check_receipt(&review, &receipt).is_err());
+    assert!(setup::check_receipt(&review.repository, &review.branch, &receipt).is_err());
     receipt.branch.clone_from(&review.branch);
     for url in [
         "https://github.com/team/other/pull/42",
@@ -167,7 +175,7 @@ fn recovered_pull_request_must_belong_to_the_reviewed_repo_and_branch() -> Resul
         "https://github.com/team/tool/pull/42/files",
     ] {
         url.clone_into(&mut receipt.url);
-        assert!(check_receipt(&review, &receipt).is_err());
+        assert!(setup::check_receipt(&review.repository, &review.branch, &receipt).is_err());
     }
     Ok(())
 }

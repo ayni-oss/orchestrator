@@ -1,4 +1,5 @@
 //! Public signer configuration; private material stays in administrator-owned Secrets.
+mod builder;
 pub(super) mod onboarding;
 mod operations;
 mod profile;
@@ -100,6 +101,37 @@ impl v1::runtime_preparation_service_server::RuntimePreparationService for Workf
             .await
             .map_err(|status| upgrade::detail(&context, status))?;
         Ok(context.response(result))
+    }
+
+    async fn review_builder_signing(
+        &self,
+        request: Request<v1::ReviewBuilderSigningRequest>,
+    ) -> Result<Response<v1::ReviewBuilderSigningResponse>, Status> {
+        let context = RequestContext::new(&request);
+        let source = request
+            .into_inner()
+            .source
+            .ok_or_else(|| Status::invalid_argument("Inspect the release repository first."))?;
+        let result = builder::review(self, &context, source)
+            .await
+            .map_err(|status| upgrade::detail(&context, status))?;
+        Ok(context.response(result))
+    }
+
+    async fn open_builder_signing(
+        &self,
+        request: Request<v1::OpenBuilderSigningRequest>,
+    ) -> Result<Response<v1::OpenBuilderSigningResponse>, Status> {
+        let context = RequestContext::new(&request);
+        let approved = request.into_inner().review.ok_or_else(|| {
+            Status::invalid_argument("An exact builder signing review is required.")
+        })?;
+        let pull_request = builder::open(self, &context, approved)
+            .await
+            .map_err(|status| upgrade::detail(&context, status))?;
+        Ok(context.response(v1::OpenBuilderSigningResponse {
+            pull_request: Some(pull_request),
+        }))
     }
 
     async fn get_runtime_signing_pull_request(

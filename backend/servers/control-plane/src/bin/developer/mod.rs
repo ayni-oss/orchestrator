@@ -63,7 +63,8 @@ impl Cli {
         {
             return Ok(false);
         }
-        eprintln!("{}", serde_json::to_string_pretty(review)?);
+        render::review(&mut io::stderr(), &serde_json::to_value(review)?)?;
+        eprintln!();
         eprint!("Approve {action} with these inputs? Type yes to confirm > ");
         io::stderr().flush()?;
         let mut answer = String::new();
@@ -163,6 +164,7 @@ const HELP: &str = r"orchestrator    Review repository work on a local Orchestra
   repo status [REPO] | repo allow REPO | repo attach REPO
   repo inspect REPO [--base BRANCH]
   repo upgrade REPO --base BRANCH [--approve DIGEST]
+  repo review-builder ayni --base main [--approve DIGEST]
   repo prepare REPO [--base BRANCH] [--registry ID] [--signer ID] [--build] [--seconds N]
   request --repo REPO [--base BRANCH] [--file PATH] [--criterion TEXT] OBJECTIVE
   continue [--file PATH] OBJECTIVE
@@ -183,6 +185,7 @@ Use --file and --criterion repeatedly for scoped drafts, --seconds and --tokens 
 Without files, request and continue preview paid planning with bounded repository reads.
 Use plan checks to review or replace proposed checks before approval. Execution is separate.
 Use repo upgrade after inspection to review a draft PR changing only .ayni.lock.
+Use repo review-builder to review a draft PR adding Ayni's manual builder signing workflow.
 Review first. Repeat with --approve DIGEST to authorize that exact preview.
 Use --json for noninteractive JSON, one record per line during watch.
 Select --workspace, --project, --conversation, --plan, --task and --attempt by ID.

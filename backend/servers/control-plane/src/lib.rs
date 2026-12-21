@@ -1,6 +1,7 @@
 //! Replacement M1 workflow control plane.
 
 pub mod broker;
+pub mod builder_signing;
 pub mod configuration;
 mod execution_diagnostics;
 pub mod gateway;
