@@ -168,9 +168,12 @@ async fn publish(c: &mut Cli, request: &Open) -> Result<Value> {
     result["workflow_digest"] = json!(review.workflow_digest);
     result["executor_image"] = json!(review.executor_image);
     result["next"] = json!(match receipt.state.as_str() {
-        "closed" => "The PR closed without merging. Review its history before choosing another proposal.",
-        "merged" => "Confirm the merged workflow. Manual dispatch and signature verification remain separate steps.",
-        _ => "Review the PR. Merge, manual dispatch and builder signature verification remain separate steps.",
+        "closed" =>
+            "The PR closed without merging. Review its history before choosing another proposal.",
+        "merged" =>
+            "Confirm the merged workflow. Manual dispatch and signature verification remain separate steps.",
+        _ =>
+            "Review the PR. Merge, manual dispatch and builder signature verification remain separate steps.",
     });
     Ok(result)
 }
