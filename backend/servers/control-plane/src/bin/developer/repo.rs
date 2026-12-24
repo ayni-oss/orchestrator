@@ -7,12 +7,16 @@ use v1::{
     runtime_preparation_service_client::RuntimePreparationServiceClient as Runtimes,
 };
 
+#[path = "repo/builder.rs"]
+mod builder;
 #[path = "repo/connect.rs"]
 mod connect;
 #[path = "repo/inspect.rs"]
 mod inspect;
 #[path = "repo/prepare.rs"]
 mod prepare;
+#[path = "repo/setup.rs"]
+mod setup;
 #[path = "repo/upgrade.rs"]
 mod upgrade;
 
@@ -30,9 +34,10 @@ pub(super) async fn execute(c: &mut Cli) -> Result<Value> {
         "repo attach" => attach(c, &selector).await,
         "repo inspect" => inspect::execute(c, &selector).await,
         "repo upgrade" => upgrade::execute(c, &selector).await,
+        "repo review-builder" => builder::execute(c, &selector).await,
         "repo prepare" => prepare::execute(c, &selector).await,
         _ => Err(Error::usage(
-            "Choose repo connect, status, allow, attach, inspect, upgrade or prepare.",
+            "Choose repo connect, status, allow, attach, inspect, upgrade, review-builder or prepare.",
         )),
     }
 }

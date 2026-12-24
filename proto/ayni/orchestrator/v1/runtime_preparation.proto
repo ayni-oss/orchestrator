@@ -8,6 +8,8 @@ service RuntimePreparationService {
   rpc GetRepositoryRuntime(GetRepositoryRuntimeRequest) returns (GetRepositoryRuntimeResponse);
   rpc ReviewRepositoryUpgrade(ReviewRepositoryUpgradeRequest) returns (ReviewRepositoryUpgradeResponse);
   rpc OpenRepositoryUpgrade(OpenRepositoryUpgradeRequest) returns (OpenRepositoryUpgradeResponse);
+  rpc ReviewBuilderSigning(ReviewBuilderSigningRequest) returns (ReviewBuilderSigningResponse);
+  rpc OpenBuilderSigning(OpenBuilderSigningRequest) returns (OpenBuilderSigningResponse);
   rpc GetRuntimeSigningPullRequest(GetRuntimeSigningPullRequestRequest) returns (GetRuntimeSigningPullRequestResponse);
   rpc OpenRuntimeSigningPullRequest(OpenRuntimeSigningPullRequestRequest) returns (OpenRuntimeSigningPullRequestResponse);
   rpc GetRepositoryRuntimeReceipt(GetRepositoryRuntimeReceiptRequest) returns (GetRepositoryRuntimeReceiptResponse);
@@ -365,4 +367,38 @@ message OpenRepositoryUpgradeResponse {
   string head_sha = 2;
   string branch = 3;
   string state = 4;
+}
+
+// Manual endorsement proposal. The server owns every byte of the workflow.
+message ReviewBuilderSigningRequest {
+  ReviewRepositoryUpgradeRequest source = 1;
+}
+
+message BuilderSigning {
+  ReviewRepositoryUpgradeRequest source = 1;
+  string repository = 2;
+  uint64 provider_repository_id = 3;
+  string branch = 4;
+  string title = 5;
+  string bot_login = 6;
+  uint64 bot_user_id = 7;
+  string path = 8;
+  string workflow = 9;
+  string workflow_digest = 10;
+  string executor_image = 11;
+  string release_version = 12;
+  string release_commit = 13;
+}
+
+message ReviewBuilderSigningResponse {
+  BuilderSigning review = 1;
+  bool publication_allowed = 2;
+}
+
+message OpenBuilderSigningRequest {
+  BuilderSigning review = 1;
+}
+
+message OpenBuilderSigningResponse {
+  OpenRepositoryUpgradeResponse pull_request = 1;
 }

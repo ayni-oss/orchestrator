@@ -376,7 +376,7 @@ async fn confirm_base(publisher: &Publisher, request: &Change<'_>) -> Result<(),
         return Ok(());
     }
     Err(Status::aborted(
-        "The target branch moved. Check ayni.lock again before publishing.",
+        "The target branch moved. Inspect it again before publishing.",
     ))
 }
 

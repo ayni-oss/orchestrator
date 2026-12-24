@@ -28,7 +28,10 @@ fn stale() -> Status {
     Status::aborted("The inspected source or upgrade changed. Inspect the base and review again.")
 }
 
-fn checked<'a>(input: &Source, inspected: &'a Inspection) -> Result<&'a InspectionResult, Status> {
+pub(super) fn checked<'a>(
+    input: &Source,
+    inspected: &'a Inspection,
+) -> Result<&'a InspectionResult, Status> {
     let result = inspected.result.as_ref().ok_or_else(stale)?;
     if (
         inspected.id.as_str(),
@@ -55,7 +58,7 @@ fn checked<'a>(input: &Source, inspected: &'a Inspection) -> Result<&'a Inspecti
     Ok(result)
 }
 
-async fn attached(
+pub(super) async fn attached(
     service: &WorkflowGrpc,
     context: &RequestContext,
     input: &Source,

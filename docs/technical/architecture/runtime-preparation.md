@@ -259,6 +259,25 @@ unreferenced Git object. A changed base requires inspection and review
 again. No worker receives the credential. Coding tasks still protect
 the policy, lock and dependency files.
 
+## Reviewing the 0.18.0 builder workflow
+
+The private `ReviewBuilderSigning` and `OpenBuilderSigning` RPCs support one
+[manual workflow proposal](../operations/developer-cli.md#review-a-signing-workflow-for-the-published-ayni-0180-builder)
+before a coding runtime exists. The control plane checks the attached public
+repository by numeric ID and name, the completed inspection, lock and policy
+bytes, stable release tag, exact release commit on `main` and absence of the
+workflow at that commit. Both CLI and control plane use the same embedded
+workflow. The server recomputes the full proposal on approval.
+
+Read access suffices for preview. Only a matching configured publication
+target and App identity can obtain a single-repository token with contents,
+pull requests and workflows write access for this proposal. Other publishers
+retain their existing permissions. The publisher checks the parent, signature,
+App, mode and every sibling in the root, `.github` and `.github/workflows`
+trees. Recovery accepts only the matching signed change. No workflow token
+reaches a task. Neither RPC dispatches Actions, signs an image or authorizes
+a runtime build. A maintainer can verify the public endorsement separately.
+
 ## Signing key update pull requests
 
 When the selected signing key differs from the repository trust policy, the

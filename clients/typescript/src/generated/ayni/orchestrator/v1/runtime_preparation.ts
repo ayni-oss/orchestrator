@@ -502,6 +502,40 @@ export interface OpenRepositoryUpgradeResponse {
   state: string;
 }
 
+/** Manual endorsement proposal. The server owns every byte of the workflow. */
+export interface ReviewBuilderSigningRequest {
+  source?: ReviewRepositoryUpgradeRequest | undefined;
+}
+
+export interface BuilderSigning {
+  source?: ReviewRepositoryUpgradeRequest | undefined;
+  repository: string;
+  providerRepositoryId: string;
+  branch: string;
+  title: string;
+  botLogin: string;
+  botUserId: string;
+  path: string;
+  workflow: string;
+  workflowDigest: string;
+  executorImage: string;
+  releaseVersion: string;
+  releaseCommit: string;
+}
+
+export interface ReviewBuilderSigningResponse {
+  review?: BuilderSigning | undefined;
+  publicationAllowed: boolean;
+}
+
+export interface OpenBuilderSigningRequest {
+  review?: BuilderSigning | undefined;
+}
+
+export interface OpenBuilderSigningResponse {
+  pullRequest?: OpenRepositoryUpgradeResponse | undefined;
+}
+
 function createBaseRuntimeSigner(): RuntimeSigner {
   return {
     id: "",
@@ -7150,6 +7184,615 @@ export const OpenRepositoryUpgradeResponse: MessageFns<OpenRepositoryUpgradeResp
   },
 };
 
+function createBaseReviewBuilderSigningRequest(): ReviewBuilderSigningRequest {
+  return { source: undefined };
+}
+
+export const ReviewBuilderSigningRequest: MessageFns<ReviewBuilderSigningRequest> = {
+  encode(message: ReviewBuilderSigningRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.source !== undefined) {
+      ReviewRepositoryUpgradeRequest.encode(message.source, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReviewBuilderSigningRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseReviewBuilderSigningRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.source = ReviewRepositoryUpgradeRequest.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ReviewBuilderSigningRequest {
+    return { source: isSet(object.source) ? ReviewRepositoryUpgradeRequest.fromJSON(object.source) : undefined };
+  },
+
+  toJSON(message: ReviewBuilderSigningRequest): unknown {
+    const obj: any = {};
+    if (message.source !== undefined) {
+      obj.source = ReviewRepositoryUpgradeRequest.toJSON(message.source);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ReviewBuilderSigningRequest>): ReviewBuilderSigningRequest {
+    return ReviewBuilderSigningRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ReviewBuilderSigningRequest>): ReviewBuilderSigningRequest {
+    const message = createBaseReviewBuilderSigningRequest();
+    message.source = (object.source !== undefined && object.source !== null)
+      ? ReviewRepositoryUpgradeRequest.fromPartial(object.source)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseBuilderSigning(): BuilderSigning {
+  return {
+    source: undefined,
+    repository: "",
+    providerRepositoryId: "0",
+    branch: "",
+    title: "",
+    botLogin: "",
+    botUserId: "0",
+    path: "",
+    workflow: "",
+    workflowDigest: "",
+    executorImage: "",
+    releaseVersion: "",
+    releaseCommit: "",
+  };
+}
+
+export const BuilderSigning: MessageFns<BuilderSigning> = {
+  encode(message: BuilderSigning, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.source !== undefined) {
+      ReviewRepositoryUpgradeRequest.encode(message.source, writer.uint32(10).fork()).join();
+    }
+    if (message.repository !== "") {
+      writer.uint32(18).string(message.repository);
+    }
+    if (message.providerRepositoryId !== "0") {
+      writer.uint32(24).uint64(message.providerRepositoryId);
+    }
+    if (message.branch !== "") {
+      writer.uint32(34).string(message.branch);
+    }
+    if (message.title !== "") {
+      writer.uint32(42).string(message.title);
+    }
+    if (message.botLogin !== "") {
+      writer.uint32(50).string(message.botLogin);
+    }
+    if (message.botUserId !== "0") {
+      writer.uint32(56).uint64(message.botUserId);
+    }
+    if (message.path !== "") {
+      writer.uint32(66).string(message.path);
+    }
+    if (message.workflow !== "") {
+      writer.uint32(74).string(message.workflow);
+    }
+    if (message.workflowDigest !== "") {
+      writer.uint32(82).string(message.workflowDigest);
+    }
+    if (message.executorImage !== "") {
+      writer.uint32(90).string(message.executorImage);
+    }
+    if (message.releaseVersion !== "") {
+      writer.uint32(98).string(message.releaseVersion);
+    }
+    if (message.releaseCommit !== "") {
+      writer.uint32(106).string(message.releaseCommit);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BuilderSigning {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseBuilderSigning();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.source = ReviewRepositoryUpgradeRequest.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.repository = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.providerRepositoryId = reader.uint64().toString();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.branch = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.title = reader.string();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.botLogin = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.botUserId = reader.uint64().toString();
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.path = reader.string();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.workflow = reader.string();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.workflowDigest = reader.string();
+            continue;
+          }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.executorImage = reader.string();
+            continue;
+          }
+          case 12: {
+            if (tag !== 98) {
+              break;
+            }
+
+            message.releaseVersion = reader.string();
+            continue;
+          }
+          case 13: {
+            if (tag !== 106) {
+              break;
+            }
+
+            message.releaseCommit = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): BuilderSigning {
+    return {
+      source: isSet(object.source) ? ReviewRepositoryUpgradeRequest.fromJSON(object.source) : undefined,
+      repository: isSet(object.repository) ? globalThis.String(object.repository) : "",
+      providerRepositoryId: isSet(object.providerRepositoryId)
+        ? globalThis.String(object.providerRepositoryId)
+        : isSet(object.provider_repository_id)
+        ? globalThis.String(object.provider_repository_id)
+        : "0",
+      branch: isSet(object.branch) ? globalThis.String(object.branch) : "",
+      title: isSet(object.title) ? globalThis.String(object.title) : "",
+      botLogin: isSet(object.botLogin)
+        ? globalThis.String(object.botLogin)
+        : isSet(object.bot_login)
+        ? globalThis.String(object.bot_login)
+        : "",
+      botUserId: isSet(object.botUserId)
+        ? globalThis.String(object.botUserId)
+        : isSet(object.bot_user_id)
+        ? globalThis.String(object.bot_user_id)
+        : "0",
+      path: isSet(object.path) ? globalThis.String(object.path) : "",
+      workflow: isSet(object.workflow) ? globalThis.String(object.workflow) : "",
+      workflowDigest: isSet(object.workflowDigest)
+        ? globalThis.String(object.workflowDigest)
+        : isSet(object.workflow_digest)
+        ? globalThis.String(object.workflow_digest)
+        : "",
+      executorImage: isSet(object.executorImage)
+        ? globalThis.String(object.executorImage)
+        : isSet(object.executor_image)
+        ? globalThis.String(object.executor_image)
+        : "",
+      releaseVersion: isSet(object.releaseVersion)
+        ? globalThis.String(object.releaseVersion)
+        : isSet(object.release_version)
+        ? globalThis.String(object.release_version)
+        : "",
+      releaseCommit: isSet(object.releaseCommit)
+        ? globalThis.String(object.releaseCommit)
+        : isSet(object.release_commit)
+        ? globalThis.String(object.release_commit)
+        : "",
+    };
+  },
+
+  toJSON(message: BuilderSigning): unknown {
+    const obj: any = {};
+    if (message.source !== undefined) {
+      obj.source = ReviewRepositoryUpgradeRequest.toJSON(message.source);
+    }
+    if (message.repository !== "") {
+      obj.repository = message.repository;
+    }
+    if (message.providerRepositoryId !== "0") {
+      obj.providerRepositoryId = message.providerRepositoryId;
+    }
+    if (message.branch !== "") {
+      obj.branch = message.branch;
+    }
+    if (message.title !== "") {
+      obj.title = message.title;
+    }
+    if (message.botLogin !== "") {
+      obj.botLogin = message.botLogin;
+    }
+    if (message.botUserId !== "0") {
+      obj.botUserId = message.botUserId;
+    }
+    if (message.path !== "") {
+      obj.path = message.path;
+    }
+    if (message.workflow !== "") {
+      obj.workflow = message.workflow;
+    }
+    if (message.workflowDigest !== "") {
+      obj.workflowDigest = message.workflowDigest;
+    }
+    if (message.executorImage !== "") {
+      obj.executorImage = message.executorImage;
+    }
+    if (message.releaseVersion !== "") {
+      obj.releaseVersion = message.releaseVersion;
+    }
+    if (message.releaseCommit !== "") {
+      obj.releaseCommit = message.releaseCommit;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<BuilderSigning>): BuilderSigning {
+    return BuilderSigning.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<BuilderSigning>): BuilderSigning {
+    const message = createBaseBuilderSigning();
+    message.source = (object.source !== undefined && object.source !== null)
+      ? ReviewRepositoryUpgradeRequest.fromPartial(object.source)
+      : undefined;
+    message.repository = object.repository ?? "";
+    message.providerRepositoryId = object.providerRepositoryId ?? "0";
+    message.branch = object.branch ?? "";
+    message.title = object.title ?? "";
+    message.botLogin = object.botLogin ?? "";
+    message.botUserId = object.botUserId ?? "0";
+    message.path = object.path ?? "";
+    message.workflow = object.workflow ?? "";
+    message.workflowDigest = object.workflowDigest ?? "";
+    message.executorImage = object.executorImage ?? "";
+    message.releaseVersion = object.releaseVersion ?? "";
+    message.releaseCommit = object.releaseCommit ?? "";
+    return message;
+  },
+};
+
+function createBaseReviewBuilderSigningResponse(): ReviewBuilderSigningResponse {
+  return { review: undefined, publicationAllowed: false };
+}
+
+export const ReviewBuilderSigningResponse: MessageFns<ReviewBuilderSigningResponse> = {
+  encode(message: ReviewBuilderSigningResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.review !== undefined) {
+      BuilderSigning.encode(message.review, writer.uint32(10).fork()).join();
+    }
+    if (message.publicationAllowed !== false) {
+      writer.uint32(16).bool(message.publicationAllowed);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReviewBuilderSigningResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseReviewBuilderSigningResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.review = BuilderSigning.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.publicationAllowed = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ReviewBuilderSigningResponse {
+    return {
+      review: isSet(object.review) ? BuilderSigning.fromJSON(object.review) : undefined,
+      publicationAllowed: isSet(object.publicationAllowed)
+        ? globalThis.Boolean(object.publicationAllowed)
+        : isSet(object.publication_allowed)
+        ? globalThis.Boolean(object.publication_allowed)
+        : false,
+    };
+  },
+
+  toJSON(message: ReviewBuilderSigningResponse): unknown {
+    const obj: any = {};
+    if (message.review !== undefined) {
+      obj.review = BuilderSigning.toJSON(message.review);
+    }
+    if (message.publicationAllowed !== false) {
+      obj.publicationAllowed = message.publicationAllowed;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<ReviewBuilderSigningResponse>): ReviewBuilderSigningResponse {
+    return ReviewBuilderSigningResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<ReviewBuilderSigningResponse>): ReviewBuilderSigningResponse {
+    const message = createBaseReviewBuilderSigningResponse();
+    message.review = (object.review !== undefined && object.review !== null)
+      ? BuilderSigning.fromPartial(object.review)
+      : undefined;
+    message.publicationAllowed = object.publicationAllowed ?? false;
+    return message;
+  },
+};
+
+function createBaseOpenBuilderSigningRequest(): OpenBuilderSigningRequest {
+  return { review: undefined };
+}
+
+export const OpenBuilderSigningRequest: MessageFns<OpenBuilderSigningRequest> = {
+  encode(message: OpenBuilderSigningRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.review !== undefined) {
+      BuilderSigning.encode(message.review, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): OpenBuilderSigningRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseOpenBuilderSigningRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.review = BuilderSigning.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): OpenBuilderSigningRequest {
+    return { review: isSet(object.review) ? BuilderSigning.fromJSON(object.review) : undefined };
+  },
+
+  toJSON(message: OpenBuilderSigningRequest): unknown {
+    const obj: any = {};
+    if (message.review !== undefined) {
+      obj.review = BuilderSigning.toJSON(message.review);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<OpenBuilderSigningRequest>): OpenBuilderSigningRequest {
+    return OpenBuilderSigningRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<OpenBuilderSigningRequest>): OpenBuilderSigningRequest {
+    const message = createBaseOpenBuilderSigningRequest();
+    message.review = (object.review !== undefined && object.review !== null)
+      ? BuilderSigning.fromPartial(object.review)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseOpenBuilderSigningResponse(): OpenBuilderSigningResponse {
+  return { pullRequest: undefined };
+}
+
+export const OpenBuilderSigningResponse: MessageFns<OpenBuilderSigningResponse> = {
+  encode(message: OpenBuilderSigningResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.pullRequest !== undefined) {
+      OpenRepositoryUpgradeResponse.encode(message.pullRequest, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): OpenBuilderSigningResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseOpenBuilderSigningResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.pullRequest = OpenRepositoryUpgradeResponse.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): OpenBuilderSigningResponse {
+    return {
+      pullRequest: isSet(object.pullRequest)
+        ? OpenRepositoryUpgradeResponse.fromJSON(object.pullRequest)
+        : isSet(object.pull_request)
+        ? OpenRepositoryUpgradeResponse.fromJSON(object.pull_request)
+        : undefined,
+    };
+  },
+
+  toJSON(message: OpenBuilderSigningResponse): unknown {
+    const obj: any = {};
+    if (message.pullRequest !== undefined) {
+      obj.pullRequest = OpenRepositoryUpgradeResponse.toJSON(message.pullRequest);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<OpenBuilderSigningResponse>): OpenBuilderSigningResponse {
+    return OpenBuilderSigningResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<OpenBuilderSigningResponse>): OpenBuilderSigningResponse {
+    const message = createBaseOpenBuilderSigningResponse();
+    message.pullRequest = (object.pullRequest !== undefined && object.pullRequest !== null)
+      ? OpenRepositoryUpgradeResponse.fromPartial(object.pullRequest)
+      : undefined;
+    return message;
+  },
+};
+
 /** Trusted local-operator setup for separate runtime preparation capabilities. */
 export type RuntimePreparationServiceService = typeof RuntimePreparationServiceService;
 export const RuntimePreparationServiceService = {
@@ -7209,6 +7852,28 @@ export const RuntimePreparationServiceService = {
     responseSerialize: (value: OpenRepositoryUpgradeResponse): Buffer =>
       Buffer.from(OpenRepositoryUpgradeResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): OpenRepositoryUpgradeResponse => OpenRepositoryUpgradeResponse.decode(value),
+  },
+  reviewBuilderSigning: {
+    path: "/ayni.orchestrator.v1.RuntimePreparationService/ReviewBuilderSigning" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ReviewBuilderSigningRequest): Buffer =>
+      Buffer.from(ReviewBuilderSigningRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ReviewBuilderSigningRequest => ReviewBuilderSigningRequest.decode(value),
+    responseSerialize: (value: ReviewBuilderSigningResponse): Buffer =>
+      Buffer.from(ReviewBuilderSigningResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ReviewBuilderSigningResponse => ReviewBuilderSigningResponse.decode(value),
+  },
+  openBuilderSigning: {
+    path: "/ayni.orchestrator.v1.RuntimePreparationService/OpenBuilderSigning" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: OpenBuilderSigningRequest): Buffer =>
+      Buffer.from(OpenBuilderSigningRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): OpenBuilderSigningRequest => OpenBuilderSigningRequest.decode(value),
+    responseSerialize: (value: OpenBuilderSigningResponse): Buffer =>
+      Buffer.from(OpenBuilderSigningResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): OpenBuilderSigningResponse => OpenBuilderSigningResponse.decode(value),
   },
   getRuntimeSigningPullRequest: {
     path: "/ayni.orchestrator.v1.RuntimePreparationService/GetRuntimeSigningPullRequest" as const,
@@ -7423,6 +8088,8 @@ export interface RuntimePreparationServiceServer extends UntypedServiceImplement
   getRepositoryRuntime: handleUnaryCall<GetRepositoryRuntimeRequest, GetRepositoryRuntimeResponse>;
   reviewRepositoryUpgrade: handleUnaryCall<ReviewRepositoryUpgradeRequest, ReviewRepositoryUpgradeResponse>;
   openRepositoryUpgrade: handleUnaryCall<OpenRepositoryUpgradeRequest, OpenRepositoryUpgradeResponse>;
+  reviewBuilderSigning: handleUnaryCall<ReviewBuilderSigningRequest, ReviewBuilderSigningResponse>;
+  openBuilderSigning: handleUnaryCall<OpenBuilderSigningRequest, OpenBuilderSigningResponse>;
   getRuntimeSigningPullRequest: handleUnaryCall<
     GetRuntimeSigningPullRequestRequest,
     GetRuntimeSigningPullRequestResponse
@@ -7529,6 +8196,36 @@ export interface RuntimePreparationServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: OpenRepositoryUpgradeResponse) => void,
+  ): ClientUnaryCall;
+  reviewBuilderSigning(
+    request: ReviewBuilderSigningRequest,
+    callback: (error: ServiceError | null, response: ReviewBuilderSigningResponse) => void,
+  ): ClientUnaryCall;
+  reviewBuilderSigning(
+    request: ReviewBuilderSigningRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ReviewBuilderSigningResponse) => void,
+  ): ClientUnaryCall;
+  reviewBuilderSigning(
+    request: ReviewBuilderSigningRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ReviewBuilderSigningResponse) => void,
+  ): ClientUnaryCall;
+  openBuilderSigning(
+    request: OpenBuilderSigningRequest,
+    callback: (error: ServiceError | null, response: OpenBuilderSigningResponse) => void,
+  ): ClientUnaryCall;
+  openBuilderSigning(
+    request: OpenBuilderSigningRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: OpenBuilderSigningResponse) => void,
+  ): ClientUnaryCall;
+  openBuilderSigning(
+    request: OpenBuilderSigningRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: OpenBuilderSigningResponse) => void,
   ): ClientUnaryCall;
   getRuntimeSigningPullRequest(
     request: GetRuntimeSigningPullRequestRequest,
