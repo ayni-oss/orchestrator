@@ -55,13 +55,13 @@ cannot open a new PR. See the [self-development checks](docs/technical/operation
 Dependent task preparation still uses a trusted local helper. The live
 two-repository workflow still needs qualification through the CLI.
 
-Runtime qualification is deployment-specific. The default Docker Desktop profile
-remains disabled after failed network-policy enforcement. The separate native
-arm64 Cilium profile has Node component and supervisor lifecycle evidence; live
-GitHub acquisition, private GHCR happy-path publication and the broader Rust
-workload envelope still need qualification. See
-[runtime packaging](deploy/images/runtime-preparation/README.md) for measured limits
-and exact artifact prerequisites, including the admitted Ayni 0.17.1 release with the Podman identity fix.
+Runtime qualification is deployment-specific. The local controller enables
+a development-only Docker Desktop profile. NetworkPolicy enforcement remains
+unqualified. The separate native arm64 Cilium profile has Node component and
+supervisor lifecycle evidence. Live GitHub acquisition, GHCR publication and
+the broader Rust workload still need qualification. See
+[runtime packaging](deploy/images/runtime-preparation/README.md) for measured
+limits and the currently admitted artifacts.
 
 The [M1–M8 foundation roadmap](docs/technical/history/backend-foundation-roadmap.md)
 is historical provenance. Its archival closes a planning phase, not product
@@ -88,6 +88,14 @@ Start from [PR #307](https://github.com/ayni-oss/orchestrator/pull/307) and
 its read-only plan validation. Keep all five milestones. Bring forward the
 parts of PLAN, RUN and OPS needed for a supervised single-task workflow.
 
+**Next test — [Ayni 0.18 runtime onboarding](docs/technical/operations/runtime-onboarding-test.md).**
+Before spending model tokens, qualify one published Ayni release across
+Ayni, Orchestrator and the sandbox. Use the CLI to inspect the merged heads,
+resolve signer trust and prepare verified coding runtimes for Orchestrator
+`alpha` and Ayni `main`, one at a time. Both must report execution ready
+at their recorded image digests after cleanup. Repeat the status check in a
+fresh session. Keep this test within Alpha 1 and track each target separately.
+
 | Delivery | Gate |
 | --- | --- |
 | 1.1 [Developer CLI](docs/technical/operations/developer-cli.md) | Complete a scoped existing-file task entirely from the terminal after installation. Retain the checked patch and evidence. |
@@ -97,8 +105,8 @@ parts of PLAN, RUN and OPS needed for a supervised single-task workflow.
 | 1.5 Signed delivery | Verify the App identity, tree, parent and signature before updating the expected head. Recover uncertain writes by reading GitHub. |
 | 1.6 Self-development qualification | Use the CLI for Orchestrator progress tests and offline `workflow-diagnostic --help` against `alpha`, then revise the same PR. Deliver Node language parsing regressions against Ayni `main`. |
 
-Qualify both committed Ayni 0.17.1 locks, trust, image digests, source and
-storage limits. Preserve manifests, policy and locks during generated tasks.
+Qualify the committed locks, trust, image digests, source and storage limits
+for the selected release. Preserve manifests, policy and locks during generated tasks.
 Record approvals, failures, candidate history, checks, GitHub URLs and heads,
 human edits and manual intervention. Patch export remains a fallback. Only
 verified real drafts count. Record Docker Desktop's NetworkPolicy limitation
