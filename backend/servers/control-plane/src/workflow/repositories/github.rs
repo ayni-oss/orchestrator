@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+mod builder;
+
 fn signing_pull_permissions(publish: bool) -> Value {
     if publish {
         json!({"contents":"write","pull_requests":"write","metadata":"read"})
@@ -364,6 +366,19 @@ impl Github {
         installation: u64,
         repository: u64,
     ) -> Result<(String, u64, bool), &'static str> {
+        let (login, id, permissions) = self.draft_author(installation, repository).await?;
+        Ok((
+            login,
+            id,
+            permissions["contents"] == "write" && permissions["pull_requests"] == "write",
+        ))
+    }
+
+    async fn draft_author(
+        &self,
+        installation: u64,
+        repository: u64,
+    ) -> Result<(String, u64, Value), &'static str> {
         let installed = self.installation(installation).await?;
         let slug = text(&installed, "app_slug", 100)?;
         if !slug
@@ -388,12 +403,7 @@ impl Github {
         if account["login"] != login || account["type"] != "Bot" {
             return Err("github_response_invalid");
         }
-        let permissions = &installed["permissions"];
-        Ok((
-            login,
-            id(&account, "id")?,
-            permissions["contents"] == "write" && permissions["pull_requests"] == "write",
-        ))
+        Ok((login, id(&account, "id")?, installed["permissions"].clone()))
     }
 
     pub(super) async fn installation_token(

@@ -17,6 +17,8 @@
       "GetRepositoryRuntime",
       "ReviewRepositoryUpgrade",
       "OpenRepositoryUpgrade",
+      "ReviewBuilderSigning",
+      "OpenBuilderSigning",
       "GetRuntimeSigningPullRequest",
       "OpenRuntimeSigningPullRequest",
       "GetRepositoryRuntimeReceipt",

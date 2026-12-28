@@ -85,7 +85,7 @@ impl Args {
             "repo status" => ("repo", 1),
             "repo allow" | "repo attach" => ("repo approve", 1),
             "repo inspect" => ("repo base", 1),
-            "repo upgrade" => ("repo base approve", 1),
+            "repo upgrade" | "repo review-builder" => ("repo base approve", 1),
             "repo prepare" => ("repo base seconds build registry signer approve", 1),
             "request" => (
                 "repo base file criterion seconds tokens approve",
@@ -110,6 +110,11 @@ impl Args {
 
     fn check(&self) -> Result<()> {
         let (keys, limit) = self.allowed_arguments()?;
+        if self.cmd == "repo review-builder"
+            && (self.get("base") != Some("main") || (self.pos.is_empty() && !self.flag("repo")))
+        {
+            return Err(Error::usage("Use repo review-builder ayni --base main."));
+        }
         if self.cmd == "repo upgrade"
             && (!self.flag("base") || (self.pos.is_empty() && !self.flag("repo")))
         {
@@ -212,6 +217,11 @@ mod tests {
             "repo upgrade org/tool",
             "repo upgrade org/tool --base main --build",
             "repo upgrade org/tool --base main --repo other",
+            "repo review-builder --base main",
+            "repo review-builder ayni",
+            "repo review-builder ayni --base alpha",
+            "repo review-builder ayni --base main --file workflow.yml",
+            "repo review-builder ayni --base main --dispatch",
             "publish --approve abc --approve xyz",
             "project",
             "status typo",

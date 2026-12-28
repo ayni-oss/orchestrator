@@ -107,6 +107,49 @@ Use `resume` after a lost response. Inspect the new base after maintainer
 merge, then review `repo prepare` separately. The upgrade itself starts
 no model call, coding job or runtime build.
 
+### Review a signing workflow for the published Ayni 0.18.0 builder
+
+The release archives and the OCI manifests have separate signatures.
+If you require a signed builder before preparing the first runtime, check
+the manifest for the selected architecture. For the original 0.18.0 release
+head, review a proposed manual signing workflow with
+
+```sh
+orchestrator repo inspect ayni --base main --json
+orchestrator repo review-builder ayni --base main --json
+```
+
+The preview includes the exact new file, diff, SHA-256 digest, base, App
+account and required grants. A read-only installation can inspect the proposal.
+When the project lacks a matching publisher or the App lacks a required
+grant, the CLI reports `publication_blocked` and returns no approval digest.
+Keep that setting for preview-only access.
+
+If authorized to publish, review the entire workflow and repeat the second
+command with `--approve DIGEST` using the returned approval digest. This
+opens a draft through the installed App. Existing PR checks may run.
+Use `resume` after a lost reply. A changed base or different workflow
+requires a new review. The command accepts no other workflow or release.
+
+Merging the draft and dispatching the workflow on `main` are separate
+maintainer decisions. Each dispatch checks the release, index and both
+Linux images against the attested archives before issuing fresh keyless
+signatures. The signatures endorse existing digests. They do not establish
+how the original images were built. Check the run and independently verify
+each public signature with Cosign before approving a runtime. For arm64 use
+
+```sh
+cosign verify \
+  --certificate-identity https://github.com/ayni-oss/ayni/.github/workflows/sign-release-builder.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/ayni-oss/ayni-builder@sha256:8b774fce61de2fabf024400e8f0f52033ce6f65bb8a0871cb20a0b2e6c7e8b9e
+```
+
+Repeat for the index and amd64 digests in the reviewed workflow. If a
+signature is missing or verification fails, stop and check the signing run.
+Inspect the current heads again before reviewing `repo prepare`. This
+release check is independent of the runtime certificate signer.
+
 ## Make and review a change
 
 ```sh

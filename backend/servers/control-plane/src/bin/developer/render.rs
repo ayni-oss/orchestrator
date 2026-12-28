@@ -11,15 +11,37 @@ fn clean(value: &Value) -> String {
         .collect()
 }
 
-pub(super) fn display(out: &mut impl Write, v: &Value) -> Result<bool> {
-    if let Some(patch) = v["patch"].as_str() {
-        for c in patch.chars() {
-            if !c.is_control() || matches!(c, '\n' | '\t') {
-                write!(out, "{c}")?;
-            } else {
-                write!(out, "{}", c.escape_default())?;
-            }
+fn patch(out: &mut impl Write, text: &str) -> Result<()> {
+    for c in text.chars() {
+        if !c.is_control() || matches!(c, '\n' | '\t') {
+            write!(out, "{c}")?;
+        } else {
+            write!(out, "{}", c.escape_default())?;
         }
+    }
+    Ok(())
+}
+
+pub(super) fn review(out: &mut impl Write, value: &Value) -> Result<()> {
+    // The added file appears in full in the diff. Keep JSON escapes out of the
+    // human review, including the interactive prompt before a write.
+    if let Some(diff) = value["workflow_diff"].as_str()
+        && let Some(mut metadata) = value.as_object().cloned()
+    {
+        metadata.remove("workflow");
+        metadata.remove("workflow_diff");
+        serde_json::to_writer_pretty(&mut *out, &metadata)?;
+        writeln!(out)?;
+        patch(out, diff)?;
+    } else {
+        serde_json::to_writer_pretty(out, value)?;
+    }
+    Ok(())
+}
+
+pub(super) fn display(out: &mut impl Write, v: &Value) -> Result<bool> {
+    if let Some(text) = v["patch"].as_str() {
+        patch(out, text)?;
     } else if let Some(rows) = v["projects"].as_array() {
         if rows.is_empty() {
             write!(
@@ -61,15 +83,21 @@ pub(super) fn display(out: &mut impl Write, v: &Value) -> Result<bool> {
             clean(&v["project"]),
             clean(&v["selection"]["project"])
         )?;
-    } else if v["approvalRequired"] == true {
+    } else if v["approvalRequired"] == true
+        || (v["state"] == "publication_blocked" && v["review"].is_object())
+    {
         writeln!(out, "Review {}", clean(&v["action"]))?;
-        serde_json::to_writer_pretty(&mut *out, &v["review"])?;
-        write!(
-            out,
-            "\n{}\n--approve {}",
-            clean(&v["next"]),
-            clean(&v["approvalDigest"])
-        )?;
+        review(out, &v["review"])?;
+        if v["approvalRequired"] == true {
+            write!(
+                out,
+                "\n{}\n--approve {}",
+                clean(&v["next"]),
+                clean(&v["approvalDigest"])
+            )?;
+        } else {
+            write!(out, "\nPublication blocked. {}", clean(&v["next"]))?;
+        }
     } else {
         return Ok(false);
     }
