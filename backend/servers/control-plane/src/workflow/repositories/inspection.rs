@@ -1,7 +1,9 @@
 //! Static Ayni evaluation over bounded immutable Git objects. This never executes repository code.
 use super::github::{Github, safe_path};
 use ayni_core::{AyniPolicy, EnvironmentLock, sha256_fingerprint};
+#[cfg(test)]
 use ayni_orchestrator_events::runtime_preparation::ADMITTED_AYNI_VERSION;
+const SUPPORTED_RELEASES: &str = "0.18.x";
 use ayni_orchestrator_workflow_postgres::store::{
     repositories::Repository,
     repository_inspections::{Finding, InspectionResult},
@@ -122,7 +124,7 @@ pub(super) async fn inspect(
             }
             Ok(None) => {
                 result.findings.push(finding("locked_input_missing", LOCK,
-                    format!("Commit every input referenced by the environment lock and regenerate it with Ayni {ADMITTED_AYNI_VERSION}.")));
+                    format!("Commit every input referenced by the environment lock and regenerate it with Ayni {SUPPORTED_RELEASES}.")));
                 return Ok(result);
             }
             Err(reason @ ("source_bounds_exceeded" | "source_path_unsupported")) => {
@@ -193,7 +195,9 @@ fn parse_policy(result: &mut InspectionResult, bytes: Option<&[u8]>) -> Option<A
             result.findings.push(finding(
                 "policy_missing",
                 POLICY,
-                format!("Commit .ayni.toml using Ayni {ADMITTED_AYNI_VERSION}, then inspect that commit."),
+                format!(
+                    "Commit .ayni.toml using Ayni {SUPPORTED_RELEASES}, then inspect that commit."
+                ),
             ));
             None
         }
@@ -208,7 +212,7 @@ fn parse_policy(result: &mut InspectionResult, bytes: Option<&[u8]>) -> Option<A
                 result.findings.push(finding(
                     "policy_invalid",
                     POLICY,
-                    format!("Repair the policy using Ayni {ADMITTED_AYNI_VERSION} and commit the corrected file."),
+                    format!("Repair the policy using Ayni {SUPPORTED_RELEASES} and commit the corrected file."),
                 ));
                 None
             }
@@ -223,7 +227,7 @@ fn parse_lock(result: &mut InspectionResult, bytes: Option<&[u8]>) -> Option<Env
             result.findings.push(finding(
                 "lock_missing",
                 LOCK,
-                format!("Run ayni env lock with Ayni {ADMITTED_AYNI_VERSION} and commit .ayni.lock and its input files."),
+                format!("Run ayni env lock with Ayni {SUPPORTED_RELEASES} and commit .ayni.lock and its input files."),
             ));
             None
         }
@@ -233,7 +237,7 @@ fn parse_lock(result: &mut InspectionResult, bytes: Option<&[u8]>) -> Option<Env
             if let Ok(lock) = serde_json::from_slice::<EnvironmentLock>(bytes) {
                 Some(lock)
             } else {
-                result.findings.push(finding("lock_invalid_or_unsupported", LOCK, format!("Regenerate and commit the lock with Ayni {ADMITTED_AYNI_VERSION}. The lock must have a valid schema, recipe and fingerprint.")));
+                result.findings.push(finding("lock_invalid_or_unsupported", LOCK, format!("Regenerate and commit the lock with Ayni {SUPPORTED_RELEASES}. The lock must have a valid schema, recipe and fingerprint.")));
                 None
             }
         }
@@ -267,13 +271,11 @@ fn summarize_lock(result: &mut InspectionResult, lock: &EnvironmentLock) {
             "Bind the environment lock to the root .ayni.toml policy before runtime preparation.",
         ));
     }
-    if lock.ayni_version() != ADMITTED_AYNI_VERSION {
+    if !ayni_environment::staged::supports_runtime_version(lock.ayni_version()) {
         result.findings.push(finding(
             "ayni_version_unsupported",
             LOCK,
-            format!(
-                "Regenerate the lock with Ayni {ADMITTED_AYNI_VERSION} before runtime preparation."
-            ),
+            "Use a stable Ayni 0.18.x release with exact deployment pins and regenerate the lock.",
         ));
     }
 }
@@ -294,7 +296,7 @@ fn summarize_trust(
                     result.findings.push(finding("trust_fingerprint_mismatch", LOCK, "Review the public certificate trust policy and regenerate the lock to bind its exact trust fingerprint."));
                 }
             }
-            Err(_) => result.findings.push(finding("trust_invalid", POLICY, format!("Configure valid public certificate trust key identifiers and public keys with Ayni {ADMITTED_AYNI_VERSION}."))),
+            Err(_) => result.findings.push(finding("trust_invalid", POLICY, format!("Configure valid public certificate trust key identifiers and public keys with Ayni {SUPPORTED_RELEASES}."))),
         }
 }
 
@@ -414,12 +416,12 @@ pub(super) fn validate_inputs(
                 .any(|source| !source_digest_matches(source, files))
             {
                 result.findings.push(finding("locked_input_digest_mismatch", LOCK,
-                    format!("Regenerate the lock with Ayni {ADMITTED_AYNI_VERSION} from the committed generic tool and package source files. Their bytes must match the declared digests.")));
+                    format!("Regenerate the lock with Ayni {SUPPORTED_RELEASES} from the committed generic tool and package source files. Their bytes must match the declared digests.")));
             }
         }
         Err(_) => {
             result.findings.push(finding("lock_inputs_or_platform_invalid", LOCK,
-                format!("Regenerate the lock from these committed input bytes with Ayni {ADMITTED_AYNI_VERSION} and include the control-plane host architecture in its platforms. Locked input digests and host architecture must both validate.")));
+                format!("Regenerate the lock from these committed input bytes with Ayni {SUPPORTED_RELEASES} and include the control-plane host architecture in its platforms. Locked input digests and host architecture must both validate.")));
         }
     }
     Ok(())

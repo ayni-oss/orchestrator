@@ -7,10 +7,9 @@ use crate::{
     oci::{self, Layout},
     source, transport,
 };
-use ayni_core::{AyniPolicy, EnvironmentCertificateEnvelope, sha256_fingerprint};
+use ayni_core::{AyniPolicy, EnvironmentCertificateEnvelope, EnvironmentLock, sha256_fingerprint};
 use ayni_orchestrator_events::runtime_preparation::{
-    ADMITTED_AYNI_VERSION, BuildMilestone, Evidence, FrozenInputs, RuntimeProfile, StageClaim,
-    StageReport,
+    BuildMilestone, Evidence, FrozenInputs, RuntimeProfile, StageClaim, StageReport,
 };
 use ayni_orchestrator_registry::Credentials;
 use serde::{Deserialize, Serialize};
@@ -65,8 +64,15 @@ pub async fn execute(client: &WorkerClient, claim: &StageClaim) -> Result<StageR
     {
         return Err(Failure::InvalidInput);
     }
-    let profile: RuntimeProfile = serde_json::from_str(&claim.operation.frozen.profile_json)
-        .map_err(|_| Failure::InvalidInput)?;
+    let frozen = &claim.operation.frozen;
+    let profile: RuntimeProfile =
+        serde_json::from_str(&frozen.profile_json).map_err(|_| Failure::InvalidInput)?;
+    verify_frozen_pin(
+        &frozen.lock,
+        &frozen.lock_digest,
+        &frozen.lock_fingerprint,
+        &profile.ayni_version,
+    )?;
     let seconds = remaining_seconds(claim)?;
     match claim.attempt.stage.as_str() {
         "acquire_source" => acquire_source(client, claim, seconds).await,
@@ -81,6 +87,27 @@ pub async fn execute(client: &WorkerClient, claim: &StageClaim) -> Result<StageR
         // supervisor reads bounded launcher-owned results after pod completion.
         _ => Err(Failure::InvalidInput),
     }
+}
+
+// Check the frozen version before fetching source, building or exercising any
+// publication capability. Each source mount is also checked against this digest.
+fn verify_frozen_pin(
+    lock_json: &str,
+    digest: &str,
+    fingerprint: &str,
+    version: &str,
+) -> Result<(), Failure> {
+    if !ayni_environment::staged::supports_runtime_version(version)
+        || sha256_fingerprint(lock_json.as_bytes()) != digest
+    {
+        return Err(Failure::InvalidInput);
+    }
+    let lock: EnvironmentLock =
+        serde_json::from_str(lock_json).map_err(|_| Failure::InvalidInput)?;
+    if lock.ayni_version() != version || lock.fingerprint() != fingerprint {
+        return Err(Failure::SourceIdentityMismatch);
+    }
+    Ok(())
 }
 
 fn remaining_seconds(claim: &StageClaim) -> Result<u64, Failure> {
@@ -294,6 +321,14 @@ async fn pull(
     }))
 }
 
+fn verify_executable(root: &Path, digest: &str) -> Result<(), Failure> {
+    let executable = oci::read_beneath(root, "usr/local/bin/ayni", 256 * 1024 * 1024)?;
+    if sha256_fingerprint(executable) != digest {
+        return Err(Failure::ArtifactInvalid);
+    }
+    Ok(())
+}
+
 async fn build(
     client: &WorkerClient,
     claim: &StageClaim,
@@ -308,6 +343,20 @@ async fn build(
     }
     client.build_progress(BuildMilestone::VerifyInputs).await;
     verify_locked_source(root, &claim.operation.frozen)?;
+    // Only the pinned builder CLI may run. Candidate bytes are verified
+    // separately after export, without executing the candidate.
+    verify_executable(Path::new("/"), &profile.trusted_cli_sha256)?;
+    let version = command::checked(
+        "/usr/local/bin/ayni",
+        &["--version".into()],
+        Path::new("/"),
+        &BTreeMap::new(),
+        seconds.min(30),
+    )
+    .await?;
+    if version.trim_ascii_end() != format!("ayni {}", profile.ayni_version).as_bytes() {
+        return Err(Failure::ArtifactInvalid);
+    }
     let image = format!("localhost/ayni-runtime:{}", claim.operation.id);
     let environment = BTreeMap::from([
         ("HOME".into(), "/home/podman".into()),
@@ -417,10 +466,7 @@ async fn freeze(
     )
     .await?;
     let root = Path::new("/outputs/bundle/rootfs");
-    let executable = oci::read_beneath(root, "usr/local/bin/ayni", 256 * 1024 * 1024)?;
-    if sha256_fingerprint(executable) != profile.trusted_cli_sha256 {
-        return Err(Failure::ArtifactInvalid);
-    }
+    verify_executable(root, &profile.trusted_cli_sha256)?;
     let manifest = oci::read_beneath(
         root,
         "etc/ayni/protected-content.manifest",
@@ -439,7 +485,7 @@ async fn freeze(
     )?)
     .map_err(|_| Failure::ArtifactInvalid)?;
     if unsigned.certificate.lock_fingerprint != claim.operation.frozen.lock_fingerprint
-        || unsigned.certificate.ayni_version != ADMITTED_AYNI_VERSION
+        || unsigned.certificate.ayni_version != profile.ayni_version
         || unsigned.certificate.platform != profile.platform
         || unsigned.certificate.protected_content_root != expected_root
     {
@@ -479,13 +525,14 @@ fn certify(claim: &StageClaim, profile: &RuntimeProfile) -> Result<StageResult, 
         ayni_executable_digest: &profile.trusted_cli_sha256,
         protected_content_root: &claim.operation.evidence.protected_content_root,
     };
-    let layer = ayni_environment::staged::certify_filesystem(
+    let layer = ayni_environment::staged::certify_filesystem_for_version(
         Path::new("/inputs/frozen/bundle/rootfs"),
         &lock,
         &trust,
         &expectations,
         &frozen.signer_key_id,
         seed,
+        &profile.ayni_version,
     )
     .map_err(|error| rejected(certifier_diagnostic(&error.message)))?;
     layer
@@ -568,7 +615,7 @@ async fn finalize(
     )?)
     .map_err(|_| Failure::ArtifactInvalid)?;
     if report.platform != profile.platform
-        || report.ayni_version != ADMITTED_AYNI_VERSION
+        || report.ayni_version != profile.ayni_version
         || report.layer_digest != claim.operation.evidence.certification_layer_digest
         || report.schema_version != "1"
         || report.lock_fingerprint != claim.operation.frozen.lock_fingerprint
@@ -724,6 +771,38 @@ pub fn failure_report(client: &WorkerClient, reason: Failure) -> StageReport {
 mod tests {
     use super::*;
     type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    #[test]
+    fn frozen_patch_and_tool_digest_are_exact_before_execution() -> TestResult {
+        let json = include_str!("../../../../dev/fixtures/runtime-preparation/source/.ayni.lock");
+        let lock: EnvironmentLock = serde_json::from_str(json)?;
+        let digest = sha256_fingerprint(json.as_bytes());
+        let version = lock.ayni_version();
+        let other_patch = if version == "0.18.0" {
+            "0.18.1"
+        } else {
+            "0.18.0"
+        };
+        verify_frozen_pin(json, &digest, lock.fingerprint(), version)?;
+        assert_eq!(
+            verify_frozen_pin(json, &digest, lock.fingerprint(), other_patch),
+            Err(Failure::SourceIdentityMismatch)
+        );
+        assert!(verify_frozen_pin(json, &digest, lock.fingerprint(), "0.18.x").is_err());
+        assert!(verify_frozen_pin(json, "changed", lock.fingerprint(), version).is_err());
+        assert!(verify_frozen_pin(json, &digest, "changed", version).is_err());
+        let root = tempfile::tempdir()?;
+        fs::create_dir_all(root.path().join("usr/local/bin"))?;
+        let cli = root.path().join("usr/local/bin/ayni");
+        fs::write(&cli, b"trusted")?;
+        let expected = sha256_fingerprint(b"trusted");
+        verify_executable(root.path(), &expected)?;
+        fs::write(&cli, b"modified")?;
+        assert_eq!(
+            verify_executable(root.path(), &expected),
+            Err(Failure::ArtifactInvalid)
+        );
+        Ok(())
+    }
     #[test]
     fn retained_candidates_are_exact_and_never_replace_publication_reconciliation() -> TestResult {
         let digest = oci::digest(b"manifest");

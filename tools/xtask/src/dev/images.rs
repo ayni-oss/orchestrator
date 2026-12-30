@@ -320,6 +320,6 @@ fn build_runtime(identity: &str, source: &Path) -> Result<serde_json::Value> {
         )?;
         references.push(load(&reference)?);
     }
-    let values = serde_json::json!({"ayni-orchestrator":{"runtimePreparation":{"enabled":true,"localDevelopment":true,"publicEgress":true,"profile":{"profile_id":"rootless-podman-vfs-userns-local-development-v1","qualified":false,"platform":"linux/arm64","worker_image":references[0],"verifier_image":references[1],"executor_image":pin("linux_arm64_executor_image")?,"trusted_cli_sha256":format!("sha256:{}",pin("linux_arm64_cli_sha256")?)}}}});
+    let values = serde_json::json!({"ayni-orchestrator":{"runtimePreparation":{"enabled":true,"localDevelopment":true,"publicEgress":true,"profile":{"profile_id":"rootless-podman-vfs-userns-local-development-v1","qualified":false,"platform":"linux/arm64","ayni_version":pin("cli_version")?,"worker_image":references[0],"verifier_image":references[1],"executor_image":pin("linux_arm64_executor_image")?,"trusted_cli_sha256":format!("sha256:{}",pin("linux_arm64_cli_sha256")?)}}}});
     Ok(values)
 }

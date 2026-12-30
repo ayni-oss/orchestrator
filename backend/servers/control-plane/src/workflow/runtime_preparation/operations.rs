@@ -1,8 +1,7 @@
 use super::{RequestContext, WorkflowGrpc, profile::RuntimeConfiguration, v1};
 use ayni_core::{AyniPolicy, EnvironmentLock, sha256_fingerprint};
 use ayni_orchestrator_events::runtime_preparation::{
-    ADMITTED_AYNI_VERSION, BUILD_REPORT_KEY, BUILD_STEPS, BuildMilestone, BuildReport,
-    FreezeInputs, FrozenFile, Operation,
+    BUILD_REPORT_KEY, BUILD_STEPS, BuildMilestone, BuildReport, FreezeInputs, FrozenFile, Operation,
 };
 use ayni_orchestrator_workflow_postgres::store::{
     runtime_preparations::Start, runtime_signers::Signer,
@@ -128,7 +127,7 @@ pub(super) async fn start(
     context: &RequestContext,
     value: &v1::StartRuntimePreparationRequest,
 ) -> Result<Operation, Status> {
-    start_reviewed(service, context, value, None).await
+    start_reviewed(service, context, value, None, None).await
 }
 
 pub(super) async fn start_reviewed(
@@ -136,6 +135,7 @@ pub(super) async fn start_reviewed(
     context: &RequestContext,
     value: &v1::StartRuntimePreparationRequest,
     reviewed: Option<(u64, u64)>,
+    reviewed_profile: Option<&str>,
 ) -> Result<Operation, Status> {
     let command = start_command(value);
     if let Some(operation) = service
@@ -146,9 +146,16 @@ pub(super) async fn start_reviewed(
     {
         return Ok(operation);
     }
-    let profile = RuntimeConfiguration::from_environment()?;
+    let inspected = service
+        .store
+        .get_runtime_inspection_by_id(&value.inspection_id)
+        .await
+        .map_err(|e| context.store(&e))?;
+    let version = validate_inspection(&inspected, &value.repository_id)?;
+    let profile = RuntimeConfiguration::from_environment()?.select(version)?;
+    profile.validate_review(reviewed_profile)?;
     profile.admit(&value.platform, value.max_seconds, value.max_builds)?;
-    let inputs = admission_source(service, context, value).await?;
+    let inputs = admission_source(service, context, value, &inspected).await?;
     let frozen = freeze_inputs(service, context, value, &profile, inputs).await?;
     service
         .store
@@ -161,13 +168,8 @@ async fn admission_source(
     service: &WorkflowGrpc,
     context: &RequestContext,
     value: &v1::StartRuntimePreparationRequest,
+    inspected: &ayni_orchestrator_workflow_postgres::store::repository_inspections::Inspection,
 ) -> Result<super::super::repositories::RuntimeSourceInputs, Status> {
-    let inspected = service
-        .store
-        .get_runtime_inspection_by_id(&value.inspection_id)
-        .await
-        .map_err(|e| context.store(&e))?;
-    validate_inspection(&inspected, &value.repository_id)?;
     let repository = service
         .store
         .inspection_repository(&value.repository_id)
@@ -203,7 +205,7 @@ async fn freeze_inputs(
         .map_err(|_| Status::failed_precondition("committed policy is invalid"))?;
     let lock = std::str::from_utf8(&inputs.lock)
         .map_err(|_| Status::failed_precondition("committed lock is invalid"))?;
-    validate_trust(policy, lock, &signer)?;
+    validate_trust(policy, lock, &signer, &profile.ayni_version)?;
     Ok(FreezeInputs {
         expected_signer_revision: signer.revision,
         source_tree: inputs.tree_sha,
@@ -223,19 +225,10 @@ async fn freeze_inputs(
     })
 }
 
-fn require_admitted_version(version: &str) -> Result<(), Status> {
-    if version != ADMITTED_AYNI_VERSION {
-        return Err(Status::failed_precondition(format!(
-            "regenerate and commit the lock with Ayni {ADMITTED_AYNI_VERSION}, then inspect that commit before runtime preparation"
-        )));
-    }
-    Ok(())
-}
-
-fn validate_inspection(
-    inspection: &ayni_orchestrator_workflow_postgres::store::repository_inspections::Inspection,
+fn validate_inspection<'a>(
+    inspection: &'a ayni_orchestrator_workflow_postgres::store::repository_inspections::Inspection,
     repository_id: &str,
-) -> Result<(), Status> {
+) -> Result<&'a str, Status> {
     if inspection.repository_id != repository_id || inspection.state != "completed" {
         return Err(Status::failed_precondition(
             "completed frozen repository inspection required",
@@ -244,7 +237,11 @@ fn validate_inspection(
     let result = inspection.result.as_ref().ok_or_else(|| {
         Status::failed_precondition("completed frozen repository inspection required")
     })?;
-    require_admitted_version(&result.ayni_version)?;
+    if !ayni_environment::staged::supports_runtime_version(&result.ayni_version) {
+        return Err(Status::failed_precondition(
+            "a stable Ayni 0.18.x lock is required",
+        ));
+    }
     if result.findings.iter().any(|finding| {
         !matches!(
             finding.code.as_str(),
@@ -255,10 +252,15 @@ fn validate_inspection(
             "resolve retained static inspection findings before runtime preparation",
         ));
     }
-    Ok(())
+    Ok(&result.ayni_version)
 }
 
-fn validate_trust(policy: &str, lock: &str, signer: &Signer) -> Result<(), Status> {
+fn validate_trust(
+    policy: &str,
+    lock: &str,
+    signer: &Signer,
+    expected_version: &str,
+) -> Result<(), Status> {
     let invalid = || {
         Status::failed_precondition(
             "selected signer must match the committed nonempty certificate trust policy and lock",
@@ -272,7 +274,11 @@ fn validate_trust(policy: &str, lock: &str, signer: &Signer) -> Result<(), Statu
         .environment_certificate_trust_policy()
         .map_err(|_| invalid())?;
     let lock: EnvironmentLock = serde_json::from_str(lock).map_err(|_| invalid())?;
-    require_admitted_version(lock.ayni_version())?;
+    if lock.ayni_version() != expected_version {
+        return Err(Status::failed_precondition(
+            "source lock differs from the selected Ayni release",
+        ));
+    }
     let key = decode_public_key(&signer.public_key).ok_or_else(invalid)?;
     if trust.is_empty()
         || !trust.trusts_key(&signer.key_id, &key)
@@ -342,7 +348,7 @@ mod tests {
                 policy_digest: String::new(),
                 lock_digest: String::new(),
                 lock_fingerprint: String::new(),
-                ayni_version: ADMITTED_AYNI_VERSION.into(),
+                ayni_version: "0.18.0".into(),
                 lock_schema: String::new(),
                 tools: vec![],
                 trust_key_ids: vec![],
@@ -358,7 +364,18 @@ mod tests {
         };
         assert!(validate_inspection(&inspection, "repository").is_ok());
         assert!(validate_inspection(&inspection, "another-repository").is_err());
-        for unsupported in ["0.17.1", "0.18.0-rc.1", "0.18.1", "0.19.0"] {
+        for version in ["0.18.0", "0.18.1", "0.18.314"] {
+            inspection
+                .result
+                .as_mut()
+                .unwrap_or_else(|| panic!("fixture result"))
+                .ayni_version = version.into();
+            assert_eq!(
+                validate_inspection(&inspection, "repository").ok(),
+                Some(version)
+            );
+        }
+        for unsupported in ["0.17.1", "0.18.0-rc.1", "0.18.01", "0.19.0"] {
             inspection
                 .result
                 .as_mut()
@@ -368,13 +385,13 @@ mod tests {
                 panic!("unexpected admission of {unsupported}");
             };
             assert_eq!(error.code(), tonic::Code::FailedPrecondition);
-            assert!(error.message().contains(ADMITTED_AYNI_VERSION));
+            assert!(error.message().contains("0.18.x"));
         }
         inspection
             .result
             .as_mut()
             .unwrap_or_else(|| panic!("fixture result"))
-            .ayni_version = ADMITTED_AYNI_VERSION.into();
+            .ayni_version = "0.18.0".into();
         inspection
             .result
             .as_mut()

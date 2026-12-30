@@ -50,7 +50,7 @@ fn preflight(
     source: &inspect::Source,
     input: &v1::RepositoryInspectionResult,
 ) -> Result<Option<Value>> {
-    if input.ayni_version == ADMITTED_AYNI_VERSION {
+    if ayni_environment::staged::supports_runtime_version(&input.ayni_version) {
         let blocked = inspect::blocked(input, false);
         return Ok(Some(json!({
             "action":ACTION, "state":"already_current", "approvalRequired":false,

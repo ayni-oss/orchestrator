@@ -45,7 +45,7 @@ Follow `repo status REPO` through independent verification and cleanup.
 
 `StartRepositoryRuntime` retains one reviewed, bounded branch preparation
 intent and its original receipt in PostgreSQL. Source revision, registry/signer
-revisions, platform and build/replacement allowances are captured. The control
+revisions, profile digest, platform and build/replacement allowances are captured. The control
 plane claims a leased step, resolves the selected branch, checks the reviewed
 commit when supplied, persists the
 exact SHA, runs canonical inspection and admits canonical runtime preparation.
@@ -188,10 +188,35 @@ destination before discovery or publication. For `ayni-oss/sandbox`, a connectio
 at `ghcr.io/ayni-oss` yields `ghcr.io/ayni-oss/sandbox`. Reuse and verification bind
 to that complete destination; a connection never supplies a package override.
 
-`GetRuntimeProfile` supplies the deployment's runtime profile status,
-platform and pinned executor image. The CLI preparation preview includes
-these inputs and the selected registry and signing key. Use `--registry ID`
-and `--signer ID` to disambiguate connections.
+### Selecting an exact runtime
+
+Static inspection accepts stable 0.18.x releases. The selector in
+`GetRuntimeProfile` comes from the inspected lock. An empty selector returns
+the deployment default for discovery. A requested patch must have its own
+exact pins. There is no nearest-patch fallback.
+
+The primary `runtimePreparation.profile` defines the platform, verifier,
+limits, worker image, executor image, Ayni version and trusted CLI digest.
+To support another patch, add an entry to `profile.additional_releases`
+with `ayni_version`, `worker_image`, `executor_image` and `trusted_cli_sha256`.
+Use a worker built with that exact CLI. Check the release provenance,
+extracted executable checksum, builder signature and architecture digest
+before deploying it. The shared detached verifier must understand the patch.
+Duplicate versions and ambiguous image or executable identities are rejected.
+
+The CLI preview includes the release, trusted CLI digest, platform, executor
+image and a digest over the entire selected profile. Use `--registry ID`
+and `--signer ID` to disambiguate connections. Admission compares this digest
+again and checks the fetched lock against the selection. Only the selected
+profile is frozen. A change to a different release leaves this approval intact.
+Replays return the original operation before considering current settings.
+Previously frozen profiles without a version retain 0.18.0. Pending reviews
+without a profile digest need a new preview before admission.
+
+The verifier checks the exact lock, signed certificate, executable and managed
+evidence. The certifier and verifier share the 256 MiB regular-file limit
+with a 1 GiB allowance for canonical preparation group archives. Every byte
+counts against the shared 8 GiB inventory limit.
 
 ### Local development exception
 

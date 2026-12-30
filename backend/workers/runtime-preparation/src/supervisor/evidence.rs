@@ -5,6 +5,7 @@ use kube::api::LogParams;
 #[derive(Deserialize)]
 struct Content {
     state: String,
+    ayni_version: String,
     policy_digest: String,
     lock_digest: String,
     lock_fingerprint: String,
@@ -126,6 +127,8 @@ fn content(c: &StageClaim, logs: &str, report: &mut StageReport) -> Result<(), F
         return Ok(());
     }
     if parsed.policy_digest != c.operation.frozen.policy_digest
+        || !ayni_environment::staged::supports_runtime_version(&profile.ayni_version)
+        || parsed.ayni_version != profile.ayni_version
         || parsed.lock_digest != c.operation.frozen.lock_digest
         || parsed.lock_fingerprint != c.operation.frozen.lock_fingerprint
         || parsed.executable_digest != profile.trusted_cli_sha256
@@ -150,10 +153,17 @@ fn compatibility(c: &StageClaim, logs: &str, report: &mut StageReport) -> Result
     let value: serde_json::Value =
         serde_json::from_str(logs.trim()).map_err(|_| Failure::CompatibilityFailed)?;
     if value.get("state").and_then(serde_json::Value::as_str) == Some("managed_compatible") {
-        report.outcome = "completed".into();
-        report.safe_reason.clear();
         let profile: RuntimeProfile = serde_json::from_str(&c.operation.frozen.profile_json)
             .map_err(|_| Failure::InvalidInput)?;
+        let version = value.get("ayni_version");
+        if !ayni_environment::staged::supports_runtime_version(&profile.ayni_version)
+            || match version {
+                Some(reported) => reported.as_str() != Some(profile.ayni_version.as_str()),
+                None => super::has_explicit_version(c)?,
+            }
+        {
+            return Err(Failure::CompatibilityFailed);
+        }
         for (key, expected) in [
             ("source_digest", c.operation.evidence.source_digest.as_str()),
             (
@@ -184,6 +194,8 @@ fn compatibility(c: &StageClaim, logs: &str, report: &mut StageReport) -> Result
         {
             return Err(Failure::CompatibilityFailed);
         }
+        report.outcome = "completed".into();
+        report.safe_reason.clear();
         report.evidence.managed_check_digest = digest.into();
         report.evidence.managed_compatible = true;
     } else {
@@ -191,4 +203,67 @@ fn compatibility(c: &StageClaim, logs: &str, report: &mut StageReport) -> Result
         report.safe_reason = "compatibility_failed".into();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::supervisor::pods::tests::claim;
+    use serde_json::json;
+
+    fn report(c: &StageClaim) -> StageReport {
+        StageReport {
+            binding: Supervisor::binding(c, "fixture"),
+            outcome: "failed".into(),
+            safe_reason: "execution_failed".into(),
+            evidence: Evidence::default(),
+        }
+    }
+
+    #[test]
+    fn independent_probes_must_report_the_exact_frozen_patch()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut c = claim("verify_content")?;
+        let mut profile: serde_json::Value =
+            serde_json::from_str(&c.operation.frozen.profile_json)?;
+        profile["ayni_version"] = json!("0.18.1");
+        c.operation.frozen.profile_json = profile.to_string();
+        let mut logs = json!({
+            "state":"content_verified", "policy_digest":"fixture", "lock_digest":"fixture",
+            "lock_fingerprint":"fixture", "certificate_digest":"fixture", "manifest_digest":"fixture",
+            "executable_digest":"fixture", "platform":"linux/arm64", "ayni_version":"0.18.1",
+        });
+        let mut result = report(&c);
+        content(&c, &logs.to_string(), &mut result)?;
+        assert!(result.evidence.content_verified);
+        logs["ayni_version"] = json!("0.18.0");
+        assert_eq!(
+            content(&c, &logs.to_string(), &mut report(&c)),
+            Err(Failure::ArtifactInvalid)
+        );
+
+        let mut c = claim("verify_compatibility")?;
+        let mut logs = json!({
+            "state":"managed_compatible", "source_digest":"", "lock_fingerprint":"fixture",
+            "certificate_digest":"", "platform":"linux/arm64",
+            "artifact_digest":ayni_core::sha256_fingerprint(b"result"),
+        });
+        // Only a previously frozen probe may omit this field.
+        compatibility(&c, &logs.to_string(), &mut report(&c))?;
+        c.operation.frozen.profile_json = profile.to_string();
+        assert_eq!(
+            compatibility(&c, &logs.to_string(), &mut report(&c)),
+            Err(Failure::CompatibilityFailed)
+        );
+        logs["ayni_version"] = json!("0.18.0");
+        assert_eq!(
+            compatibility(&c, &logs.to_string(), &mut report(&c)),
+            Err(Failure::CompatibilityFailed)
+        );
+        logs["ayni_version"] = json!("0.18.1");
+        let mut result = report(&c);
+        compatibility(&c, &logs.to_string(), &mut result)?;
+        assert!(result.evidence.managed_compatible);
+        Ok(())
+    }
 }

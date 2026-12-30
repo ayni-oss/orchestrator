@@ -91,6 +91,7 @@ fn receipt_replay_cannot_rebind_the_reviewed_build() {
     let settings = v1::StartRepositoryRuntimeRequest {
         repository_id: "catalog".into(),
         expected_commit_sha: "a".repeat(40),
+        expected_profile_digest: format!("sha256:{}", "a".repeat(64)),
         expected_registry_revision: 2,
         expected_signer_revision: 3,
         allow_build: true,
@@ -110,6 +111,16 @@ fn receipt_replay_cannot_rebind_the_reviewed_build() {
         ..Default::default()
     };
     assert!(check_receipt(&request, &receipt).is_ok());
+    receipt
+        .settings
+        .get_or_insert_default()
+        .expected_profile_digest
+        .clear();
+    assert!(check_receipt(&request, &receipt).is_err());
+    receipt
+        .settings
+        .get_or_insert_default()
+        .expected_profile_digest = request.expected_profile_digest.clone();
     receipt.settings.get_or_insert_default().allow_replace = true;
     assert!(check_receipt(&request, &receipt).is_err());
 }

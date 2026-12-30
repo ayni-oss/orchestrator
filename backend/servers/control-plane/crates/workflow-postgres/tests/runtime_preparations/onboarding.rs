@@ -20,6 +20,7 @@ async fn repository_onboarding_retains_one_grant_and_recovers_fenced_steps() -> 
         expected_commit_sha: "a".repeat(40),
         expected_registry_revision: 1,
         expected_signer_revision: 1,
+        expected_profile_digest: hash("reviewed profile"),
     };
     let command = key();
     let original = f

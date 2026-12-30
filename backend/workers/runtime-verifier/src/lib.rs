@@ -7,6 +7,7 @@ use ayni_core::{
     AyniPolicy, EnvironmentCertificateEnvelope, EnvironmentCertificateTrustPolicy,
     PrebuiltRuntimeIdentity, sha256_fingerprint,
 };
+use ayni_environment::staged::{protected_file_limit, supports_runtime_version};
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -15,7 +16,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const VERSION: &str = "0.18.0";
 const SOURCE_FILE_BYTES: u64 = 512 * 1024;
 const SOURCE_TOTAL_BYTES: u64 = 8 * 1024 * 1024;
 const EXECUTABLE_BYTES: u64 = 256 * 1024 * 1024;
@@ -50,6 +50,7 @@ pub struct Options {
     pub source: PathBuf,
     pub expected_platform: String,
     pub expected_cli_sha256: String,
+    pub expected_ayni_version: String,
 }
 
 impl Options {
@@ -65,6 +66,7 @@ impl Options {
             source: "/source".into(),
             expected_platform: platform.into(),
             expected_cli_sha256: String::new(),
+            expected_ayni_version: String::new(),
         };
         let mut seen = std::collections::BTreeSet::new();
         let mut args = args.into_iter();
@@ -77,6 +79,7 @@ impl Options {
                 "--source" if !value.is_empty() => result.source = value.into(),
                 "--expected-platform" => result.expected_platform = value,
                 "--expected-cli-sha256" => result.expected_cli_sha256 = value,
+                "--expected-ayni-version" => result.expected_ayni_version = value,
                 _ => return Err(Reason::InvalidArguments),
             }
         }
@@ -88,6 +91,9 @@ impl Options {
         }
         if !digest(&result.expected_cli_sha256) {
             return Err(Reason::InvalidArguments);
+        }
+        if !supports_runtime_version(&result.expected_ayni_version) {
+            return Err(Reason::UnsupportedAyniVersion);
         }
         Ok(result)
     }
@@ -189,7 +195,9 @@ fn inspect(options: &Options, evidence: &mut Evidence) -> Result<(), Reason> {
     if lock.repository().contract_path != ".ayni.toml" {
         return Err(Reason::LockInvalid);
     }
-    if lock.ayni_version() != VERSION {
+    if !supports_runtime_version(&options.expected_ayni_version)
+        || lock.ayni_version() != options.expected_ayni_version
+    {
         return Err(Reason::UnsupportedAyniVersion);
     }
     if lock.certificate_trust_policy().fingerprint != trust.fingerprint() {
@@ -201,7 +209,12 @@ fn inspect(options: &Options, evidence: &mut Evidence) -> Result<(), Reason> {
         ayni_environment::MAX_CERTIFICATE_BYTES,
         true,
     )?;
-    let certificate = verify_certificate(&bytes, &trust, &options.expected_platform)?;
+    let certificate = verify_certificate(
+        &bytes,
+        &trust,
+        &options.expected_platform,
+        &options.expected_ayni_version,
+    )?;
     evidence.certificate_digest = sha256_fingerprint(&bytes);
     let manifest = bounded(
         Path::new(MANIFEST),
@@ -217,10 +230,15 @@ fn inspect(options: &Options, evidence: &mut Evidence) -> Result<(), Reason> {
         metadata_digest: evidence.certificate_digest.clone(),
         certificate,
     };
-    ayni_environment::prebuilt::verify(&runtime, &lock, &trust)
-        .map_err(|_| Reason::ContentInvalid)?;
+    ayni_environment::prebuilt::verify_for_version(
+        &runtime,
+        &lock,
+        &trust,
+        &options.expected_ayni_version,
+    )
+    .map_err(|_| Reason::ContentInvalid)?;
     evidence.platform.clone_from(&options.expected_platform);
-    evidence.ayni_version = VERSION.into();
+    evidence.ayni_version = lock.ayni_version().into();
     Ok(())
 }
 
@@ -228,6 +246,7 @@ fn verify_certificate(
     bytes: &[u8],
     trust: &EnvironmentCertificateTrustPolicy,
     platform: &str,
+    expected_version: &str,
 ) -> Result<EnvironmentCertificateEnvelope, Reason> {
     let certificate = decode_certificate(bytes)?;
     certificate
@@ -236,7 +255,9 @@ fn verify_certificate(
     if certificate.certificate.platform != platform {
         return Err(Reason::UnsupportedPlatform);
     }
-    if certificate.certificate.ayni_version != VERSION {
+    if !supports_runtime_version(expected_version)
+        || certificate.certificate.ayni_version != expected_version
+    {
         return Err(Reason::UnsupportedAyniVersion);
     }
     Ok(certificate)
@@ -362,6 +383,15 @@ fn bound_source(root: &Path) -> Result<(), Reason> {
     Ok(())
 }
 
+fn charge_protected_file(path: &Path, length: u64, total: u64) -> Result<u64, Reason> {
+    let logical = path.to_str().ok_or(Reason::InputPathUnsupported)?;
+    let next = total.saturating_add(length);
+    if length > protected_file_limit(logical) || next > PROTECTED_TOTAL_BYTES {
+        return Err(Reason::InputBoundsExceeded);
+    }
+    Ok(next)
+}
+
 fn bound_protected() -> Result<(), Reason> {
     let mut pending: Vec<_> = ayni_environment::PROTECTED_FILE_ROOTS
         .iter()
@@ -381,10 +411,7 @@ fn bound_protected() -> Result<(), Reason> {
             Err(_) => return Err(Reason::InputUnavailable),
         };
         if metadata.is_file() {
-            bytes = bytes.saturating_add(metadata.len());
-            if metadata.len() > EXECUTABLE_BYTES || bytes > PROTECTED_TOTAL_BYTES {
-                return Err(Reason::InputBoundsExceeded);
-            }
+            bytes = charge_protected_file(&path, metadata.len(), bytes)?;
         } else if metadata.is_dir() {
             for item in fs::read_dir(path).map_err(|_| Reason::InputUnavailable)? {
                 if pending.len() >= ayni_environment::MAX_PROTECTED_MANIFEST_ENTRIES {

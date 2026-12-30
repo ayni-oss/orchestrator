@@ -5,8 +5,20 @@
 {{- $qualified := and (eq $profile.profile_id "rootless-podman-vfs-userns-v1") $profile.qualified }}
 {{- $development := and ($runtimePreparation.localDevelopment | default false) (eq $profile.profile_id "rootless-podman-vfs-userns-local-development-v1") (not $profile.qualified) }}
 {{- if not (or $qualified $development) }}{{ fail "runtime preparation requires an explicitly qualified profile or an opted-in local-development profile" }}{{ end }}
-{{- range $image := list .Values.runtimePreparation.profile.worker_image .Values.runtimePreparation.profile.executor_image .Values.runtimePreparation.profile.verifier_image }}
+{{- if gt (len (toJson $profile)) 16384 }}{{ fail "runtime preparation profile exceeds 16384 bytes" }}{{ end }}
+{{- $identities := dict "ayni_version" (dict) "worker_image" (dict) "executor_image" (dict) "trusted_cli_sha256" (dict) }}
+{{- range $release := concat (list $profile) ($profile.additional_releases | default list) }}
+{{- $patch := trimPrefix "0.18." $release.ayni_version }}
+{{- if and (eq (len $patch) 20) (gt $patch "18446744073709551615") }}{{ fail "Ayni patch exceeds the supported version range" }}{{ end }}
+{{- range $image := list $release.worker_image $release.executor_image $profile.verifier_image }}
 {{- if not (regexMatch "@sha256:[a-f0-9]{64}$" $image) }}{{ fail "runtime preparation images must use immutable digests" }}{{ end }}
+{{- end }}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $release.trusted_cli_sha256) }}{{ fail "runtime preparation requires the exact CLI digest" }}{{ end }}
+{{- range $field, $seen := $identities }}
+{{- $identity := last (splitList "@" (index $release $field)) }}
+{{- if hasKey $seen $identity }}{{ fail (printf "duplicate runtime release %s identity" $field) }}{{ end }}
+{{- $_ := set $seen $identity true }}
+{{- end }}
 {{- end }}
 apiVersion: v1
 kind: Namespace

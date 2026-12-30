@@ -13,6 +13,13 @@ mod execution;
 mod tests;
 mod validation;
 
+pub(super) fn validate_profile_digest(value: &str) -> Result<(), StoreError> {
+    if !validation::sha(value) {
+        return Err(StoreError::InvalidInput("runtime_profile_digest"));
+    }
+    Ok(())
+}
+
 fn verified(op: &Operation) -> bool {
     op.state == "ready" && op.evidence.managed_compatible && op.evidence.content_verified
 }

@@ -65,12 +65,22 @@ async fn review(c: &Cli, selector: &str) -> Result<(v1::StartRepositoryRuntimeRe
         .ok_or_else(|| Error::blocked("Run repo inspect for this branch before preparing it."))?;
     let input = checked_inputs(&source, &inspection)?;
     let profile = Runtimes::new(c.channel.clone())
-        .get_runtime_profile(v1::GetRuntimeProfileRequest {})
+        .get_runtime_profile(v1::GetRuntimeProfileRequest {
+            ayni_version: input.ayni_version.clone(),
+        })
         .await?
         .into_inner();
     if !profile.enabled {
         return Err(Error::blocked(
             "Runtime preparation is disabled on this deployment.",
+        ));
+    }
+    if profile.ayni_version != input.ayni_version
+        || profile.profile_digest.is_empty()
+        || profile.trusted_cli_sha256.is_empty()
+    {
+        return Err(Error::blocked(
+            "The deployment has no exact runtime pins for this lock.",
         ));
     }
     let registry = registry(c).await?;
@@ -88,6 +98,7 @@ async fn review(c: &Cli, selector: &str) -> Result<(v1::StartRepositoryRuntimeRe
         platform: profile.platform,
         branch: source.branch,
         expected_commit_sha: source.commit,
+        expected_profile_digest: profile.profile_digest,
         max_seconds: seconds,
         max_builds: u32::from(build),
         allow_build: build,
@@ -102,6 +113,8 @@ async fn review(c: &Cli, selector: &str) -> Result<(v1::StartRepositoryRuntimeRe
     let preview = json!({
         "repository":source.repository.full_name,"repository_id":request.repository_id,
         "branch":request.branch,"commit":request.expected_commit_sha,"connection_revision":request.expected_connection_revision,
+        "ayni_version":profile.ayni_version,"trusted_cli_sha256":profile.trusted_cli_sha256,
+        "profile_digest":request.expected_profile_digest,
         "lock_digest":input.lock_digest,"policy_digest":input.policy_digest,"lock_fingerprint":input.lock_fingerprint,
         "registry_id":registry.id,"registry_revision":registry.revision,"destination":destination,
         "signer_id":signer.id,"key_id":signer.key_id,"public_key":signer.public_key,"signer_revision":signer.revision,

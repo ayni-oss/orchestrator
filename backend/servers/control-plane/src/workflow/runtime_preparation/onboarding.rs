@@ -20,6 +20,7 @@ pub(super) fn settings(value: v1::StartRepositoryRuntimeRequest) -> Settings {
         expected_commit_sha: value.expected_commit_sha,
         expected_registry_revision: value.expected_registry_revision,
         expected_signer_revision: value.expected_signer_revision,
+        expected_profile_digest: value.expected_profile_digest,
     }
 }
 pub(super) fn public(run: Run) -> v1::RepositoryRuntimeRun {
@@ -42,6 +43,7 @@ pub(super) fn public(run: Run) -> v1::RepositoryRuntimeRun {
             expected_commit_sha: s.expected_commit_sha,
             expected_registry_revision: s.expected_registry_revision,
             expected_signer_revision: s.expected_signer_revision,
+            expected_profile_digest: s.expected_profile_digest,
         }),
         state: run.state,
         safe_reason: run.safe_reason,
@@ -197,6 +199,7 @@ async fn admit(service: &WorkflowGrpc, r: &Run) -> Result<String, &'static str> 
             &context,
             &request,
             Some((r.registry_revision, r.signer_revision)),
+            Some(&s.expected_profile_digest),
         )
         .await
         .map_err(|status| {

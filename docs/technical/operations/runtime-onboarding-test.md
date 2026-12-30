@@ -34,15 +34,16 @@ gh pr view 136 --repo ayni-oss/ayni --json state,mergeable,mergeStateStatus
 gh release view --repo ayni-oss/ayni --json tagName,isDraft,isPrerelease,assets,url
 ```
 
-Check the latest stable 0.18 patch. If unpublished, diagnose the Release
+Check the exact stable 0.18 patch required by each lock. If unpublished, diagnose the Release
 Please conflict and lock refresh in Ayni. Keep release metadata under its
 normal automation and leave merges to the maintainer. Prepare compatibility
 work in parallel. Block final pins and runtime builds until release validation
 passes. Never label an unreleased checkout or a 0.17.1 image as 0.18.
 
-Record the exact tag and source commit, verified Linux amd64 and arm64 archive
+For each patch, record the exact tag and source commit, verified Linux amd64 and arm64 archive
 checksums, extracted arm64 CLI checksum and signed arm64 builder manifest
 digest. Check the CLI version, lock format and worker contract together.
+Select [exact runtime profiles](../architecture/runtime-preparation.md#selecting-an-exact-runtime) for the patches being exercised.
 Keep these inputs fixed for the test.
 
 ## 2. Upgrade the projects together
@@ -53,11 +54,11 @@ the latest integration commit. Keep Ayni independently useful.
 | Project | Work and check |
 | --- | --- |
 | Ayni `main` | Verify Release Please updated the workspace version, Cargo lock and managed lock together. Exercise the checkout CLI via `cargo run --locked -p ayni-cli --`. Check the published artifacts against the tagged source. |
-| Orchestrator `alpha` | Update [release inputs](../../../tools/xtask/ayni-tool.json), both Ayni dependencies in the control plane, runtime preparation worker and verifier, and `Cargo.lock`. Align inspection, runtime admission, certificate verification, diagnostics and tests. The current rejection test explicitly includes 0.18.0. Test the admitted version and reject mismatches. Preserve retained operations. |
-| Sandbox `main` | Refresh the lock with the same CLI. Run its independent arithmetic baseline and managed checks. Keep this a small control before larger Rust workloads. |
+| Orchestrator `alpha` | Check the [default runtime and library pins](../../../tools/xtask/ayni-tool.json). Verify all six library dependencies and `Cargo.lock` against the pinned source. Exercise the exact selected patch and reject mixed lock, certificate, CLI and evidence versions. Preserve retained operations. |
+| Sandbox `main` | Verify the lock with its exact CLI. Run its independent arithmetic baseline and managed checks. Keep this a small control before larger Rust workloads. |
 
-Regenerate all three root locks plus the Orchestrator locks under
-`dev/fixtures/{runtime-preparation,task-quality}/source`. Use the selected CLI,
+When their inputs change, regenerate the affected root locks and the Orchestrator locks under
+`dev/fixtures/{runtime-preparation,task-quality}/source`. Use each lock’s exact CLI,
 each repository’s pinned tools and its existing immutable provisioning base.
 The inspected locks record mise 2026.6.14 for Ayni and 2026.10.25 for
 Orchestrator and the sandbox. Check those values again after release.

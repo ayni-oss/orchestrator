@@ -55,6 +55,7 @@ pub(super) fn read_prepared(expected: &Expected) -> Result<Prepared, Failure> {
         || marker.lock_fingerprint != expected.lock
         || marker.certificate_digest != expected.certificate
         || marker.platform != expected.platform
+        || marker.ayni_version != expected.ayni_version
         || !canonical_digest(&marker.tree_digest)
     {
         return Err(Failure::SourceIdentityMismatch);

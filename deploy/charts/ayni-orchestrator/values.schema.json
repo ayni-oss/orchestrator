@@ -515,6 +515,7 @@
           "required": [
             "profile_id",
             "platform",
+            "ayni_version",
             "worker_image",
             "executor_image",
             "verifier_image",
@@ -533,17 +534,34 @@
             "platform": {
               "type": "string"
             },
+            "ayni_version": {
+              "$ref": "#/$defs/runtimeVersion"
+            },
             "worker_image": {
-              "type": "string"
+              "anyOf": [{"const": ""}, {"$ref": "#/$defs/runtimeImage"}]
             },
             "executor_image": {
-              "type": "string"
+              "anyOf": [{"const": ""}, {"$ref": "#/$defs/runtimeImage"}]
             },
             "verifier_image": {
-              "type": "string"
+              "anyOf": [{"const": ""}, {"$ref": "#/$defs/runtimeImage"}]
             },
             "trusted_cli_sha256": {
-              "type": "string"
+              "anyOf": [{"const": ""}, {"$ref": "#/$defs/runtimeCliDigest"}]
+            },
+            "additional_releases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["ayni_version", "worker_image", "executor_image", "trusted_cli_sha256"],
+                "properties": {
+                  "ayni_version": {"$ref": "#/$defs/runtimeVersion"},
+                  "worker_image": {"$ref": "#/$defs/runtimeImage"},
+                  "executor_image": {"$ref": "#/$defs/runtimeImage"},
+                  "trusted_cli_sha256": {"$ref": "#/$defs/runtimeCliDigest"}
+                }
+              }
             },
             "qualified": {
               "type": "boolean"
@@ -641,6 +659,20 @@
     }
   },
   "$defs": {
+    "runtimeVersion": {
+      "type": "string",
+      "pattern": "^0[.]18[.](0|[1-9][0-9]{0,19})$"
+    },
+    "runtimeImage": {
+      "type": "string",
+      "maxLength": 584,
+      "pattern": "^[a-z0-9._-]+(/[a-z0-9._-]+)*@sha256:[a-f0-9]{64}$",
+      "not": {"pattern": "(^|/)[.]{1,2}(/|@)"}
+    },
+    "runtimeCliDigest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
     "resources": {
       "type": "object",
       "additionalProperties": false,

@@ -11,6 +11,7 @@ pub(super) fn validate_artifact(
     let valid = metadata.execution_mode == ExecutionMode::Managed
         && metadata.environment_lock_fingerprint.as_deref() == Some(expected.lock.as_str())
         && metadata.ayni_version == inputs.lock.ayni_version()
+        && metadata.ayni_version == expected.ayni_version
         && metadata.contract_digest == inputs.policy_digest
         && metadata.repository_root == WORKSPACE
         && metadata.invocation.command == "check"

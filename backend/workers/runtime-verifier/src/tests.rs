@@ -5,7 +5,7 @@ use ed25519_dalek::SigningKey;
 use std::collections::BTreeMap;
 
 fn certificate() -> (Vec<u8>, EnvironmentCertificateTrustPolicy) {
-    certificate_for(VERSION)
+    certificate_for("0.18.0")
 }
 
 fn certificate_for(version: &str) -> (Vec<u8>, EnvironmentCertificateTrustPolicy) {
@@ -30,13 +30,19 @@ fn certificate_for(version: &str) -> (Vec<u8>, EnvironmentCertificateTrustPolicy
 }
 
 #[test]
-fn signed_certificates_must_match_the_admitted_release() {
-    let (bytes, trust) = certificate();
-    verify_certificate(&bytes, &trust, "linux/arm64").unwrap();
-    for version in ["0.17.1", "0.18.0-rc.1", "0.18.1"] {
+fn signed_certificates_must_match_the_exact_supported_patch() {
+    for (version, other) in [("0.18.0", "0.18.1"), ("0.18.1", "0.18.0")] {
+        let (bytes, trust) = certificate_for(version);
+        verify_certificate(&bytes, &trust, "linux/arm64", version).unwrap();
+        assert_eq!(
+            verify_certificate(&bytes, &trust, "linux/arm64", other).unwrap_err(),
+            Reason::UnsupportedAyniVersion
+        );
+    }
+    for version in ["0.17.1", "0.18.0-rc.1", "0.19.0"] {
         let (bytes, trust) = certificate_for(version);
         assert_eq!(
-            verify_certificate(&bytes, &trust, "linux/arm64").unwrap_err(),
+            verify_certificate(&bytes, &trust, "linux/arm64", version).unwrap_err(),
             Reason::UnsupportedAyniVersion
         );
     }
@@ -149,11 +155,25 @@ fn trusted_cli_identity_is_required_and_unknown_flags_are_rejected() {
         Options::parse(Vec::new()).unwrap_err(),
         Reason::ExpectedCliDigestRequired
     );
-    let args = [
+    let mut args = vec![
         "--expected-cli-sha256".into(),
         format!("sha256:{}", "0".repeat(64)),
     ];
-    assert!(Options::parse(args).is_ok());
+    assert_eq!(
+        Options::parse(args.clone()).unwrap_err(),
+        Reason::UnsupportedAyniVersion
+    );
+    args.push("--expected-ayni-version".into());
+    for version in ["0.18.0", "0.18.1", "0.18.127"] {
+        let parsed = Options::parse(args.iter().cloned().chain([version.into()])).unwrap();
+        assert_eq!(parsed.expected_ayni_version, version);
+    }
+    for version in ["0.18.x", "0.18.01", "0.19.0", "0.18.1-rc.1"] {
+        assert_eq!(
+            Options::parse(args.iter().cloned().chain([version.into()])).unwrap_err(),
+            Reason::UnsupportedAyniVersion
+        );
+    }
     assert_eq!(
         Options::parse(["--execute".into(), "candidate".into()]).unwrap_err(),
         Reason::InvalidArguments
@@ -167,7 +187,10 @@ fn official_fixture_inputs_validate_with_matching_public_trust() {
         .canonicalize()
         .unwrap();
     let lock = ayni_environment::read_lock(&root).unwrap();
-    assert_eq!(lock.ayni_version(), VERSION);
+    let pins: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../tools/xtask/ayni-tool.json")).unwrap();
+    assert_eq!(lock.ayni_version(), pins["cli_version"].as_str().unwrap());
+    assert!(supports_runtime_version(lock.ayni_version()));
     let policy = AyniPolicy::parse(&fs::read_to_string(root.join(".ayni.toml")).unwrap()).unwrap();
     let trust = policy.environment_certificate_trust_policy().unwrap();
     assert!(!trust.is_empty());
@@ -193,11 +216,42 @@ fn missing_public_trust_is_rejected_before_lock_or_candidate_evaluation() {
         source: root.path().into(),
         expected_platform: "linux/arm64".into(),
         expected_cli_sha256: format!("sha256:{}", "0".repeat(64)),
+        expected_ayni_version: "0.18.0".into(),
     });
     assert_eq!(evidence.state, "invalid");
     assert_eq!(evidence.reason, Reason::TrustRequired);
     assert!(evidence.executable_digest.is_empty());
     assert!(evidence.policy_digest.starts_with("sha256:"));
+}
+
+#[test]
+fn protected_archives_share_a_total_budget_and_keep_the_cli_bound() {
+    let group = "a".repeat(64);
+    let base = Path::new("/opt/ayni/preparation").join(&group);
+    let limit = 1024 * 1024 * 1024;
+    for name in ["cache.tar", "outputs.tar"] {
+        let archive = base.join(name);
+        assert_eq!(charge_protected_file(&archive, limit, 0), Ok(limit));
+        assert_eq!(
+            charge_protected_file(&archive, limit + 1, 0),
+            Err(Reason::InputBoundsExceeded)
+        );
+        assert_eq!(
+            charge_protected_file(&archive, limit, PROTECTED_TOTAL_BYTES - limit + 1),
+            Err(Reason::InputBoundsExceeded)
+        );
+    }
+    for path in [
+        PathBuf::from(EXECUTABLE),
+        base.join("tool"),
+        base.join("nested/cache.tar"),
+        PathBuf::from("/opt/ayni/preparation/other/outputs.tar"),
+    ] {
+        assert_eq!(
+            charge_protected_file(&path, EXECUTABLE_BYTES + 1, 0),
+            Err(Reason::InputBoundsExceeded)
+        );
+    }
 }
 
 #[test]
