@@ -233,6 +233,7 @@ fn runtime() -> Result<()> {
         "runtimePreparation.profile.worker_image=local/worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "runtimePreparation.profile.executor_image=local/executor@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "runtimePreparation.profile.verifier_image=local/probe@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "runtimePreparation.profile.trusted_cli_sha256=sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     ];
     render(CHART, "test", &values, false)?;
     values.push("runtimePreparation.localDevelopment=true");
@@ -247,8 +248,54 @@ fn runtime() -> Result<()> {
     values.push("runtimePreparation.profile.qualified=true");
     render(CHART, "test", &values, false)?;
     values.pop();
+    runtime_releases(&values)?;
     signers(&values)?;
     namespace_hash()
+}
+
+fn runtime_releases(values: &[&str]) -> Result<()> {
+    let mut options = values.to_vec();
+    options.extend([
+        "runtimePreparation.profile.additional_releases[0].ayni_version=0.18.1",
+        "runtimePreparation.profile.additional_releases[0].worker_image=local/patch-worker@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "runtimePreparation.profile.additional_releases[0].executor_image=local/patch-executor@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    ]);
+    render(CHART, "test", &options, false)?;
+    options.push("runtimePreparation.profile.additional_releases[0].trusted_cli_sha256=sha256:1111111111111111111111111111111111111111111111111111111111111111");
+    let text = render(CHART, "test", &options, true)?;
+    contains(
+        document(&text, "ConfigMap", "control-plane-config")?,
+        &[
+            "ORCHESTRATOR_RUNTIME_PROFILE_JSON",
+            "0.18.0",
+            "additional_releases",
+            "0.18.1",
+            "local/patch-worker@sha256:",
+            "local/patch-executor@sha256:",
+        ],
+        &[],
+    )?;
+    contains(
+        document(&text, "Deployment", "runtime-preparation-supervisor")?,
+        &["local/worker@sha256:"],
+        &["local/patch-worker"],
+    )?;
+    for invalid in [
+        "runtimePreparation.profile.ayni_version=0.18.01",
+        "runtimePreparation.profile.trusted_cli_sha256=",
+        "runtimePreparation.profile.additional_releases[0].ayni_version=0.18.0",
+        "runtimePreparation.profile.additional_releases[0].ayni_version=0.18.1-rc.1",
+        "runtimePreparation.profile.additional_releases[0].ayni_version=0.18.18446744073709551616",
+        "runtimePreparation.profile.additional_releases[0].worker_image=worker:latest",
+        "runtimePreparation.profile.additional_releases[0].executor_image=mirror/executor@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "runtimePreparation.profile.additional_releases[0].trusted_cli_sha256=sha256:short",
+        "runtimePreparation.profile.additional_releases[0].qualified=true",
+    ] {
+        options.push(invalid);
+        render(CHART, "test", &options, false)?;
+        options.pop();
+    }
+    Ok(())
 }
 
 fn signers(values: &[&str]) -> Result<()> {

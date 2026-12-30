@@ -45,15 +45,24 @@ impl v1::runtime_preparation_service_server::RuntimePreparationService for Workf
         request: Request<v1::GetRuntimeProfileRequest>,
     ) -> Result<Response<v1::GetRuntimeProfileResponse>, Status> {
         let context = RequestContext::new(&request);
-        let profile = profile::RuntimeConfiguration::from_environment().ok();
-        let result = profile.map_or_else(v1::GetRuntimeProfileResponse::default, |profile| {
+        let result = if let Ok(profile) = profile::RuntimeConfiguration::from_environment() {
+            let mut version = request.get_ref().ayni_version.clone();
+            if version.is_empty() {
+                version.clone_from(&profile.ayni_version);
+            }
+            let profile = profile.select(&version)?;
             v1::GetRuntimeProfileResponse {
-                enabled: true,
+                profile_digest: profile.fingerprint()?,
                 development_only: profile.development_only(),
+                enabled: true,
+                ayni_version: profile.ayni_version,
+                trusted_cli_sha256: profile.trusted_cli_sha256,
                 platform: profile.platform,
                 executor_image: profile.executor_image,
             }
-        });
+        } else {
+            v1::GetRuntimeProfileResponse::default()
+        };
         Ok(context.response(result))
     }
 

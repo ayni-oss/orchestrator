@@ -135,6 +135,22 @@ fn active_deadline(c: &StageClaim, profile: &RuntimeProfile) -> Result<u64, Fail
     .map_err(|_| Failure::ExecutionDeadline)?;
     deadline_seconds(c.attempt.deadline_unix_ms, now, profile.max_seconds)
 }
+fn content_command(c: &StageClaim, profile: &RuntimeProfile) -> Result<Value, Failure> {
+    let mut args = vec![
+        "/trusted/ayni-runtime-verifier",
+        "--source",
+        "/source",
+        "--expected-platform",
+        &profile.platform,
+        "--expected-cli-sha256",
+        &profile.trusted_cli_sha256,
+    ];
+    if super::has_explicit_version(c)? {
+        args.extend(["--expected-ayni-version", &profile.ayni_version]);
+    }
+    Ok(json!(args))
+}
+
 fn stage_security(builder: bool) -> Value {
     let mut security = json!({"runAsUser":1000,"runAsGroup":1000,"readOnlyRootFilesystem":true,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}});
     if builder {
@@ -199,15 +215,7 @@ pub(super) fn render(s: &Supervisor, c: &StageClaim) -> Result<Pod, Failure> {
             mounts.push(
                 json!({"name":"source","mountPath":"/source","subPath":"locked","readOnly":true}),
             );
-            command = json!([
-                "/trusted/ayni-runtime-verifier",
-                "--source",
-                "/source",
-                "--expected-platform",
-                profile.platform,
-                "--expected-cli-sha256",
-                profile.trusted_cli_sha256
-            ]);
+            command = content_command(c, &profile)?;
         } else {
             // Kubernetes does not retain effective caps across non-root exec here.
             // This trusted static parent is root only inside the pod user namespace;
@@ -220,6 +228,7 @@ pub(super) fn render(s: &Supervisor, c: &StageClaim) -> Result<Pod, Failure> {
             security["capabilities"]["add"] = json!(["SETUID", "SETGID", "KILL"]);
             let compat_env = json!([
              {"name":"ORCHESTRATOR_RUNTIME_TRUSTED_CLI_SHA256","value":profile.trusted_cli_sha256},
+             {"name":"ORCHESTRATOR_RUNTIME_AYNI_VERSION","value":profile.ayni_version},
              {"name":"ORCHESTRATOR_RUNTIME_CERTIFICATE_DIGEST","value":c.operation.evidence.certificate_digest},
              {"name":"ORCHESTRATOR_RUNTIME_LOCK_FINGERPRINT","value":c.operation.frozen.lock_fingerprint},
              {"name":"ORCHESTRATOR_RUNTIME_SOURCE_DIGEST","value":c.operation.evidence.source_digest},
@@ -301,11 +310,13 @@ fn prepare_pull(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{Failure, StageClaim, Supervisor, deadline_seconds, render, verify};
     use kube::Client;
     use serde_json::json;
-    fn claim(stage: &str) -> Result<StageClaim, Box<dyn std::error::Error>> {
+    pub(in crate::supervisor) fn claim(
+        stage: &str,
+    ) -> Result<StageClaim, Box<dyn std::error::Error>> {
         let mut frozen = json!({"sources":[],"installation_id":1,"provider_repository_id":1,"source_connection_revision":1,"registry_connection_revision":1,"signer_revision":1});
         for key in [
             "repository_id",
@@ -364,6 +375,34 @@ mod tests {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
             );
             assert!(!name.starts_with('-') && !name.ends_with('-'));
+        }
+        Ok(())
+    }
+    #[tokio::test]
+    async fn exact_patch_is_delivered_to_each_trusted_probe()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let s = supervisor()?;
+        let retained = serde_json::to_value(render(&s, &claim("verify_content")?)?)?;
+        assert!(!retained.to_string().contains("--expected-ayni-version"));
+        for stage in ["verify_content", "verify_compatibility"] {
+            let mut c = claim(stage)?;
+            let mut profile: serde_json::Value =
+                serde_json::from_str(&c.operation.frozen.profile_json)?;
+            profile["ayni_version"] = json!("0.18.1");
+            c.operation.frozen.profile_json = profile.to_string();
+            let pod = serde_json::to_value(render(&s, &c)?)?;
+            let container = &pod["spec"]["containers"][0];
+            if stage == "verify_content" {
+                let command = container["command"].as_array().ok_or("command")?;
+                assert!(command.ends_with(&[json!("--expected-ayni-version"), json!("0.18.1")]));
+            } else {
+                for probe in [container, &pod["spec"]["initContainers"][1]] {
+                    let env = probe["env"].as_array().ok_or("environment")?;
+                    assert!(env.contains(
+                        &json!({"name":"ORCHESTRATOR_RUNTIME_AYNI_VERSION","value":"0.18.1"})
+                    ));
+                }
+            }
         }
         Ok(())
     }

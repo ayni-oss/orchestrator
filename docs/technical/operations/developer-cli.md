@@ -81,6 +81,12 @@ and `--signer ID` to resolve ambiguous connections. A build may run repository
 code and publish a signed runtime image. Review the exact destination and
 allowance before confirming. Wait for verification and cleanup before coding.
 
+A stable `0.18.x` lock can pass inspection even when its patch is absent from
+the deployment. Preparation needs the exact installed release. The preview
+shows its version, CLI digest, executor image and profile digest. If the
+deployment changes those pins before admission, inspect the new preview
+before approving again. See [runtime profiles](../architecture/runtime-preparation.md#selecting-an-exact-runtime).
+
 ### Upgrade an existing lock before preparation
 
 If inspection reports an unsupported Ayni version, review a lock upgrade

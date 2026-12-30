@@ -245,3 +245,17 @@ fn absent_uncertain_publication_cannot_authorize_a_different_build() -> TestResu
     assert_eq!(next.terminal, "publication_uncertain");
     Ok(())
 }
+
+#[test]
+fn new_runtime_grants_require_a_canonical_profile_digest() {
+    let digest = format!("sha256:{}", "ab".repeat(32));
+    assert!(super::validate_profile_digest(&digest).is_ok());
+    for invalid in [
+        "",
+        "sha256:abcd",
+        &digest.to_uppercase(),
+        &format!("{digest}0"),
+    ] {
+        assert!(super::validate_profile_digest(invalid).is_err());
+    }
+}

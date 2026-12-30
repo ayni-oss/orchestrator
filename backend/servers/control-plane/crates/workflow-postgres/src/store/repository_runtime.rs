@@ -21,6 +21,8 @@ pub struct Settings {
     pub expected_registry_revision: u64,
     #[serde(default)]
     pub expected_signer_revision: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub expected_profile_digest: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Run {
@@ -103,7 +105,6 @@ impl WorkflowStore {
     ) -> Result<Run, StoreError> {
         validate_key(key)?;
         validate_settings(&settings)?;
-        let safe = encode(&settings)?;
         let (mut client, driver) = crate::connect(&self.database_url).await?;
         let tx = client.transaction().await?;
         connections::serialize_key(&tx, key).await?;
@@ -113,6 +114,10 @@ impl WorkflowStore {
             if saved != settings { return Err(StoreError::IdempotencyConflict); }
             let run=decode(&row.get::<_,String>("receipt"))?;tx.commit().await?;driver.abort();return Ok(run);
         }
+        // Allow replay of older receipts without a digest. Every new grant
+        // must identify the exact deployment profile reviewed by the caller.
+        super::runtime_preparations::validate_profile_digest(&settings.expected_profile_digest)?;
+        let safe = encode(&settings)?;
         connections::serialize_key(&tx, &settings.repository_id).await?;
         if tx.query_opt("SELECT id FROM workflow_repository_runtime_runs WHERE repository_id=$1 AND state IN ('resolving','inspecting','admitting')",&[&settings.repository_id]).await?.is_some()
             || tx.query_opt("SELECT id FROM workflow_runtime_preparations WHERE repository_id=$1 AND (state IN ('pending','running','stopping','cancelling','cleanup_pending','publication_uncertain') OR NOT (evidence::jsonb->>'cleanup_complete')::boolean)",&[&settings.repository_id]).await?.is_some() {

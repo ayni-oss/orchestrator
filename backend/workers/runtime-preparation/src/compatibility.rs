@@ -3,7 +3,7 @@
 #[cfg(test)]
 use ayni_core::TargetIdentity;
 use ayni_core::{EnvironmentCertificateEnvelope, EnvironmentLock, RunArtifact, sha256_fingerprint};
-use ayni_orchestrator_events::runtime_preparation::ADMITTED_AYNI_VERSION;
+use ayni_environment::staged::supports_runtime_version;
 use ayni_orchestrator_events::task_quality::MAX_ARTIFACT;
 use ayni_orchestrator_runtime_preparation::{Failure, source};
 use serde::{Deserialize, Serialize};
@@ -25,9 +25,11 @@ struct Report {
     lock_fingerprint: String,
     certificate_digest: String,
     platform: String,
+    ayni_version: String,
 }
 struct Expected {
     executable: String,
+    ayni_version: String,
     certificate: String,
     lock: String,
     source: String,
@@ -47,6 +49,7 @@ struct Prepared {
     lock_fingerprint: String,
     certificate_digest: String,
     platform: String,
+    ayni_version: String,
 }
 const PREPARED: &str = "/runtime-evidence/private/prepared.json";
 
@@ -54,6 +57,7 @@ impl Expected {
     fn load() -> Result<Self, Failure> {
         let value = Self {
             executable: configured("ORCHESTRATOR_RUNTIME_TRUSTED_CLI_SHA256")?,
+            ayni_version: configured("ORCHESTRATOR_RUNTIME_AYNI_VERSION")?,
             certificate: configured("ORCHESTRATOR_RUNTIME_CERTIFICATE_DIGEST")?,
             lock: configured("ORCHESTRATOR_RUNTIME_LOCK_FINGERPRINT")?,
             source: configured("ORCHESTRATOR_RUNTIME_SOURCE_DIGEST")?,
@@ -70,6 +74,7 @@ impl Expected {
         ]
         .iter()
         .any(|value| !canonical_digest(value))
+            || !supports_runtime_version(&value.ayni_version)
             || !matches!(value.platform.as_str(), "linux/amd64" | "linux/arm64")
             || !(1..=86_400).contains(&value.seconds)
         {
@@ -90,6 +95,7 @@ impl Expected {
             lock_fingerprint: self.lock.clone(),
             certificate_digest: self.certificate.clone(),
             platform: self.platform.clone(),
+            ayni_version: self.ayni_version.clone(),
         }
     }
 }
@@ -122,6 +128,7 @@ fn render(operation: fn(&Expected) -> Result<String, Failure>, success: &'static
             lock_fingerprint: String::new(),
             certificate_digest: String::new(),
             platform: String::new(),
+            ayni_version: String::new(),
         },
     };
     match serde_json::to_string(&report) {
@@ -173,8 +180,9 @@ fn validate_identity(
     expected: &Expected,
 ) -> Result<(), Failure> {
     let certificate = &envelope.certificate;
-    if lock.ayni_version() != ADMITTED_AYNI_VERSION
-        || certificate.ayni_version != ADMITTED_AYNI_VERSION
+    if !supports_runtime_version(&expected.ayni_version)
+        || lock.ayni_version() != expected.ayni_version
+        || certificate.ayni_version != expected.ayni_version
         || lock.fingerprint() != expected.lock
         || certificate.lock_fingerprint != expected.lock
         || certificate.platform != expected.platform
@@ -215,6 +223,7 @@ fn prepare_probe(expected: &Expected) -> Result<String, Failure> {
         lock_fingerprint: expected.lock.clone(),
         certificate_digest: expected.certificate.clone(),
         platform: expected.platform.clone(),
+        ayni_version: expected.ayni_version.clone(),
     })?;
     Ok(prepared_digest)
 }

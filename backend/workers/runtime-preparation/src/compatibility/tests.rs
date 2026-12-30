@@ -29,6 +29,7 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     let certificate = EnvironmentCertificateEnvelope::sign(certificate, "fixture", &signing)?;
     let expected = Expected {
         executable: digest.clone(),
+        ayni_version: lock.ayni_version().into(),
         certificate: sha256_fingerprint(serde_json::to_vec(&certificate)?),
         lock: lock.fingerprint().into(),
         source: digest.clone(),
@@ -103,15 +104,27 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     ))
 }
 #[test]
-fn managed_probe_requires_the_admitted_release_in_certificate_and_report() -> TestResult {
-    let (mut artifact, expected, mut inputs, targets) = fixture()?;
+fn managed_probe_requires_the_frozen_patch_in_lock_certificate_and_report() -> TestResult {
+    let (mut artifact, mut expected, mut inputs, targets) = fixture()?;
     validate_identity(&inputs.lock, &inputs.certificate, &expected)?;
-    artifact.metadata.ayni_version = "0.17.1".into();
+    let other_patch = if expected.ayni_version == "0.18.0" {
+        "0.18.1"
+    } else {
+        "0.18.0"
+    };
+    let report = expected.report(Ok(sha256_fingerprint(b"result")), "managed_compatible");
+    assert_eq!(report.ayni_version, inputs.lock.ayni_version());
+    artifact.metadata.ayni_version = other_patch.into();
     assert!(matches!(
         validate_artifact(&artifact, &expected, &inputs, &targets),
         Err(Failure::CompatibilityFailed)
     ));
-    inputs.certificate.certificate.ayni_version = "0.18.1".into();
+    inputs.certificate.certificate.ayni_version = other_patch.into();
+    assert_eq!(
+        validate_identity(&inputs.lock, &inputs.certificate, &expected),
+        Err(Failure::CertificationFailed)
+    );
+    expected.ayni_version = other_patch.into();
     assert_eq!(
         validate_identity(&inputs.lock, &inputs.certificate, &expected),
         Err(Failure::CertificationFailed)

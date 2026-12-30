@@ -98,10 +98,14 @@ runtimePreparation:
     profile_id: rootless-podman-vfs-userns-v1
     qualified: false
     platform: linux/arm64
+    ayni_version: "0.18.0"
     worker_image: ""
     executor_image: ""
     verifier_image: ""
     trusted_cli_sha256: ""
+    # Each extra patch supplies its own ayni_version, worker_image,
+    # executor_image and trusted_cli_sha256. All share the verifier and limits.
+    additional_releases: []
     max_cpu_millis: 2000
     max_memory_mib: 2048
     max_storage_mib: 8192

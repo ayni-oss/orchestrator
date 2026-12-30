@@ -20,6 +20,14 @@ mod evidence;
 mod pods;
 mod resources;
 
+// Profiles frozen before the version field always selected 0.18.0. Their
+// immutable probe images have an older argument list and managed report.
+fn has_explicit_version(claim: &StageClaim) -> Result<bool, Failure> {
+    let profile = serde_json::from_str::<serde_json::Value>(&claim.operation.frozen.profile_json)
+        .map_err(|_| Failure::InvalidInput)?;
+    Ok(profile.get("ayni_version").is_some())
+}
+
 /// Supervisor-only authority is never inserted into a stage workload.
 pub struct Supervisor {
     client: Client,

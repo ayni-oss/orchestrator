@@ -48,9 +48,16 @@ pub fn check() -> Result<()> {
         !Regex::new(r"packages:\s*write")?.is_match(&pr),
         "PR validation may not write packages"
     );
+    check_ayni_pins()?;
+    println!("GitHub action permissions, Ayni pins and release locks passed");
+    Ok(())
+}
+
+fn check_ayni_pins() -> Result<()> {
     let release: Value = serde_json::from_slice(&fs::read("tools/xtask/ayni-tool.json")?)?;
     for (key, length) in [
         ("source_revision", 40),
+        ("library_revision", 40),
         ("linux_arm64_cli_sha256", 64),
         ("linux_amd64_archive_sha256", 64),
         ("linux_arm64_archive_sha256", 64),
@@ -67,10 +74,20 @@ pub fn check() -> Result<()> {
     let version = release["cli_version"]
         .as_str()
         .context("missing CLI version")?;
-    let revision = release["source_revision"]
+    let revision = release["library_revision"]
         .as_str()
-        .context("missing revision")?;
-    check_release_locks(version, revision)?;
+        .context("missing library revision")?;
+    let library = release["library_version"]
+        .as_str()
+        .context("missing library version")?;
+    let supported = Regex::new(r"^0\.18\.(0|[1-9][0-9]*)$")?;
+    for patch in [version, library] {
+        ensure!(
+            supported.is_match(patch) && patch[5..].parse::<u64>().is_ok(),
+            "expected stable 0.18.x pin"
+        );
+    }
+    check_release_locks(version, library, revision)?;
     ensure!(
         Regex::new(r"^ghcr.io/ayni-oss/ayni-builder@sha256:[a-f0-9]{64}$")?.is_match(
             release["linux_arm64_executor_image"]
@@ -89,16 +106,15 @@ pub fn check() -> Result<()> {
             let dep = &manifest["dependencies"][name];
             ensure!(
                 dep["git"].as_str() == Some("https://github.com/ayni-oss/ayni.git")
-                    && dep["rev"].as_str() == release["source_revision"].as_str(),
-                "{file}: {name} differs from admitted Ayni source"
+                    && dep["rev"].as_str() == Some(revision),
+                "{file}: {name} differs from pinned Ayni library source"
             );
         }
     }
-    println!("GitHub action permissions, Ayni pins and release locks passed");
     Ok(())
 }
 
-fn check_release_locks(version: &str, revision: &str) -> Result<()> {
+fn check_release_locks(version: &str, library: &str, revision: &str) -> Result<()> {
     let cargo: toml::Value = toml::from_str(&fs::read_to_string("Cargo.lock")?)?;
     let packages = cargo["package"]
         .as_array()
@@ -111,9 +127,9 @@ fn check_release_locks(version: &str, revision: &str) -> Result<()> {
             .with_context(|| format!("Cargo.lock: missing {name}"))?;
         ensure!(
             matches.next().is_none()
-                && package["version"].as_str() == Some(version)
+                && package["version"].as_str() == Some(library)
                 && package.get("source").and_then(toml::Value::as_str) == Some(source.as_str()),
-            "Cargo.lock: expected a single {name} at Ayni {version} ({revision})"
+            "Cargo.lock: expected a single {name} at Ayni {library} ({revision})"
         );
     }
     for file in [

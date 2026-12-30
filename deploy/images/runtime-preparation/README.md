@@ -13,9 +13,18 @@ The worker Dockerfile consumes three static MUSL executables from its build cont
 
 Download the public umoci 0.6.0 `umoci.linux.arm64` release into the context; the Dockerfile verifies SHA256 `5cfd17f2e7a4bcf9ed67ea1b955ca893d200349b9ce6a3d3707dba415f458a1f`. Podman 5.8.9 and Skopeo 1.22.3 are copied from immutable public image manifests. The Ayni CLI is an explicit artifact input with a required checksum; the Dockerfile and Rust controller both verify it.
 
-The admitted release is Ayni 0.18.0, including the Podman immutable-image identity fix. `tools/xtask/ayni-tool.json` pins its source revision, release archive checksums, Linux arm64 executable checksum and immutable arm64 executor manifest. Qualification consumes those defaults; the worker, executor and candidate CLI must agree with the admitted lock/profile. Download the official `ayni-ayni-v0.18.0-aarch64-unknown-linux-gnu.tar.gz` archive, verify its pinned archive checksum, then pass the extracted executable and its pinned executable checksum to the Rust packaging controller. An archive checksum is not an executable checksum.
+The default development runtime uses Ayni 0.18.0. `tools/xtask/ayni-tool.json`
+pins the CLI release, source, archives, arm64 executable and executor manifest.
+The detached library has its own exact Git revision and package version in
+that file. Its code may support several stable 0.18.x releases. It cannot
+substitute one runtime's CLI, certificate, worker or executor for another's.
 
-Repositories must regenerate their committed locks with Ayni 0.18.0 and obtain a fresh exact-commit inspection before starting a new preparation. Earlier inspection versions are rejected with that corrective action. Retained operations keep their frozen inputs; a release upgrade does not rewrite their history or grant a new build allowance.
+To provision a second patch, verify the release archive and the extracted
+executable separately. Build a worker with that executable and the reviewed
+worker source. Add the immutable worker and executor references and CLI hash
+to the [deployment profiles](../../../docs/technical/architecture/runtime-preparation.md#selecting-an-exact-runtime).
+Keep each repository on its exact lock. Reinspect changed commits before
+approval. A profile change leaves frozen operations and allowances intact.
 
 Build both Dockerfiles with an empty Docker configuration, explicit Docker Desktop socket, and installed Docker CLI plugin path. The runtime Rust packaging controller validates the exact node labels, imports the images, and registers and emits immutable node manifest references before the profile is configured. Never set qualified merely because a local image exists. The master authority Secret belongs in the application namespace; the immutable administrator signer Secret belongs in the dedicated runtime namespace. Its name, UID and public key must match the public signer configuration. No seed is supplied in Helm values.
 

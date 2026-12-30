@@ -148,6 +148,7 @@ impl Fixture {
             profile_id: "rootless-podman-vfs-userns-v1".into(),
             qualified: true,
             platform: "linux/arm64".into(),
+            ayni_version: "0.18.0".into(),
             worker_image: image.clone(),
             executor_image: image.clone(),
             verifier_image: image,

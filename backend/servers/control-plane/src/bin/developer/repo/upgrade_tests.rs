@@ -86,6 +86,10 @@ fn only_version_mismatch_is_repairable_and_current_needs_no_write() -> Result<()
     assert_eq!(current["static_blocked"], false);
     assert_eq!(current["approvalRequired"], false);
     assert!(current.get("approvalDigest").is_none());
+    input.ayni_version = "0.18.1".into();
+    let patch = preflight(source, input)?.unwrap_or_default();
+    assert_eq!(patch["state"], "already_current");
+    assert_eq!(patch["version"], "0.18.1");
     Ok(())
 }
 

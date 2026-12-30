@@ -89,8 +89,8 @@ its read-only plan validation. Keep all five milestones. Bring forward the
 parts of PLAN, RUN and OPS needed for a supervised single-task workflow.
 
 **Next test — [Ayni 0.18 runtime onboarding](docs/technical/operations/runtime-onboarding-test.md).**
-Before spending model tokens, qualify one published Ayni release across
-Ayni, Orchestrator and the sandbox. Use the CLI to inspect the merged heads,
+Before spending model tokens, qualify each repository's exact published
+Ayni patch within the stable 0.18.x series. Use the CLI to inspect the merged heads,
 resolve signer trust and prepare verified coding runtimes for Orchestrator
 `alpha` and Ayni `main`, one at a time. Both must report execution ready
 at their recorded image digests after cleanup. Repeat the status check in a

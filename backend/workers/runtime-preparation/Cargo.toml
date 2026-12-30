@@ -10,8 +10,8 @@ publish.workspace = true
 [dependencies]
 ayni-orchestrator-execution = { path = "../../libs/execution" }
 ayni-orchestrator-telemetry = { path = "../../libs/telemetry" }
-ayni-core = { git = "https://github.com/ayni-oss/ayni.git", rev = "0fe4fdf9a2981c04115ad745cfc7120eb556072b" }
-ayni-environment = { git = "https://github.com/ayni-oss/ayni.git", rev = "0fe4fdf9a2981c04115ad745cfc7120eb556072b" }
+ayni-core = { git = "https://github.com/ayni-oss/ayni.git", rev = "36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a" }
+ayni-environment = { git = "https://github.com/ayni-oss/ayni.git", rev = "36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a" }
 ayni-orchestrator-events = { path = "../../libs/events" }
 ayni-orchestrator-observability = { path = "../../libs/observability" }
 ayni-orchestrator-oci = { path = "../../libs/oci" }

@@ -29,8 +29,13 @@ pub fn valid_tool_image_reference(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Exact release for new preparations. Retained operations keep their frozen images.
+/// Original release for retained profiles and the fixed upgrade and signing proposals.
+/// New profiles always carry an explicit exact patch.
 pub const ADMITTED_AYNI_VERSION: &str = "0.18.0";
+fn original_runtime_version() -> String {
+    ADMITTED_AYNI_VERSION.into()
+}
+
 pub const QUALIFIED_PROFILE_ID: &str = "rootless-podman-vfs-userns-v1";
 pub const DEVELOPMENT_PROFILE_ID: &str = "rootless-podman-vfs-userns-local-development-v1";
 
@@ -70,6 +75,8 @@ pub struct RuntimeProfile {
     pub profile_id: String,
     pub qualified: bool,
     pub platform: String,
+    #[serde(default = "original_runtime_version")]
+    pub ayni_version: String,
     pub worker_image: String,
     pub executor_image: String,
     pub verifier_image: String,

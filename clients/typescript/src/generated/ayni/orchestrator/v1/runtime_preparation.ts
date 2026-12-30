@@ -382,6 +382,8 @@ export interface StartRepositoryRuntimeRequest {
   expectedCommitSha: string;
   expectedRegistryRevision: string;
   expectedSignerRevision: string;
+  /** Digest of the exact reviewed deployment profile. Replays retain the original value. */
+  expectedProfileDigest: string;
 }
 
 export interface RepositoryRuntimeRun {
@@ -400,6 +402,8 @@ export interface StartRepositoryRuntimeResponse {
 }
 
 export interface GetRuntimeProfileRequest {
+  /** Select the exact patch from the inspected lock. Empty selects the deployment default. */
+  ayniVersion: string;
 }
 
 export interface GetRuntimeProfileResponse {
@@ -407,6 +411,9 @@ export interface GetRuntimeProfileResponse {
   developmentOnly: boolean;
   platform: string;
   executorImage: string;
+  ayniVersion: string;
+  trustedCliSha256: string;
+  profileDigest: string;
 }
 
 export interface GetRepositoryRuntimeRequest {
@@ -4740,6 +4747,7 @@ function createBaseStartRepositoryRuntimeRequest(): StartRepositoryRuntimeReques
     expectedCommitSha: "",
     expectedRegistryRevision: "0",
     expectedSignerRevision: "0",
+    expectedProfileDigest: "",
   };
 }
 
@@ -4786,6 +4794,9 @@ export const StartRepositoryRuntimeRequest: MessageFns<StartRepositoryRuntimeReq
     }
     if (message.expectedSignerRevision !== "0") {
       writer.uint32(112).uint64(message.expectedSignerRevision);
+    }
+    if (message.expectedProfileDigest !== "") {
+      writer.uint32(122).string(message.expectedProfileDigest);
     }
     return writer;
   },
@@ -4915,6 +4926,14 @@ export const StartRepositoryRuntimeRequest: MessageFns<StartRepositoryRuntimeReq
             message.expectedSignerRevision = reader.uint64().toString();
             continue;
           }
+          case 15: {
+            if (tag !== 122) {
+              break;
+            }
+
+            message.expectedProfileDigest = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -4991,6 +5010,11 @@ export const StartRepositoryRuntimeRequest: MessageFns<StartRepositoryRuntimeReq
         : isSet(object.expected_signer_revision)
         ? globalThis.String(object.expected_signer_revision)
         : "0",
+      expectedProfileDigest: isSet(object.expectedProfileDigest)
+        ? globalThis.String(object.expectedProfileDigest)
+        : isSet(object.expected_profile_digest)
+        ? globalThis.String(object.expected_profile_digest)
+        : "",
     };
   },
 
@@ -5038,6 +5062,9 @@ export const StartRepositoryRuntimeRequest: MessageFns<StartRepositoryRuntimeReq
     if (message.expectedSignerRevision !== "0") {
       obj.expectedSignerRevision = message.expectedSignerRevision;
     }
+    if (message.expectedProfileDigest !== "") {
+      obj.expectedProfileDigest = message.expectedProfileDigest;
+    }
     return obj;
   },
 
@@ -5060,6 +5087,7 @@ export const StartRepositoryRuntimeRequest: MessageFns<StartRepositoryRuntimeReq
     message.expectedCommitSha = object.expectedCommitSha ?? "";
     message.expectedRegistryRevision = object.expectedRegistryRevision ?? "0";
     message.expectedSignerRevision = object.expectedSignerRevision ?? "0";
+    message.expectedProfileDigest = object.expectedProfileDigest ?? "";
     return message;
   },
 };
@@ -5346,11 +5374,14 @@ export const StartRepositoryRuntimeResponse: MessageFns<StartRepositoryRuntimeRe
 };
 
 function createBaseGetRuntimeProfileRequest(): GetRuntimeProfileRequest {
-  return {};
+  return { ayniVersion: "" };
 }
 
 export const GetRuntimeProfileRequest: MessageFns<GetRuntimeProfileRequest> = {
-  encode(_: GetRuntimeProfileRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+  encode(message: GetRuntimeProfileRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.ayniVersion !== "") {
+      writer.uint32(10).string(message.ayniVersion);
+    }
     return writer;
   },
 
@@ -5367,6 +5398,14 @@ export const GetRuntimeProfileRequest: MessageFns<GetRuntimeProfileRequest> = {
       while (reader.pos < end) {
         const tag = reader.uint32();
         switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.ayniVersion = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -5379,26 +5418,44 @@ export const GetRuntimeProfileRequest: MessageFns<GetRuntimeProfileRequest> = {
     }
   },
 
-  fromJSON(_: any): GetRuntimeProfileRequest {
-    return {};
+  fromJSON(object: any): GetRuntimeProfileRequest {
+    return {
+      ayniVersion: isSet(object.ayniVersion)
+        ? globalThis.String(object.ayniVersion)
+        : isSet(object.ayni_version)
+        ? globalThis.String(object.ayni_version)
+        : "",
+    };
   },
 
-  toJSON(_: GetRuntimeProfileRequest): unknown {
+  toJSON(message: GetRuntimeProfileRequest): unknown {
     const obj: any = {};
+    if (message.ayniVersion !== "") {
+      obj.ayniVersion = message.ayniVersion;
+    }
     return obj;
   },
 
   create(base?: DeepPartial<GetRuntimeProfileRequest>): GetRuntimeProfileRequest {
     return GetRuntimeProfileRequest.fromPartial(base ?? {});
   },
-  fromPartial(_: DeepPartial<GetRuntimeProfileRequest>): GetRuntimeProfileRequest {
+  fromPartial(object: DeepPartial<GetRuntimeProfileRequest>): GetRuntimeProfileRequest {
     const message = createBaseGetRuntimeProfileRequest();
+    message.ayniVersion = object.ayniVersion ?? "";
     return message;
   },
 };
 
 function createBaseGetRuntimeProfileResponse(): GetRuntimeProfileResponse {
-  return { enabled: false, developmentOnly: false, platform: "", executorImage: "" };
+  return {
+    enabled: false,
+    developmentOnly: false,
+    platform: "",
+    executorImage: "",
+    ayniVersion: "",
+    trustedCliSha256: "",
+    profileDigest: "",
+  };
 }
 
 export const GetRuntimeProfileResponse: MessageFns<GetRuntimeProfileResponse> = {
@@ -5414,6 +5471,15 @@ export const GetRuntimeProfileResponse: MessageFns<GetRuntimeProfileResponse> = 
     }
     if (message.executorImage !== "") {
       writer.uint32(34).string(message.executorImage);
+    }
+    if (message.ayniVersion !== "") {
+      writer.uint32(42).string(message.ayniVersion);
+    }
+    if (message.trustedCliSha256 !== "") {
+      writer.uint32(50).string(message.trustedCliSha256);
+    }
+    if (message.profileDigest !== "") {
+      writer.uint32(58).string(message.profileDigest);
     }
     return writer;
   },
@@ -5463,6 +5529,30 @@ export const GetRuntimeProfileResponse: MessageFns<GetRuntimeProfileResponse> = 
             message.executorImage = reader.string();
             continue;
           }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.ayniVersion = reader.string();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.trustedCliSha256 = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.profileDigest = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -5489,6 +5579,21 @@ export const GetRuntimeProfileResponse: MessageFns<GetRuntimeProfileResponse> = 
         : isSet(object.executor_image)
         ? globalThis.String(object.executor_image)
         : "",
+      ayniVersion: isSet(object.ayniVersion)
+        ? globalThis.String(object.ayniVersion)
+        : isSet(object.ayni_version)
+        ? globalThis.String(object.ayni_version)
+        : "",
+      trustedCliSha256: isSet(object.trustedCliSha256)
+        ? globalThis.String(object.trustedCliSha256)
+        : isSet(object.trusted_cli_sha256)
+        ? globalThis.String(object.trusted_cli_sha256)
+        : "",
+      profileDigest: isSet(object.profileDigest)
+        ? globalThis.String(object.profileDigest)
+        : isSet(object.profile_digest)
+        ? globalThis.String(object.profile_digest)
+        : "",
     };
   },
 
@@ -5506,6 +5611,15 @@ export const GetRuntimeProfileResponse: MessageFns<GetRuntimeProfileResponse> = 
     if (message.executorImage !== "") {
       obj.executorImage = message.executorImage;
     }
+    if (message.ayniVersion !== "") {
+      obj.ayniVersion = message.ayniVersion;
+    }
+    if (message.trustedCliSha256 !== "") {
+      obj.trustedCliSha256 = message.trustedCliSha256;
+    }
+    if (message.profileDigest !== "") {
+      obj.profileDigest = message.profileDigest;
+    }
     return obj;
   },
 
@@ -5518,6 +5632,9 @@ export const GetRuntimeProfileResponse: MessageFns<GetRuntimeProfileResponse> = 
     message.developmentOnly = object.developmentOnly ?? false;
     message.platform = object.platform ?? "";
     message.executorImage = object.executorImage ?? "";
+    message.ayniVersion = object.ayniVersion ?? "";
+    message.trustedCliSha256 = object.trustedCliSha256 ?? "";
+    message.profileDigest = object.profileDigest ?? "";
     return message;
   },
 };

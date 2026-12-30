@@ -13,8 +13,8 @@ ayni-orchestrator-execution = { path = "../../libs/execution" }
 kube.workspace = true
 k8s-openapi.workspace = true
 jiff.workspace = true
-ayni-core = { git = "https://github.com/ayni-oss/ayni.git", rev = "0fe4fdf9a2981c04115ad745cfc7120eb556072b" }
-ayni-environment = { git = "https://github.com/ayni-oss/ayni.git", rev = "0fe4fdf9a2981c04115ad745cfc7120eb556072b" }
+ayni-core = { git = "https://github.com/ayni-oss/ayni.git", rev = "36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a" }
+ayni-environment = { git = "https://github.com/ayni-oss/ayni.git", rev = "36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a" }
 base64.workspace = true
 ed25519-dalek.workspace = true
 getrandom = "=0.3.4"
