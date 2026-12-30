@@ -232,7 +232,7 @@ dependencies = [
 [[package]]
 name = "ayni-adapters-common"
 version = "0.18.1"
-source = "git+https://github.com/ayni-oss/ayni.git?rev=36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a#36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a"
+source = "git+https://github.com/ayni-oss/ayni.git?rev=8b72c3da374ffa23a06bc334a8699cbfae4263c7#8b72c3da374ffa23a06bc334a8699cbfae4263c7"
 dependencies = [
  "ayni-core",
  "glob",
@@ -245,7 +245,7 @@ dependencies = [
 [[package]]
 name = "ayni-core"
 version = "0.18.1"
-source = "git+https://github.com/ayni-oss/ayni.git?rev=36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a#36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a"
+source = "git+https://github.com/ayni-oss/ayni.git?rev=8b72c3da374ffa23a06bc334a8699cbfae4263c7#8b72c3da374ffa23a06bc334a8699cbfae4263c7"
 dependencies = [
  "ed25519-dalek",
  "serde",
@@ -257,7 +257,7 @@ dependencies = [
 [[package]]
 name = "ayni-environment"
 version = "0.18.1"
-source = "git+https://github.com/ayni-oss/ayni.git?rev=36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a#36b0ee01ab6a89c8c0c8b084b7b0601ad4025e3a"
+source = "git+https://github.com/ayni-oss/ayni.git?rev=8b72c3da374ffa23a06bc334a8699cbfae4263c7#8b72c3da374ffa23a06bc334a8699cbfae4263c7"
 dependencies = [
  "ayni-adapters-common",
  "ayni-core",
